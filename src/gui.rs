@@ -2,6 +2,7 @@ use crate::SpectralOrgasmParams;
 use nih_plug::prelude::*;
 use nih_plug_egui::{create_egui_editor, egui, EguiState};
 use ringbuf::{Consumer, HeapRb};
+use nih_plug::log::*;
 use spectrum_analyzer::scaling::divide_by_N;
 use spectrum_analyzer::windows::hann_window;
 use spectrum_analyzer::{samples_fft_to_spectrum, FrequencyLimit};
@@ -121,6 +122,7 @@ pub fn create(
     editor_state: Arc<EguiState>,
     sample_consumer: SampleConsumerType,
 ) -> Option<Box<dyn Editor>> {
+    info!("Creating GUI editor for Spectral Orgasm");
     let params_clone = params.clone();
     create_egui_editor(
         editor_state,
@@ -207,6 +209,7 @@ fn draw(
         }
 
         if state.input_buffer.len() >= 4096 {
+            debug!("Processing audio buffer: {} samples", state.input_buffer.len());
             let samples = &state.input_buffer[0..4096];
             let hann = hann_window(samples);
 
@@ -216,11 +219,13 @@ fn draw(
                 FrequencyLimit::Range(20.0, 20000.0),
                 Some(&divide_by_N),
             ) {
+                debug!("FFT spectrum computed successfully");
                 let mut new_spectrum: Vec<(f32, f32)> = res
                     .data()
                     .iter()
                     .map(|(freq, val)| (freq.val(), val.val()))
                     .collect();
+                debug!("Spectrum bins: {}", new_spectrum.len());
 
                 new_spectrum.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
                 apply_frequency_smoothing(&mut new_spectrum, 5);
@@ -233,6 +238,9 @@ fn draw(
 
                 state.prev_spectrum = new_spectrum.clone();
                 state.spectrum = new_spectrum;
+                debug!("Spectrum buffer updated");
+            } else {
+                debug!("FFT spectrum computation failed");
             }
 
             state.input_buffer.drain(0..4096);
@@ -1760,18 +1768,17 @@ fn draw_editable_value(
 
     if is_editing {
         let response = ui.add_sized(
-            [70.0, 20.0],
+            [70.0, 24.0],
             egui::TextEdit::singleline(&mut state.editing_text)
                 .font(egui::TextStyle::Monospace)
                 .horizontal_align(egui::Align::Center)
                 .desired_width(70.0)
-                .hint_text(param.to_string()),
+                .hint_text(param.to_string())
+                .text_color(TEXT_PRIMARY),
         );
 
         // Force focus if we just entered edit mode
-        if !response.has_focus() && !response.lost_focus() {
-            response.request_focus();
-        }
+        response.request_focus();
 
         if response.lost_focus()
             || ui.input(|i| i.key_pressed(egui::Key::Enter))
@@ -1784,12 +1791,12 @@ fn draw_editable_value(
                     let mut committed = false;
 
                     // 1. Try NIH-plug's specialized parser (handles "1k", "dB", etc.)
-                    // This is the "internal conversion" the friend mentioned.
                     if let Some(normalized) = param.string_to_normalized_value(&text) {
                         setter.begin_set_parameter(param);
                         setter.set_parameter_normalized(param, normalized);
                         setter.end_set_parameter(param);
                         committed = true;
+                        debug!("Parameter {} set via text input: {}", param.name(), text);
                     }
 
                     // 2. Fallback to raw float parsing if the specialized parser fails
@@ -1805,6 +1812,7 @@ fn draw_editable_value(
                             setter.begin_set_parameter(param);
                             setter.set_parameter(param, new_val);
                             setter.end_set_parameter(param);
+                            debug!("Parameter {} set via fallback parsing: {}", param.name(), new_val);
                         }
                     }
                 }
@@ -1814,19 +1822,30 @@ fn draw_editable_value(
     } else {
         let drag_response = ui
             .add_sized(
-                [70.0, 20.0],
+                [70.0, 24.0],
                 egui::DragValue::new(&mut value)
-                    .speed((max - min) * 0.005) // Finer control
+                    .speed((max - min) * 0.005)
                     .range(min..=max)
                     .suffix(suffix)
-                    .fixed_decimals(decimal_places),
+                    .fixed_decimals(decimal_places)
+                    .custom_formatter(|n, _| format!("{:.prec$}", n, prec = decimal_places)),
             )
-            .on_hover_text("Drag to adjust • Double-click to type • Right-click to reset");
+            .on_hover_text("Drag to adjust • Click to type • Right-click to reset");
+
+        // Make the drag value box look like a grey input field
+        if drag_response.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
+        }
+
+        if drag_response.clicked() {
+            state.editing_id = Some(id);
+            // Pre-fill with current value without suffix for easier editing
+            state.editing_text = format!("{:.prec$}", value, prec = decimal_places);
+        }
 
         if drag_response.double_clicked() {
             state.editing_id = Some(id);
-            // Pre-fill with current formatted value so user can edit it
-            state.editing_text = param.to_string();
+            state.editing_text = format!("{:.prec$}", value, prec = decimal_places);
         }
 
         if drag_response.changed() {
@@ -1839,6 +1858,7 @@ fn draw_editable_value(
             setter.begin_set_parameter(param);
             setter.set_parameter(param, param.default_plain_value());
             setter.end_set_parameter(param);
+            debug!("Parameter {} reset to default", param.name());
         }
     }
 }
