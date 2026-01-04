@@ -793,6 +793,7 @@ impl Plugin for SpectralOrgasm {
             self.params.clone(),
             self.editor_state.clone(),
             self.sample_consumer.clone(),
+            self.sample_rate,
         )
     }
 }

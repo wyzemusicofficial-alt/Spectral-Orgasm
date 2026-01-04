@@ -1,8 +1,8 @@
 use crate::SpectralOrgasmParams;
+use nih_plug::log::*;
 use nih_plug::prelude::*;
 use nih_plug_egui::{create_egui_editor, egui, EguiState};
 use ringbuf::{Consumer, HeapRb};
-use nih_plug::log::*;
 use spectrum_analyzer::scaling::divide_by_N;
 use spectrum_analyzer::windows::hann_window;
 use spectrum_analyzer::{samples_fft_to_spectrum, FrequencyLimit};
@@ -42,58 +42,14 @@ pub fn default_state() -> Arc<EguiState> {
     EguiState::from_size(WINDOW_WIDTH, WINDOW_HEIGHT)
 }
 
-// Struct to track previous parameter values for undo functionality
-#[derive(Clone)]
-#[allow(dead_code)]
-pub struct UndoState {
-    // Envelope
-    pub _attack_time: f32,
-    pub _release_time: f32,
-    // Output
-    pub _input_gain: f32,
-    pub _output_gain: f32,
-    pub _mix: f32,
-    // Web Mode - Low
-    pub web_low_delay: f32,
-    pub web_low_feedback: f32,
-    pub web_low_mix: f32,
-    // Web Mode - Mid
-    pub web_mid_delay: f32,
-    pub web_mid_feedback: f32,
-    pub web_mid_mix: f32,
-    // Web Mode - High
-    pub web_high_delay: f32,
-    pub web_high_feedback: f32,
-    pub web_high_mix: f32,
-}
-
-impl UndoState {
-    fn new(params: &Arc<SpectralOrgasmParams>) -> Self {
-        Self {
-            _attack_time: params.attack_time.value(),
-            _release_time: params.release_time.value(),
-            _input_gain: params.input_gain.value(),
-            _output_gain: params.output_gain.value(),
-            _mix: params.mix.value(),
-            web_low_delay: params.web_low_delay.value(),
-            web_low_feedback: params.web_low_feedback.value(),
-            web_low_mix: params.web_low_mix.value(),
-            web_mid_delay: params.web_mid_delay.value(),
-            web_mid_feedback: params.web_mid_feedback.value(),
-            web_mid_mix: params.web_mid_mix.value(),
-            web_high_delay: params.web_high_delay.value(),
-            web_high_feedback: params.web_high_feedback.value(),
-            web_high_mix: params.web_high_mix.value(),
-        }
-    }
-}
+// (UndoState removed as it was unused)
 
 pub struct SpectrumState {
     pub consumer: Option<Consumer<f32, Arc<HeapRb<f32>>>>,
     pub input_buffer: Vec<f32>,
     pub spectrum: Vec<(f32, f32)>,
     pub prev_spectrum: Vec<(f32, f32)>,
-    pub _undo_state: UndoState,
+    pub sample_rate: f32,
     // Track explicit text editing state
     pub editing_id: Option<egui::Id>,
     pub editing_text: String,
@@ -102,14 +58,18 @@ pub struct SpectrumState {
 }
 
 impl SpectrumState {
-    fn new(consumer_source: SampleConsumerType, params: &Arc<SpectralOrgasmParams>) -> Self {
+    fn new(
+        consumer_source: SampleConsumerType,
+        _params: &Arc<SpectralOrgasmParams>,
+        sample_rate: f32,
+    ) -> Self {
         let consumer = consumer_source.lock().unwrap().take();
         Self {
             consumer,
             input_buffer: Vec::with_capacity(4096),
             spectrum: Vec::new(),
             prev_spectrum: Vec::new(),
-            _undo_state: UndoState::new(params),
+            sample_rate,
             editing_id: None,
             editing_text: String::new(),
             show_expert_settings: false,
@@ -121,12 +81,13 @@ pub fn create(
     params: Arc<SpectralOrgasmParams>,
     editor_state: Arc<EguiState>,
     sample_consumer: SampleConsumerType,
+    sample_rate: f32,
 ) -> Option<Box<dyn Editor>> {
     info!("Creating GUI editor for Spectral Orgasm");
     let params_clone = params.clone();
     create_egui_editor(
         editor_state,
-        SpectrumState::new(sample_consumer, &params),
+        SpectrumState::new(sample_consumer, &params, sample_rate),
         |_, _| {},
         move |ctx, setter, state| {
             draw(ctx, setter, &params_clone, state);
@@ -209,13 +170,16 @@ fn draw(
         }
 
         if state.input_buffer.len() >= 4096 {
-            debug!("Processing audio buffer: {} samples", state.input_buffer.len());
+            debug!(
+                "Processing audio buffer: {} samples",
+                state.input_buffer.len()
+            );
             let samples = &state.input_buffer[0..4096];
             let hann = hann_window(samples);
 
             if let Ok(res) = samples_fft_to_spectrum(
                 &hann,
-                44100,
+                state.sample_rate as u32,
                 FrequencyLimit::Range(20.0, 20000.0),
                 Some(&divide_by_N),
             ) {
@@ -751,9 +715,16 @@ fn draw_eq_style_crossover(
 
                 painter.add(egui::Shape::mesh(mesh));
 
+                // Add a glow effect to the spectrum line
+                let glow_color = egui::Color32::from_rgba_unmultiplied(0, 255, 200, 30);
+                painter.add(egui::Shape::line(
+                    stroke_points.clone(),
+                    egui::Stroke::new(3.5, glow_color),
+                ));
+
                 painter.add(egui::Shape::line(
                     stroke_points,
-                    egui::Stroke::new(2.0, egui::Color32::WHITE),
+                    egui::Stroke::new(1.8, egui::Color32::from_rgb(200, 255, 240)),
                 ));
 
                 let mut labels = vec![48.0, 36.0, 24.0, 12.0, 0.0];
@@ -857,6 +828,15 @@ fn draw_eq_style_crossover(
     let handle_radius = 7.0;
     let mid_y = curve_rect.center().y;
 
+    // Draw handles with glow
+    let glow_low = LOW_BAND_ACCENT.linear_multiply(0.4);
+    let glow_high = HIGH_BAND_ACCENT.linear_multiply(0.4);
+
+    painter.circle_stroke(
+        egui::Pos2::new(low_x, mid_y),
+        handle_radius + 2.0,
+        egui::Stroke::new(2.0, glow_low),
+    );
     painter.circle_filled(
         egui::Pos2::new(low_x, mid_y),
         handle_radius,
@@ -868,6 +848,11 @@ fn draw_eq_style_crossover(
         egui::Stroke::new(2.0, LOW_BAND_ACCENT),
     );
 
+    painter.circle_stroke(
+        egui::Pos2::new(high_x, mid_y),
+        handle_radius + 2.0,
+        egui::Stroke::new(2.0, glow_high),
+    );
     painter.circle_filled(
         egui::Pos2::new(high_x, mid_y),
         handle_radius,
@@ -1706,6 +1691,10 @@ fn draw_knob(
             current_angle.sin() * (inner_radius * 0.85),
         );
 
+    // Draw glow for the indicator
+    let glow_stroke = egui::Stroke::new(5.0, color.linear_multiply(0.3));
+    painter.line_segment([indicator_start, indicator_end], glow_stroke);
+
     painter.line_segment(
         [indicator_start, indicator_end],
         egui::Stroke::new(3.0, color),
@@ -1812,7 +1801,11 @@ fn draw_editable_value(
                             setter.begin_set_parameter(param);
                             setter.set_parameter(param, new_val);
                             setter.end_set_parameter(param);
-                            debug!("Parameter {} set via fallback parsing: {}", param.name(), new_val);
+                            debug!(
+                                "Parameter {} set via fallback parsing: {}",
+                                param.name(),
+                                new_val
+                            );
                         }
                     }
                 }
