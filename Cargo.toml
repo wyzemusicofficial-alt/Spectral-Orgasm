@@ -1,0 +1,45 @@
+[package]
+name = "spectral_orgasm"
+version = "0.1.0"
+edition = "2021"
+authors = ["Wyz3Music <wyzemusicofficial@gmail.com>"]
+license = "Other licenses can be set in Cargo.toml, but using the project needs to be GPLv3 compliant to be able to use the VST3 exporter. Check Cargo.toml for more information."
+homepage = "https://www.youtube.com/@wyzemusic_official"
+description = "a plugin that makes you feel orgasm from any sound by using this effect"
+
+[workspace]
+members = ["xtask"]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# Removed assert_process_allocs to prevent silent panics that crash DAWs
+# This feature can cause panics on any allocation on audio thread, even internal ones
+nih_plug = { git = "https://github.com/robbert-vdh/nih-plug.git" }
+# Uncomment the below line to disable the on-by-default VST3 feature to remove
+# the GPL compatibility requirement
+# nih_plug = { git = "https://github.com/robbert-vdh/nih-plug.git", default-features = false }
+nih_plug_egui = { git = "https://github.com/robbert-vdh/nih-plug.git" }
+spectrum-analyzer = "1.5"
+ringbuf = "0.3"
+
+[dev-dependencies]
+# Benchmarking framework for performance testing
+criterion = "0.7.0"
+# Realtime-safe allocation detection for debug builds
+assert_no_alloc = "1.1"
+
+[profile.release]
+lto = "thin"
+strip = "symbols"
+
+[profile.profiling]
+inherits = "release"
+debug = true
+strip = "none"
+
+[[bench]]
+name = "dsp_benchmarks"
+harness = false
+

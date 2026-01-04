@@ -1,0 +1,164 @@
+use nih_plug::util;
+
+pub struct EnvelopeFollower {
+    attack_coeff: f32,
+    release_coeff: f32,
+    envelope: f32,
+    sample_rate: f32,
+    attack_time_ms: f32,
+    release_time_ms: f32,
+}
+
+impl EnvelopeFollower {
+    pub fn new(sample_rate: f32, attack_time_ms: f32, release_time_ms: f32) -> Self {
+        let mut follower = Self {
+            attack_coeff: 0.0,
+            release_coeff: 0.0,
+            envelope: 0.0,
+            sample_rate,
+            attack_time_ms,
+            release_time_ms,
+        };
+        follower.update_coeffs();
+        follower
+    }
+
+    fn update_coeffs(&mut self) {
+        // Ensure we don't get invalid coefficients
+        let attack_samples = (self.attack_time_ms * 0.001 * self.sample_rate).max(1.0);
+        let release_samples = (self.release_time_ms * 0.001 * self.sample_rate).max(1.0);
+        
+        self.attack_coeff = (-1.0 / attack_samples).exp();
+        self.release_coeff = (-1.0 / release_samples).exp();
+    }
+
+    pub fn set_times(&mut self, attack_time_ms: f32, release_time_ms: f32) {
+        if (self.attack_time_ms - attack_time_ms).abs() > 0.001
+            || (self.release_time_ms - release_time_ms).abs() > 0.001
+        {
+            self.attack_time_ms = attack_time_ms.max(0.01); // Minimum 0.01ms
+            self.release_time_ms = release_time_ms.max(1.0); // Minimum 1ms
+            self.update_coeffs();
+        }
+    }
+
+    #[inline]
+    pub fn process(&mut self, input: f32) -> f32 {
+        let input_abs = input.abs();
+
+        let coeff = if input_abs > self.envelope {
+            self.attack_coeff
+        } else {
+            self.release_coeff
+        };
+
+        self.envelope = input_abs + coeff * (self.envelope - input_abs);
+        
+        // Safety: clamp envelope to prevent extreme values
+        self.envelope = self.envelope.clamp(0.0, 10.0);
+        self.envelope
+    }
+
+    pub fn reset(&mut self) {
+        self.envelope = 0.0;
+    }
+}
+
+pub struct TransientProcessor {
+    fast_envelope: EnvelopeFollower,
+    slow_envelope: EnvelopeFollower,
+}
+
+impl TransientProcessor {
+    pub fn new(sample_rate: f32) -> Self {
+        Self {
+            fast_envelope: EnvelopeFollower::new(sample_rate, 1.0, 50.0),
+            slow_envelope: EnvelopeFollower::new(sample_rate, 20.0, 200.0),
+        }
+    }
+
+    pub fn set_times(&mut self, attack_time_ms: f32, release_time_ms: f32) {
+        // Fast envelope uses the user-specified times
+        self.fast_envelope.set_times(attack_time_ms.max(0.1), release_time_ms);
+        // Slow envelope uses 4x slower times for better separation
+        self.slow_envelope.set_times((attack_time_ms * 4.0).max(5.0), (release_time_ms * 4.0).max(20.0));
+    }
+
+    #[inline]
+    pub fn process(&mut self, input: f32, attack_db: f32, sustain_db: f32) -> f32 {
+        // Handle silence efficiently
+        if input.abs() < 1e-10 {
+            return input;
+        }
+
+        let fast_env = self.fast_envelope.process(input);
+        let slow_env = self.slow_envelope.process(input);
+
+        // Calculate transient detection
+        // Difference between fast and slow envelopes indicates transient content
+        let diff = (fast_env - slow_env).max(0.0);
+        
+        // Calculate transient ratio (0 = pure sustain, 1 = pure transient)
+        let total_level = fast_env.max(1e-6);
+        let transient_ratio = (diff / total_level).clamp(0.0, 1.0);
+        let sustain_ratio = 1.0 - transient_ratio;
+
+        // Convert dB gains to linear
+        let attack_gain = util::db_to_gain(attack_db);
+        let sustain_gain = util::db_to_gain(sustain_db);
+
+        // Apply independent gains to transient and sustain portions
+        // This approach gives intuitive control:
+        // - attack_db affects only the transient part
+        // - sustain_db affects only the sustain part
+        let transient_gain_factor = 1.0 + (attack_gain - 1.0) * transient_ratio;
+        let sustain_gain_factor = 1.0 + (sustain_gain - 1.0) * sustain_ratio;
+        
+        // Combine the gain factors
+        let total_gain = (transient_gain_factor * sustain_gain_factor).clamp(0.1, 10.0);
+
+        let output = input * total_gain;
+
+        // Final safety check
+        if !output.is_finite() {
+            0.0
+        } else {
+            output.clamp(-10.0, 10.0)
+        }
+    }
+
+    pub fn reset(&mut self) {
+        self.fast_envelope.reset();
+        self.slow_envelope.reset();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_envelope_follower() {
+        let mut env = EnvelopeFollower::new(44100.0, 1.0, 50.0);
+        
+        // Process impulse
+        let result = env.process(1.0);
+        assert!(result > 0.0 && result <= 1.0);
+        
+        // Envelope should decay
+        let result2 = env.process(0.0);
+        assert!(result2 < result);
+    }
+
+    #[test]
+    fn test_transient_processor() {
+        let mut proc = TransientProcessor::new(44100.0);
+        
+        // Test silence
+        assert_eq!(proc.process(0.0, 0.0, 0.0), 0.0);
+        
+        // Test attack boost
+        let boosted = proc.process(1.0, 6.0, 0.0);
+        assert!(boosted.abs() > 0.9); // Should be close to or above input
+    }
+}
