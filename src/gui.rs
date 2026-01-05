@@ -124,9 +124,6 @@ fn apply_temporal_smoothing(
     }
 }
 
-// -----------------------------------------------------------------------------
-// HELPER: Frequency Smoothing (Spectral Smoothing)
-// -----------------------------------------------------------------------------
 fn apply_frequency_smoothing(data: &mut [(f32, f32)], window_size: usize) {
     if data.len() < window_size || window_size < 2 {
         return;
@@ -153,9 +150,49 @@ fn apply_frequency_smoothing(data: &mut [(f32, f32)], window_size: usize) {
     }
 }
 
-// =============================================================================
-// MAIN SECTIONS
-// =============================================================================
+// -----------------------------------------------------------------------------
+// HELPER: Professional Styling
+// -----------------------------------------------------------------------------
+fn setup_custom_styles(ctx: &egui::Context) {
+    let mut style = (*ctx.style()).clone();
+
+    // 1. Text Styles
+    style.text_styles = [
+        (
+            egui::TextStyle::Heading,
+            egui::FontId::new(26.0, egui::FontFamily::Proportional),
+        ),
+        (
+            egui::TextStyle::Body,
+            egui::FontId::new(13.0, egui::FontFamily::Proportional),
+        ),
+        (
+            egui::TextStyle::Monospace,
+            egui::FontId::new(12.0, egui::FontFamily::Monospace),
+        ),
+        (
+            egui::TextStyle::Button,
+            egui::FontId::new(14.0, egui::FontFamily::Proportional),
+        ),
+        (
+            egui::TextStyle::Small,
+            egui::FontId::new(10.0, egui::FontFamily::Proportional),
+        ),
+    ]
+    .into();
+
+    // 2. Visuals & Interaction
+    style.visuals.extreme_bg_color = egui::Color32::from_rgb(25, 28, 35);
+    style.visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(5);
+    style.visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(5);
+    style.visuals.widgets.active.corner_radius = egui::CornerRadius::same(5);
+
+    // Better text selection colors for typing mode
+    style.visuals.selection.bg_fill = egui::Color32::from_rgb(80, 160, 220);
+    style.visuals.selection.stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
+
+    ctx.set_style(style);
+}
 
 fn draw(
     ctx: &egui::Context,
@@ -163,17 +200,15 @@ fn draw(
     params: &Arc<SpectralOrgasmParams>,
     state: &mut SpectrumState,
 ) {
-    // Process audio from ring buffer
+    setup_custom_styles(ctx);
+
+    // Audio Processing (FFT)... [same as before]
     if let Some(consumer) = &mut state.consumer {
         while let Some(sample) = consumer.pop() {
             state.input_buffer.push(sample);
         }
 
         if state.input_buffer.len() >= 4096 {
-            debug!(
-                "Processing audio buffer: {} samples",
-                state.input_buffer.len()
-            );
             let samples = &state.input_buffer[0..4096];
             let hann = hann_window(samples);
 
@@ -183,13 +218,11 @@ fn draw(
                 FrequencyLimit::Range(20.0, 20000.0),
                 Some(&divide_by_N),
             ) {
-                debug!("FFT spectrum computed successfully");
                 let mut new_spectrum: Vec<(f32, f32)> = res
                     .data()
                     .iter()
                     .map(|(freq, val)| (freq.val(), val.val()))
                     .collect();
-                debug!("Spectrum bins: {}", new_spectrum.len());
 
                 new_spectrum.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
                 apply_frequency_smoothing(&mut new_spectrum, 5);
@@ -202,50 +235,95 @@ fn draw(
 
                 state.prev_spectrum = new_spectrum.clone();
                 state.spectrum = new_spectrum;
-                debug!("Spectrum buffer updated");
-            } else {
-                debug!("FFT spectrum computation failed");
             }
 
             state.input_buffer.drain(0..4096);
         }
     }
 
-    egui::CentralPanel::default()
-        .frame(egui::Frame::default().fill(BG_PRIMARY).inner_margin(18.0))
+    // 1. TOP PANEL: Pinned Title and Spectrum
+    egui::TopBottomPanel::top("header_panel")
+        .frame(egui::Frame::default().fill(BG_PRIMARY).inner_margin(12))
         .show(ctx, |ui| {
-            // Apply visual styling for high-precision numeric boxes
-            ui.visuals_mut().extreme_bg_color = egui::Color32::from_rgb(25, 28, 35);
-            ui.visuals_mut().widgets.inactive.corner_radius = egui::CornerRadius::same(3);
-            ui.visuals_mut().widgets.hovered.corner_radius = egui::CornerRadius::same(3);
-            ui.visuals_mut().widgets.active.corner_radius = egui::CornerRadius::same(3);
+            draw_title_section(ui);
+            ui.add_space(8.0);
 
-            // Better text selection colors for typing mode
-            ui.visuals_mut().selection.bg_fill = egui::Color32::from_rgb(80, 160, 220);
-            ui.visuals_mut().selection.stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
+            // We pass the spectrum to the crossover drawing logic, but here we can draw it globally
+            // Or just ensure the crossover section is in the central scrollable area.
+            // Let's keep the Spectrum Viz pinned at the top for constant visual feedback.
+            draw_eq_style_crossover(ui, setter, params, Some(&state.spectrum));
+        });
 
+    // 2. BOTTOM PANEL: Pinned Footer
+    egui::TopBottomPanel::bottom("footer_panel")
+        .frame(egui::Frame::default().fill(BG_SECONDARY).inner_margin(8))
+        .show(ctx, |ui| {
+            draw_footer_and_toggles(ui, setter, params, state);
+        });
+
+    // 3. CENTRAL PANEL: Scrollable Controls
+    egui::CentralPanel::default()
+        .frame(
+            egui::Frame::default()
+                .fill(BG_PRIMARY)
+                .inner_margin(egui::Margin {
+                    left: 18,
+                    right: 18,
+                    top: 2,
+                    bottom: 2,
+                }),
+        )
+        .show(ctx, |ui| {
             egui::ScrollArea::vertical()
-                .max_height(WINDOW_HEIGHT as f32 - 36.0)
+                .auto_shrink([false, false])
                 .show(ui, |ui| {
-                    draw_title_section(ui);
-                    ui.add_space(8.0);
+                    ui.add_space(10.0);
 
+                    // Main 3-Band Knobs
                     draw_three_band_controls(ui, setter, params, state);
+                    ui.add_space(18.0);
+
+                    // Output Gain / Mix / Envelope Settings (Refactored from previous draw_bottom_control_sections)
+                    ui.horizontal(|ui| {
+                        let available_width = ui.available_width();
+                        let half_width = (available_width - SECTION_SPACING) * 0.5;
+
+                        ui.spacing_mut().item_spacing.x = SECTION_SPACING;
+
+                        ui.allocate_ui(egui::vec2(half_width, 100.0), |ui| {
+                            draw_envelope_section(ui, setter, params, state);
+                        });
+
+                        ui.allocate_ui(egui::vec2(half_width, 100.0), |ui| {
+                            draw_output_section(ui, setter, params, state);
+                        });
+                    });
+                    ui.add_space(18.0);
+
+                    // Expert Section (Now as a Collapsing Header linked to the Footer toggle)
+                    let expert_open = state.show_expert_settings;
+                    egui::CollapsingHeader::new(egui::RichText::new("⚙ EXPERT SETTINGS").strong())
+                        .open(Some(expert_open))
+                        .show(ui, |ui| {
+                            draw_expert_section(ui, setter, params, state);
+                        });
                     ui.add_space(12.0);
 
-                    draw_bottom_control_sections(ui, setter, params, state);
-                    ui.add_space(8.0);
+                    // Web Mode Section (Now as a Collapsing Header)
+                    let web_enabled = params.web_mode.value();
+                    let web_label = if web_enabled {
+                        "🕸 WEB MODE (ACTIVE)"
+                    } else {
+                        "🕸 WEB MODE (OFF)"
+                    };
 
-                    draw_footer_and_toggles(ui, setter, params, state);
-                    ui.add_space(8.0);
+                    egui::CollapsingHeader::new(egui::RichText::new(web_label).strong())
+                        .open(Some(web_enabled))
+                        .show(ui, |ui| {
+                            draw_web_mode_section(ui, setter, params, state);
+                        });
 
-                    if state.show_expert_settings {
-                        draw_expert_section(ui, setter, params, state);
-                    }
-
-                    if params.web_mode.value() {
-                        draw_web_mode_section(ui, setter, params, state);
-                    }
+                    ui.add_space(20.0);
                 });
         });
 
@@ -320,51 +398,7 @@ fn draw_three_band_controls(
     });
 }
 
-fn draw_bottom_control_sections(
-    ui: &mut egui::Ui,
-    setter: &ParamSetter,
-    params: &Arc<SpectralOrgasmParams>,
-    state: &mut SpectrumState,
-) {
-    // Clone spectrum data to avoid borrow conflicts
-    let spectrum_data = if state.spectrum.is_empty() {
-        Vec::new()
-    } else {
-        state.spectrum.clone()
-    };
-
-    let spectrum_slice = if spectrum_data.is_empty() {
-        None
-    } else {
-        Some(spectrum_data.as_slice())
-    };
-
-    ui.horizontal(|ui| {
-        let available_width = ui.available_width();
-        let left_width = available_width * 0.40;
-        let right_width = available_width * 0.60 - SECTION_SPACING;
-
-        ui.spacing_mut().item_spacing.x = SECTION_SPACING;
-
-        ui.allocate_ui_with_layout(
-            egui::vec2(left_width, CROSSOVER_SECTION_HEIGHT),
-            egui::Layout::top_down(egui::Align::Min),
-            |ui| {
-                draw_crossover_section(ui, setter, params, state, spectrum_slice);
-            },
-        );
-
-        ui.allocate_ui_with_layout(
-            egui::vec2(right_width, CROSSOVER_SECTION_HEIGHT),
-            egui::Layout::top_down(egui::Align::Min),
-            |ui| {
-                draw_envelope_section(ui, setter, params, state);
-                ui.add_space(SECTION_SPACING);
-                draw_output_section(ui, setter, params, state);
-            },
-        );
-    });
-}
+// (draw_bottom_control_sections removed as its logic was moved into the main draw function)
 
 fn draw_footer_and_toggles(
     ui: &mut egui::Ui,
