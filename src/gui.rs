@@ -17,7 +17,6 @@ type SampleConsumerType = Arc<Mutex<Option<Consumer<f32, Arc<HeapRb<f32>>>>>>;
 const WINDOW_WIDTH: u32 = 1280;
 const WINDOW_HEIGHT: u32 = 1080;
 const BAND_SECTION_HEIGHT: f32 = 200.0;
-const CROSSOVER_SECTION_HEIGHT: f32 = 360.0;
 const WEB_MODE_COMB_HEIGHT: f32 = 110.0;
 const SECTION_SPACING: f32 = 18.0;
 const EQ_VIZ_HEIGHT: f32 = 260.0;
@@ -608,67 +607,7 @@ fn draw_parameter_knob(
 // EQ-STYLE CROSSOVER SECTION
 // =============================================================================
 
-fn draw_crossover_section(
-    ui: &mut egui::Ui,
-    setter: &ParamSetter,
-    params: &Arc<SpectralOrgasmParams>,
-    state: &mut SpectrumState,
-    spectrum: Option<&[(f32, f32)]>,
-) {
-    egui::Frame::NONE
-        .fill(BG_SECONDARY)
-        .corner_radius(8.0)
-        .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(50, 60, 75)))
-        .inner_margin(12.0)
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-
-            ui.horizontal(|ui| {
-                ui.label(
-                    egui::RichText::new("CROSSOVER")
-                        .color(egui::Color32::from_rgb(140, 160, 190))
-                        .size(13.0)
-                        .strong(),
-                );
-
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    // HIGH FREQUENCY
-                    draw_editable_value(
-                        ui,
-                        setter,
-                        &params.high_freq,
-                        state,
-                        params.low_freq.value() + 50.0,
-                        16000.0,
-                        " Hz",
-                        0,
-                    );
-
-                    ui.label(egui::RichText::new("High:").color(TEXT_TERTIARY).size(10.0));
-
-                    ui.add_space(12.0);
-
-                    // LOW FREQUENCY
-                    draw_editable_value(
-                        ui,
-                        setter,
-                        &params.low_freq,
-                        state,
-                        20.0,
-                        params.high_freq.value() - 50.0,
-                        " Hz",
-                        0,
-                    );
-
-                    ui.label(egui::RichText::new("Low:").color(TEXT_TERTIARY).size(10.0));
-                });
-            });
-
-            ui.add_space(8.0);
-
-            draw_eq_style_crossover(ui, setter, params, spectrum);
-        });
-}
+// (draw_crossover_section removed as it was replaced by direct draw_eq_style_crossover call)
 
 fn draw_eq_style_crossover(
     ui: &mut egui::Ui,
@@ -1889,3 +1828,4 @@ fn draw_editable_value(
         }
     }
 }
+

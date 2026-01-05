@@ -1,5 +1,5 @@
 // src/dsp/mod.rs
 pub mod biquad;
-pub mod combfilter;  // ← ADD THIS LINE
+pub mod combfilter;
 pub mod crossover;
 pub mod transientshaper;
