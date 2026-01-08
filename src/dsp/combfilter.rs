@@ -14,6 +14,7 @@ pub struct CombFilter {
 }
 
 impl CombFilter {
+    #[must_use]
     pub fn new(sample_rate: f32) -> Self {
         Self {
             buffer: vec![0.0; MAX_DELAY_SAMPLES],

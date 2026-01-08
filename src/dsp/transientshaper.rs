@@ -10,6 +10,7 @@ pub struct EnvelopeFollower {
 }
 
 impl EnvelopeFollower {
+    #[must_use]
     pub fn new(sample_rate: f32, attack_time_ms: f32, release_time_ms: f32) -> Self {
         let mut follower = Self {
             attack_coeff: 0.0,
@@ -70,6 +71,7 @@ pub struct TransientProcessor {
 }
 
 impl TransientProcessor {
+    #[must_use]
     pub fn new(sample_rate: f32) -> Self {
         Self {
             fast_envelope: EnvelopeFollower::new(sample_rate, 1.0, 50.0),

@@ -22,6 +22,7 @@ impl Default for BiquadCoeffs {
 }
 
 impl BiquadCoeffs {
+    #[must_use]
     pub fn lowpass(sample_rate: f32, freq: f32, q: f32) -> Self {
         // Guard against invalid parameters
         if !sample_rate.is_finite() || sample_rate <= 0.0 || !freq.is_finite() || freq <= 0.0 {
@@ -58,6 +59,7 @@ impl BiquadCoeffs {
         }
     }
 
+    #[must_use]
     pub fn highpass(sample_rate: f32, freq: f32, q: f32) -> Self {
         // Guard against invalid parameters
         if !sample_rate.is_finite() || sample_rate <= 0.0 || !freq.is_finite() || freq <= 0.0 {
@@ -73,9 +75,9 @@ impl BiquadCoeffs {
         let cos_omega = omega.cos();
         let alpha = sin_omega / (2.0 * q);
 
-        let b0 = (1.0 + cos_omega) / 2.0;
+        let b0 = f32::midpoint(1.0, cos_omega);
         let b1 = -(1.0 + cos_omega);
-        let b2 = (1.0 + cos_omega) / 2.0;
+        let b2 = f32::midpoint(1.0, cos_omega);
         let a0 = 1.0 + alpha;
         let a1 = -2.0 * cos_omega;
         let a2 = 1.0 - alpha;
@@ -103,6 +105,7 @@ pub struct BiquadFilter {
 }
 
 impl BiquadFilter {
+    #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
@@ -131,11 +134,11 @@ impl BiquadFilter {
         self.z2 = flush_denormal(self.z2);
 
         // Safety check
-        if !output.is_finite() {
+        if output.is_finite() {
+            output
+        } else {
             self.reset();
             0.0
-        } else {
-            output
         }
     }
 
@@ -155,6 +158,7 @@ pub struct LinkwitzRileyFilter {
 }
 
 impl LinkwitzRileyFilter {
+    #[must_use]
     pub fn new(sample_rate: f32, freq: f32) -> Self {
         let mut filter = Self {
             lp1: BiquadFilter::new(),

@@ -6,6 +6,7 @@ pub struct ThreeBandCrossover {
 }
 
 impl ThreeBandCrossover {
+    #[must_use]
     pub fn new(sample_rate: f32, low_freq: f32, high_freq: f32) -> Self {
         Self {
             low_split: LinkwitzRileyFilter::new(sample_rate, low_freq),

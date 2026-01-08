@@ -1,22 +1,26 @@
-use crate::SpectralOrgasmParams;
-use nih_plug::log::*;
+﻿use crate::SpectralOrgasmParams;
+
 use nih_plug::prelude::*;
+
 use nih_plug_egui::{create_egui_editor, egui, EguiState};
+
 use ringbuf::{Consumer, HeapRb};
+
 use spectrum_analyzer::scaling::divide_by_N;
+
 use spectrum_analyzer::windows::hann_window;
+
 use spectrum_analyzer::{samples_fft_to_spectrum, FrequencyLimit};
+
 use std::sync::{Arc, Mutex};
 
 pub use nih_plug_egui::EguiState as EditorState;
-
-// Type alias for complex Consumer type to reduce type complexity warnings
-type SampleConsumerType = Arc<Mutex<Option<Consumer<f32, Arc<HeapRb<f32>>>>>>;
 
 // Layout Constants
 const WINDOW_WIDTH: u32 = 1280;
 const WINDOW_HEIGHT: u32 = 1080;
 const BAND_SECTION_HEIGHT: f32 = 200.0;
+const CROSSOVER_SECTION_HEIGHT: f32 = 360.0;
 const WEB_MODE_COMB_HEIGHT: f32 = 110.0;
 const SECTION_SPACING: f32 = 18.0;
 const EQ_VIZ_HEIGHT: f32 = 260.0;
@@ -41,26 +45,23 @@ pub fn default_state() -> Arc<EguiState> {
     EguiState::from_size(WINDOW_WIDTH, WINDOW_HEIGHT)
 }
 
-// (UndoState removed as it was unused)
-
 pub struct SpectrumState {
     pub consumer: Option<Consumer<f32, Arc<HeapRb<f32>>>>,
     pub input_buffer: Vec<f32>,
     pub spectrum: Vec<(f32, f32)>,
     pub prev_spectrum: Vec<(f32, f32)>,
-    pub sample_rate: f32,
-    // Track explicit text editing state
+    pub show_expert_settings: bool,
+
+    // Fields for editable value state
     pub editing_id: Option<egui::Id>,
     pub editing_text: String,
-    // UI State
-    pub show_expert_settings: bool,
 }
 
 impl SpectrumState {
+    #[allow(clippy::type_complexity)]
     fn new(
-        consumer_source: SampleConsumerType,
+        consumer_source: Arc<Mutex<Option<Consumer<f32, Arc<HeapRb<f32>>>>>>,
         _params: &Arc<SpectralOrgasmParams>,
-        sample_rate: f32,
     ) -> Self {
         let consumer = consumer_source.lock().unwrap().take();
         Self {
@@ -68,25 +69,23 @@ impl SpectrumState {
             input_buffer: Vec::with_capacity(4096),
             spectrum: Vec::new(),
             prev_spectrum: Vec::new(),
-            sample_rate,
+            show_expert_settings: false,
             editing_id: None,
             editing_text: String::new(),
-            show_expert_settings: false,
         }
     }
 }
 
+#[allow(clippy::type_complexity)]
 pub fn create(
     params: Arc<SpectralOrgasmParams>,
     editor_state: Arc<EguiState>,
-    sample_consumer: SampleConsumerType,
-    sample_rate: f32,
+    sample_consumer: Arc<Mutex<Option<Consumer<f32, Arc<HeapRb<f32>>>>>>,
 ) -> Option<Box<dyn Editor>> {
-    info!("Creating GUI editor for Spectral Orgasm");
     let params_clone = params.clone();
     create_egui_editor(
         editor_state,
-        SpectrumState::new(sample_consumer, &params, sample_rate),
+        SpectrumState::new(sample_consumer, &params),
         |_, _| {},
         move |ctx, setter, state| {
             draw(ctx, setter, &params_clone, state);
@@ -123,6 +122,9 @@ fn apply_temporal_smoothing(
     }
 }
 
+// -----------------------------------------------------------------------------
+// HELPER: Frequency Smoothing (Spectral Smoothing)
+// -----------------------------------------------------------------------------
 fn apply_frequency_smoothing(data: &mut [(f32, f32)], window_size: usize) {
     if data.len() < window_size || window_size < 2 {
         return;
@@ -138,8 +140,8 @@ fn apply_frequency_smoothing(data: &mut [(f32, f32)], window_size: usize) {
         let mut sum = 0.0;
         let mut count = 0.0;
 
-        for j in original.iter().skip(start).take(end - start) {
-            sum += j.1;
+        for item in &original[start..end] {
+            sum += item.1;
             count += 1.0;
         }
 
@@ -149,49 +151,123 @@ fn apply_frequency_smoothing(data: &mut [(f32, f32)], window_size: usize) {
     }
 }
 
-// -----------------------------------------------------------------------------
-// HELPER: Professional Styling
-// -----------------------------------------------------------------------------
-fn setup_custom_styles(ctx: &egui::Context) {
-    let mut style = (*ctx.style()).clone();
+// =============================================================================
+// HELPER: Editable Value Box (Click to type)
+// =============================================================================
 
-    // 1. Text Styles
-    style.text_styles = [
-        (
-            egui::TextStyle::Heading,
-            egui::FontId::new(26.0, egui::FontFamily::Proportional),
-        ),
-        (
-            egui::TextStyle::Body,
-            egui::FontId::new(13.0, egui::FontFamily::Proportional),
-        ),
-        (
-            egui::TextStyle::Monospace,
-            egui::FontId::new(12.0, egui::FontFamily::Monospace),
-        ),
-        (
-            egui::TextStyle::Button,
-            egui::FontId::new(14.0, egui::FontFamily::Proportional),
-        ),
-        (
-            egui::TextStyle::Small,
-            egui::FontId::new(10.0, egui::FontFamily::Proportional),
-        ),
-    ]
-    .into();
+/// Draws an editable value box that allows clicking to type a value directly.
+/// - Click to enter edit mode and type a value
+/// - Press Enter or click outside to confirm
+/// - Press Escape to cancel
+/// - Right-click to reset to default
+#[allow(clippy::too_many_arguments)]
+fn draw_editable_value(
+    ui: &mut egui::Ui,
+    state: &mut SpectrumState,
+    setter: &ParamSetter,
+    param: &FloatParam,
+    min: f32,
+    max: f32,
+    speed: f32,
+    suffix: &str,
+    decimals: usize,
+    size: [f32; 2],
+) -> egui::Response {
+    let id = ui.make_persistent_id(param.name());
+    let current_value = param.value();
+    let default_value = param.default_plain_value();
 
-    // 2. Visuals & Interaction
-    style.visuals.extreme_bg_color = egui::Color32::from_rgb(25, 28, 35);
-    style.visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(5);
-    style.visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(5);
-    style.visuals.widgets.active.corner_radius = egui::CornerRadius::same(5);
+    // Check if we're currently editing this specific field
+    let is_editing = state.editing_id == Some(id);
 
-    // Better text selection colors for typing mode
-    style.visuals.selection.bg_fill = egui::Color32::from_rgb(80, 160, 220);
-    style.visuals.selection.stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
+    if is_editing {
+        // TEXT EDIT MODE: Show a TextEdit for reliable keyboard input
+        let response = ui.add_sized(
+            size,
+            egui::TextEdit::singleline(&mut state.editing_text)
+                .id(id)
+                .font(egui::TextStyle::Body)
+                .horizontal_align(egui::Align::Center),
+        );
 
-    ctx.set_style(style);
+        // Request focus on first frame of editing
+        if !response.has_focus() {
+            response.request_focus();
+        }
+
+        // Check for confirmation (Enter) or cancellation (Escape)
+        let enter_pressed = ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let escape_pressed = ui.input(|i| i.key_pressed(egui::Key::Escape));
+        let lost_focus = response.lost_focus();
+
+        if enter_pressed || (lost_focus && !escape_pressed) {
+            // Try to parse the text and apply the value
+            // Strip suffix and whitespace before parsing
+            let text_to_parse = state
+                .editing_text
+                .trim()
+                .trim_end_matches(suffix.trim())
+                .trim();
+
+            if let Ok(new_value) = text_to_parse.parse::<f32>() {
+                let clamped_value = new_value.clamp(min, max);
+                setter.begin_set_parameter(param);
+                setter.set_parameter(param, clamped_value);
+                setter.end_set_parameter(param);
+            }
+            state.editing_id = None;
+            state.editing_text.clear();
+        } else if escape_pressed {
+            // Cancel without applying
+            state.editing_id = None;
+            state.editing_text.clear();
+        }
+
+        response
+    } else {
+        // DISPLAY MODE: Show a DragValue that can be clicked to enter edit mode
+        let mut display_value = current_value;
+        let initial_value = display_value;
+
+        let response = ui.add_sized(
+            size,
+            egui::DragValue::new(&mut display_value)
+                .speed(speed)
+                .range(min..=max)
+                .suffix(suffix)
+                .fixed_decimals(decimals)
+                .update_while_editing(false), // Don't update while editing - we handle that ourselves
+        );
+
+        // Update parameter if dragged
+        if (display_value - initial_value).abs() > 0.0001 {
+            setter.begin_set_parameter(param);
+            setter.set_parameter(param, display_value);
+            setter.end_set_parameter(param);
+        }
+
+        // Click or double-click to enter text edit mode
+        // Note: clicked() may not fire if DragValue captures the event, so we also check gained_focus
+        if response.clicked() || response.double_clicked() || response.gained_focus() {
+            state.editing_id = Some(id);
+            // Pre-fill with current value formatted to the specified decimals (no suffix)
+            state.editing_text = format!("{:.prec$}", current_value, prec = decimals);
+        }
+
+        // Right-click to reset to default
+        if response.secondary_clicked() {
+            setter.begin_set_parameter(param);
+            setter.set_parameter(param, default_value);
+            setter.end_set_parameter(param);
+        }
+
+        response
+    }
 }
+
+// =============================================================================
+// MAIN SECTIONS
+// =============================================================================
 
 fn draw(
     ctx: &egui::Context,
@@ -199,9 +275,10 @@ fn draw(
     params: &Arc<SpectralOrgasmParams>,
     state: &mut SpectrumState,
 ) {
+    // Apply professional styling (text styles, visuals, etc.)
     setup_custom_styles(ctx);
 
-    // Audio Processing (FFT)... [same as before]
+    // Process audio from ring buffer
     if let Some(consumer) = &mut state.consumer {
         while let Some(sample) = consumer.pop() {
             state.input_buffer.push(sample);
@@ -213,7 +290,7 @@ fn draw(
 
             if let Ok(res) = samples_fft_to_spectrum(
                 &hann,
-                state.sample_rate as u32,
+                44100,
                 FrequencyLimit::Range(20.0, 20000.0),
                 Some(&divide_by_N),
             ) {
@@ -240,89 +317,42 @@ fn draw(
         }
     }
 
-    // 1. TOP PANEL: Pinned Title and Spectrum
-    egui::TopBottomPanel::top("header_panel")
-        .frame(egui::Frame::default().fill(BG_PRIMARY).inner_margin(12))
-        .show(ctx, |ui| {
-            draw_title_section(ui);
-            ui.add_space(8.0);
-
-            // We pass the spectrum to the crossover drawing logic, but here we can draw it globally
-            // Or just ensure the crossover section is in the central scrollable area.
-            // Let's keep the Spectrum Viz pinned at the top for constant visual feedback.
-            draw_eq_style_crossover(ui, setter, params, Some(&state.spectrum));
-        });
-
-    // 2. BOTTOM PANEL: Pinned Footer
-    egui::TopBottomPanel::bottom("footer_panel")
-        .frame(egui::Frame::default().fill(BG_SECONDARY).inner_margin(8))
-        .show(ctx, |ui| {
-            draw_footer_and_toggles(ui, setter, params, state);
-        });
-
-    // 3. CENTRAL PANEL: Scrollable Controls
     egui::CentralPanel::default()
-        .frame(
-            egui::Frame::default()
-                .fill(BG_PRIMARY)
-                .inner_margin(egui::Margin {
-                    left: 18,
-                    right: 18,
-                    top: 2,
-                    bottom: 2,
-                }),
-        )
+        .frame(egui::Frame::default().fill(BG_PRIMARY).inner_margin(18.0))
         .show(ctx, |ui| {
+            // Apply visual styling for high-precision numeric boxes
+            ui.visuals_mut().extreme_bg_color = egui::Color32::from_rgb(25, 28, 35);
+            ui.visuals_mut().widgets.inactive.corner_radius = egui::CornerRadius::same(3);
+            ui.visuals_mut().widgets.hovered.corner_radius = egui::CornerRadius::same(3);
+            ui.visuals_mut().widgets.active.corner_radius = egui::CornerRadius::same(3);
+
+            // Better text selection colors for typing mode
+            ui.visuals_mut().selection.bg_fill = egui::Color32::from_rgb(80, 160, 220);
+            ui.visuals_mut().selection.stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
+
             egui::ScrollArea::vertical()
-                .auto_shrink([false, false])
+                .max_height(WINDOW_HEIGHT as f32 - 36.0)
                 .show(ui, |ui| {
-                    ui.add_space(10.0);
+                    draw_title_section(ui);
+                    ui.add_space(8.0);
 
-                    // Main 3-Band Knobs
                     draw_three_band_controls(ui, setter, params, state);
-                    ui.add_space(18.0);
-
-                    // Output Gain / Mix / Envelope Settings (Refactored from previous draw_bottom_control_sections)
-                    ui.horizontal(|ui| {
-                        let available_width = ui.available_width();
-                        let half_width = (available_width - SECTION_SPACING) * 0.5;
-
-                        ui.spacing_mut().item_spacing.x = SECTION_SPACING;
-
-                        ui.allocate_ui(egui::vec2(half_width, 100.0), |ui| {
-                            draw_envelope_section(ui, setter, params, state);
-                        });
-
-                        ui.allocate_ui(egui::vec2(half_width, 100.0), |ui| {
-                            draw_output_section(ui, setter, params, state);
-                        });
-                    });
-                    ui.add_space(18.0);
-
-                    // Expert Section (Now as a Collapsing Header linked to the Footer toggle)
-                    let expert_open = state.show_expert_settings;
-                    egui::CollapsingHeader::new(egui::RichText::new("⚙ EXPERT SETTINGS").strong())
-                        .open(Some(expert_open))
-                        .show(ui, |ui| {
-                            draw_expert_section(ui, setter, params, state);
-                        });
                     ui.add_space(12.0);
 
-                    // Web Mode Section (Now as a Collapsing Header)
-                    let web_enabled = params.web_mode.value();
-                    let web_label = if web_enabled {
-                        "🕸 WEB MODE (ACTIVE)"
-                    } else {
-                        "🕸 WEB MODE (OFF)"
-                    };
+                    draw_bottom_control_sections(ui, setter, params, state);
+                    ui.add_space(8.0);
 
-                    egui::CollapsingHeader::new(egui::RichText::new(web_label).strong())
-                        .open(Some(web_enabled))
-                        .show(ui, |ui| {
-                            draw_web_mode_section(ui, setter, params, state);
-                        });
+                    draw_footer_and_toggles(ui, setter, params, state);
+                    ui.add_space(8.0);
 
-                    ui.add_space(20.0);
+                    if params.web_mode.value() {
+                        draw_web_mode_section(ui, setter, params, state);
+                        ui.add_space(8.0);
+                    }
+
+                    if state.show_expert_settings {
+                        draw_expert_section(ui, setter, params, state);
+                    }
                 });
         });
 
@@ -389,7 +419,7 @@ fn draw_three_band_controls(
                     egui::vec2(columns[i].available_width(), BAND_SECTION_HEIGHT),
                     egui::Layout::top_down(egui::Align::Center),
                     |ui| {
-                        draw_band_section(ui, setter, title, *accent, *bg, attack, sustain, state);
+                        draw_band_section(ui, setter, state, title, *accent, *bg, attack, sustain);
                     },
                 );
             }
@@ -397,13 +427,57 @@ fn draw_three_band_controls(
     });
 }
 
-// (draw_bottom_control_sections removed as its logic was moved into the main draw function)
+fn draw_bottom_control_sections(
+    ui: &mut egui::Ui,
+    setter: &ParamSetter,
+    params: &Arc<SpectralOrgasmParams>,
+    state: &mut SpectrumState,
+) {
+    // Clone spectrum data to avoid borrow conflicts
+    let spectrum_data = if state.spectrum.is_empty() {
+        Vec::new()
+    } else {
+        state.spectrum.clone()
+    };
+
+    let spectrum_slice = if spectrum_data.is_empty() {
+        None
+    } else {
+        Some(spectrum_data.as_slice())
+    };
+
+    ui.horizontal(|ui| {
+        let available_width = ui.available_width();
+        let left_width = available_width * 0.40;
+        let right_width = available_width * 0.60 - SECTION_SPACING;
+
+        ui.spacing_mut().item_spacing.x = SECTION_SPACING;
+
+        ui.allocate_ui_with_layout(
+            egui::vec2(left_width, CROSSOVER_SECTION_HEIGHT),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                draw_crossover_section(ui, setter, params, spectrum_slice);
+            },
+        );
+
+        ui.allocate_ui_with_layout(
+            egui::vec2(right_width, CROSSOVER_SECTION_HEIGHT),
+            egui::Layout::top_down(egui::Align::Min),
+            |ui| {
+                draw_envelope_section(ui, setter, params, state);
+                ui.add_space(SECTION_SPACING);
+                draw_output_section(ui, setter, params, state);
+            },
+        );
+    });
+}
 
 fn draw_footer_and_toggles(
     ui: &mut egui::Ui,
     setter: &ParamSetter,
     params: &Arc<SpectralOrgasmParams>,
-    state: &mut SpectrumState,
+    _state: &mut SpectrumState,
 ) {
     ui.vertical_centered(|ui| {
         ui.label(
@@ -466,31 +540,6 @@ fn draw_footer_and_toggles(
                 setter.set_parameter(&params.delta, delta);
                 setter.end_set_parameter(&params.delta);
             }
-
-            // Expert Settings Toggle
-            let expert = state.show_expert_settings;
-            let expert_btn = egui::Button::new(
-                egui::RichText::new(if expert { "⚙ EXPERT" } else { "⚙ SETUP" })
-                    .size(13.0)
-                    .strong()
-                    .color(if expert {
-                        egui::Color32::from_rgb(255, 200, 50)
-                    } else {
-                        egui::Color32::from_rgb(170, 180, 190)
-                    }),
-            )
-            .fill(if expert {
-                egui::Color32::from_rgb(80, 70, 20)
-            } else {
-                egui::Color32::from_rgb(45, 50, 60)
-            })
-            .min_size(egui::vec2(90.0, 30.0));
-
-            if ui.add(expert_btn).clicked() {
-                state.show_expert_settings = !state.show_expert_settings;
-            }
-
-            // (custom input removed)
         });
     });
 }
@@ -503,12 +552,12 @@ fn draw_footer_and_toggles(
 fn draw_band_section(
     ui: &mut egui::Ui,
     setter: &ParamSetter,
+    state: &mut SpectrumState,
     title: &str,
     accent_color: egui::Color32,
     bg_color: egui::Color32,
     attack_param: &FloatParam,
     sustain_param: &FloatParam,
-    state: &mut SpectrumState,
 ) {
     egui::Frame::NONE
         .fill(bg_color)
@@ -533,9 +582,9 @@ fn draw_band_section(
             draw_parameter_knob(
                 ui,
                 setter,
+                state,
                 "Attack",
                 attack_param,
-                state,
                 -24.0,
                 24.0,
                 accent_color,
@@ -548,9 +597,9 @@ fn draw_band_section(
             draw_parameter_knob(
                 ui,
                 setter,
+                state,
                 "Sustain",
                 sustain_param,
-                state,
                 -24.0,
                 24.0,
                 accent_color,
@@ -564,9 +613,9 @@ fn draw_band_section(
 fn draw_parameter_knob(
     ui: &mut egui::Ui,
     setter: &ParamSetter,
+    state: &mut SpectrumState,
     label: &str,
     param: &FloatParam,
-    state: &mut SpectrumState,
     min: f32,
     max: f32,
     accent_color: egui::Color32,
@@ -598,8 +647,19 @@ fn draw_parameter_knob(
 
         ui.add_space(2.0);
 
-        // Enhanced editable value box
-        draw_editable_value(ui, setter, param, state, min, max, unit, 1);
+        // Editable value box with click-to-type using the draw_editable_value helper
+        draw_editable_value(
+            ui,
+            state,
+            setter,
+            param,
+            min,
+            max,
+            0.1,
+            unit,
+            1,
+            [70.0, 20.0],
+        );
     });
 }
 
@@ -607,7 +667,122 @@ fn draw_parameter_knob(
 // EQ-STYLE CROSSOVER SECTION
 // =============================================================================
 
-// (draw_crossover_section removed as it was replaced by direct draw_eq_style_crossover call)
+fn draw_crossover_section(
+    ui: &mut egui::Ui,
+    setter: &ParamSetter,
+    params: &Arc<SpectralOrgasmParams>,
+    spectrum: Option<&[(f32, f32)]>,
+) {
+    egui::Frame::NONE
+        .fill(BG_SECONDARY)
+        .corner_radius(8.0)
+        .stroke(egui::Stroke::new(1.0, egui::Color32::from_rgb(50, 60, 75)))
+        .inner_margin(12.0)
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+
+            ui.horizontal(|ui| {
+                ui.label(
+                    egui::RichText::new("CROSSOVER")
+                        .color(egui::Color32::from_rgb(140, 160, 190))
+                        .size(13.0)
+                        .strong(),
+                );
+
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    // HIGH FREQUENCY
+                    let mut high_freq = params.high_freq.value();
+                    let initial_high = high_freq;
+
+                    let drag_high = ui.add_sized(
+                        [80.0, 20.0],
+                        egui::DragValue::new(&mut high_freq)
+                            .speed(10.0)
+                            .range(params.low_freq.value() + 50.0..=16000.0)
+                            .suffix(" Hz")
+                            .fixed_decimals(0)
+                            .update_while_editing(true),
+                    );
+
+                    if drag_high.clicked() {
+                        drag_high.request_focus();
+                    }
+
+                    if drag_high.has_focus()
+                        && ui.input(|i| {
+                            i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Escape)
+                        })
+                    {
+                        drag_high.surrender_focus();
+                    }
+
+                    if (high_freq - initial_high).abs() > 0.1 {
+                        setter.begin_set_parameter(&params.high_freq);
+                        setter.set_parameter(&params.high_freq, high_freq);
+                        setter.end_set_parameter(&params.high_freq);
+                    }
+
+                    if drag_high.secondary_clicked() {
+                        setter.begin_set_parameter(&params.high_freq);
+                        setter.set_parameter(
+                            &params.high_freq,
+                            params.high_freq.default_plain_value(),
+                        );
+                        setter.end_set_parameter(&params.high_freq);
+                    }
+
+                    ui.label(egui::RichText::new("High:").color(TEXT_TERTIARY).size(10.0));
+
+                    ui.add_space(12.0);
+
+                    // LOW FREQUENCY
+                    let mut low_freq = params.low_freq.value();
+                    let initial_low = low_freq;
+
+                    let drag_low = ui.add_sized(
+                        [80.0, 20.0],
+                        egui::DragValue::new(&mut low_freq)
+                            .speed(1.0)
+                            .range(20.0..=params.high_freq.value() - 50.0)
+                            .suffix(" Hz")
+                            .fixed_decimals(0)
+                            .update_while_editing(true),
+                    );
+
+                    if drag_low.clicked() {
+                        drag_low.request_focus();
+                    }
+
+                    if drag_low.has_focus()
+                        && ui.input(|i| {
+                            i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Escape)
+                        })
+                    {
+                        drag_low.surrender_focus();
+                    }
+
+                    if (low_freq - initial_low).abs() > 0.1 {
+                        setter.begin_set_parameter(&params.low_freq);
+                        setter.set_parameter(&params.low_freq, low_freq);
+                        setter.end_set_parameter(&params.low_freq);
+                    }
+
+                    if drag_low.secondary_clicked() {
+                        setter.begin_set_parameter(&params.low_freq);
+                        setter
+                            .set_parameter(&params.low_freq, params.low_freq.default_plain_value());
+                        setter.end_set_parameter(&params.low_freq);
+                    }
+
+                    ui.label(egui::RichText::new("Low:").color(TEXT_TERTIARY).size(10.0));
+                });
+            });
+
+            ui.add_space(8.0);
+
+            draw_eq_style_crossover(ui, setter, params, spectrum);
+        });
+}
 
 fn draw_eq_style_crossover(
     ui: &mut egui::Ui,
@@ -638,7 +813,7 @@ fn draw_eq_style_crossover(
                 let tilt_factor = (*freq / 1000.0).powf(0.75);
                 let tilted_mag = val * tilt_factor;
 
-                let db_val = if tilted_mag > 0.0000001 {
+                let db_val = if tilted_mag > 0.000_000_1 {
                     20.0 * tilted_mag.log10() + 50.0
                 } else {
                     min_db
@@ -688,16 +863,9 @@ fn draw_eq_style_crossover(
 
                 painter.add(egui::Shape::mesh(mesh));
 
-                // Add a glow effect to the spectrum line
-                let glow_color = egui::Color32::from_rgba_unmultiplied(0, 255, 200, 30);
-                painter.add(egui::Shape::line(
-                    stroke_points.clone(),
-                    egui::Stroke::new(3.5, glow_color),
-                ));
-
                 painter.add(egui::Shape::line(
                     stroke_points,
-                    egui::Stroke::new(1.8, egui::Color32::from_rgb(200, 255, 240)),
+                    egui::Stroke::new(2.0, egui::Color32::WHITE),
                 ));
 
                 let mut labels = vec![48.0, 36.0, 24.0, 12.0, 0.0];
@@ -801,15 +969,6 @@ fn draw_eq_style_crossover(
     let handle_radius = 7.0;
     let mid_y = curve_rect.center().y;
 
-    // Draw handles with glow
-    let glow_low = LOW_BAND_ACCENT.linear_multiply(0.4);
-    let glow_high = HIGH_BAND_ACCENT.linear_multiply(0.4);
-
-    painter.circle_stroke(
-        egui::Pos2::new(low_x, mid_y),
-        handle_radius + 2.0,
-        egui::Stroke::new(2.0, glow_low),
-    );
     painter.circle_filled(
         egui::Pos2::new(low_x, mid_y),
         handle_radius,
@@ -821,11 +980,6 @@ fn draw_eq_style_crossover(
         egui::Stroke::new(2.0, LOW_BAND_ACCENT),
     );
 
-    painter.circle_stroke(
-        egui::Pos2::new(high_x, mid_y),
-        handle_radius + 2.0,
-        egui::Stroke::new(2.0, glow_high),
-    );
     painter.circle_filled(
         egui::Pos2::new(high_x, mid_y),
         handle_radius,
@@ -996,8 +1150,8 @@ fn draw_lr4_response_curve(
 
     for i in 0..num_points {
         let t = i as f32 / (num_points - 1) as f32;
-        let log_freq = log_min + t * (log_max - log_min);
-        let freq = 10.0_f32.powf(log_freq);
+        let log_freq_val = log_min + t * (log_max - log_min);
+        let freq = 10.0_f32.powf(log_freq_val);
 
         let low_gain = lr4_response(freq, low_freq, true);
         let high_gain = lr4_response(freq, high_freq, false);
@@ -1104,14 +1258,14 @@ fn draw_envelope_section(
                         .show_value(false),
                 );
 
+                // Update from slider drag
                 if (attack_time - initial_attack).abs() > 0.01 {
                     setter.begin_set_parameter(&params.attack_time);
                     setter.set_parameter(&params.attack_time, attack_time);
                     setter.end_set_parameter(&params.attack_time);
                 }
 
-                draw_editable_value(ui, setter, &params.attack_time, state, 0.1, 100.0, " ms", 1);
-
+                // Right-click slider to reset
                 if response_attack.secondary_clicked() {
                     setter.begin_set_parameter(&params.attack_time);
                     setter.set_parameter(
@@ -1120,6 +1274,20 @@ fn draw_envelope_section(
                     );
                     setter.end_set_parameter(&params.attack_time);
                 }
+
+                // Editable value box with click-to-type
+                draw_editable_value(
+                    ui,
+                    state,
+                    setter,
+                    &params.attack_time,
+                    0.1,
+                    100.0,
+                    1.0,
+                    " ms",
+                    1,
+                    [70.0, 20.0],
+                );
             });
 
             ui.add_space(5.0);
@@ -1141,23 +1309,14 @@ fn draw_envelope_section(
                         .show_value(false),
                 );
 
+                // Update from slider drag
                 if (release_time - initial_release).abs() > 0.01 {
                     setter.begin_set_parameter(&params.release_time);
                     setter.set_parameter(&params.release_time, release_time);
                     setter.end_set_parameter(&params.release_time);
                 }
 
-                draw_editable_value(
-                    ui,
-                    setter,
-                    &params.release_time,
-                    state,
-                    10.0,
-                    500.0,
-                    " ms",
-                    1,
-                );
-
+                // Right-click slider to reset
                 if response_release.secondary_clicked() {
                     setter.begin_set_parameter(&params.release_time);
                     setter.set_parameter(
@@ -1166,6 +1325,20 @@ fn draw_envelope_section(
                     );
                     setter.end_set_parameter(&params.release_time);
                 }
+
+                // Editable value box with click-to-type
+                draw_editable_value(
+                    ui,
+                    state,
+                    setter,
+                    &params.release_time,
+                    10.0,
+                    500.0,
+                    1.0,
+                    " ms",
+                    1,
+                    [70.0, 20.0],
+                );
             });
         });
 }
@@ -1211,20 +1384,34 @@ fn draw_output_section(
                 let response_input =
                     ui.add(egui::Slider::new(&mut input_gain, -24.0..=24.0).show_value(false));
 
+                // Update from slider drag
                 if (input_gain - initial_input).abs() > 0.001 {
                     setter.begin_set_parameter(&params.input_gain);
                     setter.set_parameter(&params.input_gain, input_gain);
                     setter.end_set_parameter(&params.input_gain);
                 }
 
-                draw_editable_value(ui, setter, &params.input_gain, state, -24.0, 24.0, " dB", 1);
-
+                // Right-click slider to reset
                 if response_input.secondary_clicked() {
                     setter.begin_set_parameter(&params.input_gain);
                     setter
                         .set_parameter(&params.input_gain, params.input_gain.default_plain_value());
                     setter.end_set_parameter(&params.input_gain);
                 }
+
+                // Editable value box with click-to-type
+                draw_editable_value(
+                    ui,
+                    state,
+                    setter,
+                    &params.input_gain,
+                    -24.0,
+                    24.0,
+                    0.1,
+                    " dB",
+                    1,
+                    [70.0, 20.0],
+                );
             });
 
             ui.add_space(3.0);
@@ -1243,23 +1430,14 @@ fn draw_output_section(
                 let response_output =
                     ui.add(egui::Slider::new(&mut output_gain, -24.0..=24.0).show_value(false));
 
+                // Update from slider drag
                 if (output_gain - initial_output).abs() > 0.001 {
                     setter.begin_set_parameter(&params.output_gain);
                     setter.set_parameter(&params.output_gain, output_gain);
                     setter.end_set_parameter(&params.output_gain);
                 }
 
-                draw_editable_value(
-                    ui,
-                    setter,
-                    &params.output_gain,
-                    state,
-                    -24.0,
-                    24.0,
-                    " dB",
-                    1,
-                );
-
+                // Right-click slider to reset
                 if response_output.secondary_clicked() {
                     setter.begin_set_parameter(&params.output_gain);
                     setter.set_parameter(
@@ -1268,6 +1446,20 @@ fn draw_output_section(
                     );
                     setter.end_set_parameter(&params.output_gain);
                 }
+
+                // Editable value box with click-to-type
+                draw_editable_value(
+                    ui,
+                    state,
+                    setter,
+                    &params.output_gain,
+                    -24.0,
+                    24.0,
+                    0.1,
+                    " dB",
+                    1,
+                    [70.0, 20.0],
+                );
             });
 
             ui.add_space(3.0);
@@ -1282,131 +1474,36 @@ fn draw_output_section(
                 let response_mix =
                     ui.add(egui::Slider::new(&mut mix, 0.0..=100.0).show_value(false));
 
+                // Update from slider drag
                 if (mix - initial_mix).abs() > 0.1 {
                     setter.begin_set_parameter(&params.mix);
                     setter.set_parameter(&params.mix, mix);
                     setter.end_set_parameter(&params.mix);
                 }
 
-                draw_editable_value(ui, setter, &params.mix, state, 0.0, 100.0, " %", 0);
-
+                // Right-click slider to reset
                 if response_mix.secondary_clicked() {
                     setter.begin_set_parameter(&params.mix);
                     setter.set_parameter(&params.mix, params.mix.default_plain_value());
                     setter.end_set_parameter(&params.mix);
                 }
-            });
-        });
-}
 
-// =============================================================================
-// EXPERT SECTION
-// =============================================================================
-
-fn draw_expert_section(
-    ui: &mut egui::Ui,
-    setter: &ParamSetter,
-    params: &Arc<SpectralOrgasmParams>,
-    _state: &mut SpectrumState,
-) {
-    egui::Frame::NONE
-        .fill(egui::Color32::from_rgb(20, 20, 25))
-        .corner_radius(10.0)
-        .stroke(egui::Stroke::new(
-            1.0,
-            egui::Color32::from_rgb(255, 200, 50),
-        ))
-        .inner_margin(15.0)
-        .show(ui, |ui| {
-            ui.vertical_centered(|ui| {
-                ui.label(
-                    egui::RichText::new("⚙ EXPERT SETTINGS")
-                        .color(egui::Color32::from_rgb(255, 200, 50))
-                        .size(14.0)
-                        .strong(),
-                );
-            });
-
-            ui.add_space(10.0);
-
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 20.0;
-                ui.columns(2, |columns| {
-                    // Safety Clip
-                    columns[0].vertical_centered(|ui| {
-                        let safety = params.safety_clip.value();
-                        let btn = egui::Button::new(
-                            egui::RichText::new(if safety {
-                                "SAFETY CLIP: ON"
-                            } else {
-                                "SAFETY CLIP: OFF"
-                            })
-                            .strong()
-                            .color(if safety {
-                                egui::Color32::BLACK
-                            } else {
-                                egui::Color32::GRAY
-                            }),
-                        )
-                        .fill(if safety {
-                            egui::Color32::from_rgb(255, 200, 50)
-                        } else {
-                            egui::Color32::from_rgb(40, 40, 40)
-                        })
-                        .min_size(egui::vec2(120.0, 30.0));
-
-                        if ui.add(btn).clicked() {
-                            setter.begin_set_parameter(&params.safety_clip);
-                            setter.set_parameter(&params.safety_clip, !safety);
-                            setter.end_set_parameter(&params.safety_clip);
-                        }
-                    });
-
-                    // DC Blocker
-                    columns[1].vertical_centered(|ui| {
-                        let dc = params.dc_blocker.value();
-                        let btn = egui::Button::new(
-                            egui::RichText::new(if dc {
-                                "DC BLOCKER: ON"
-                            } else {
-                                "DC BLOCKER: OFF"
-                            })
-                            .strong()
-                            .color(if dc {
-                                egui::Color32::BLACK
-                            } else {
-                                egui::Color32::GRAY
-                            }),
-                        )
-                        .fill(if dc {
-                            egui::Color32::from_rgb(0, 200, 255)
-                        } else {
-                            egui::Color32::from_rgb(40, 40, 40)
-                        })
-                        .min_size(egui::vec2(120.0, 30.0));
-
-                        if ui.add(btn).clicked() {
-                            setter.begin_set_parameter(&params.dc_blocker);
-                            setter.set_parameter(&params.dc_blocker, !dc);
-                            setter.end_set_parameter(&params.dc_blocker);
-                        }
-                    });
-                });
-            });
-
-            ui.add_space(5.0);
-            ui.vertical_centered(|ui| {
-                ui.label(
-                    egui::RichText::new("Hidden expert parameters initialized.")
-                        .size(9.0)
-                        .italics()
-                        .color(egui::Color32::from_rgba_unmultiplied(255, 255, 255, 100)),
+                // Editable value box with click-to-type
+                draw_editable_value(
+                    ui,
+                    state,
+                    setter,
+                    &params.mix,
+                    0.0,
+                    100.0,
+                    1.0,
+                    " %",
+                    0,
+                    [70.0, 20.0],
                 );
             });
         });
 }
-
-// (custom input dialog removed)
 
 // =============================================================================
 // WEB MODE SECTION
@@ -1440,39 +1537,59 @@ fn draw_web_mode_section(
                 let col_width = (available_width - SECTION_SPACING * 2.0) / 3.0;
                 ui.spacing_mut().item_spacing.x = SECTION_SPACING;
 
-                for (title, color, delay, feedback, mix) in [
-                    (
-                        "LOW",
-                        LOW_BAND_ACCENT,
-                        &params.web_low_delay,
-                        &params.web_low_feedback,
-                        &params.web_low_mix,
-                    ),
-                    (
-                        "MID",
-                        MID_BAND_ACCENT,
-                        &params.web_mid_delay,
-                        &params.web_mid_feedback,
-                        &params.web_mid_mix,
-                    ),
-                    (
-                        "HIGH",
-                        HIGH_BAND_ACCENT,
-                        &params.web_high_delay,
-                        &params.web_high_feedback,
-                        &params.web_high_mix,
-                    ),
-                ] {
-                    ui.allocate_ui_with_layout(
-                        egui::vec2(col_width, WEB_MODE_COMB_HEIGHT),
-                        egui::Layout::top_down(egui::Align::Min),
-                        |ui| {
-                            draw_comb_controls(
-                                ui, setter, title, color, delay, feedback, mix, state,
-                            );
-                        },
-                    );
-                }
+                // LOW band
+                ui.allocate_ui_with_layout(
+                    egui::vec2(col_width, WEB_MODE_COMB_HEIGHT),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        draw_comb_controls(
+                            ui,
+                            setter,
+                            state,
+                            "LOW",
+                            LOW_BAND_ACCENT,
+                            &params.web_low_delay,
+                            &params.web_low_feedback,
+                            &params.web_low_mix,
+                        );
+                    },
+                );
+
+                // MID band
+                ui.allocate_ui_with_layout(
+                    egui::vec2(col_width, WEB_MODE_COMB_HEIGHT),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        draw_comb_controls(
+                            ui,
+                            setter,
+                            state,
+                            "MID",
+                            MID_BAND_ACCENT,
+                            &params.web_mid_delay,
+                            &params.web_mid_feedback,
+                            &params.web_mid_mix,
+                        );
+                    },
+                );
+
+                // HIGH band
+                ui.allocate_ui_with_layout(
+                    egui::vec2(col_width, WEB_MODE_COMB_HEIGHT),
+                    egui::Layout::top_down(egui::Align::Min),
+                    |ui| {
+                        draw_comb_controls(
+                            ui,
+                            setter,
+                            state,
+                            "HIGH",
+                            HIGH_BAND_ACCENT,
+                            &params.web_high_delay,
+                            &params.web_high_feedback,
+                            &params.web_high_mix,
+                        );
+                    },
+                );
             });
         });
 }
@@ -1481,12 +1598,12 @@ fn draw_web_mode_section(
 fn draw_comb_controls(
     ui: &mut egui::Ui,
     setter: &ParamSetter,
+    state: &mut SpectrumState,
     title: &str,
     color: egui::Color32,
     delay_param: &FloatParam,
     feedback_param: &FloatParam,
     mix_param: &FloatParam,
-    state: &mut SpectrumState,
 ) {
     ui.vertical(|ui| {
         ui.set_width(ui.available_width());
@@ -1512,19 +1629,33 @@ fn draw_comb_controls(
                     .show_value(false),
             );
 
+            // Update from slider drag
             if (delay - initial_delay).abs() > 0.01 {
                 setter.begin_set_parameter(delay_param);
                 setter.set_parameter(delay_param, delay);
                 setter.end_set_parameter(delay_param);
             }
 
-            draw_editable_value(ui, setter, delay_param, state, 0.1, 50.0, " ms", 1);
-
+            // Right-click slider to reset
             if response_delay.secondary_clicked() {
                 setter.begin_set_parameter(delay_param);
                 setter.set_parameter(delay_param, delay_param.default_plain_value());
                 setter.end_set_parameter(delay_param);
             }
+
+            // Editable value box with click-to-type
+            draw_editable_value(
+                ui,
+                state,
+                setter,
+                delay_param,
+                0.1,
+                50.0,
+                0.1,
+                " ms",
+                1,
+                [70.0, 20.0],
+            );
         });
 
         ui.add_space(3.0);
@@ -1543,19 +1674,33 @@ fn draw_comb_controls(
             let response_feedback =
                 ui.add(egui::Slider::new(&mut feedback, -0.95..=0.95).show_value(false));
 
+            // Update from slider drag
             if (feedback - initial_feedback).abs() > 0.001 {
                 setter.begin_set_parameter(feedback_param);
                 setter.set_parameter(feedback_param, feedback);
                 setter.end_set_parameter(feedback_param);
             }
 
-            draw_editable_value(ui, setter, feedback_param, state, -0.95, 0.95, "", 2);
-
+            // Right-click slider to reset
             if response_feedback.secondary_clicked() {
                 setter.begin_set_parameter(feedback_param);
                 setter.set_parameter(feedback_param, feedback_param.default_plain_value());
                 setter.end_set_parameter(feedback_param);
             }
+
+            // Editable value box with click-to-type
+            draw_editable_value(
+                ui,
+                state,
+                setter,
+                feedback_param,
+                -0.95,
+                0.95,
+                0.01,
+                "",
+                2,
+                [70.0, 20.0],
+            );
         });
 
         ui.add_space(3.0);
@@ -1573,19 +1718,33 @@ fn draw_comb_controls(
 
             let response_mix = ui.add(egui::Slider::new(&mut mix, 0.0..=100.0).show_value(false));
 
+            // Update from slider drag
             if (mix - initial_mix).abs() > 0.1 {
                 setter.begin_set_parameter(mix_param);
                 setter.set_parameter(mix_param, mix);
                 setter.end_set_parameter(mix_param);
             }
 
-            draw_editable_value(ui, setter, mix_param, state, 0.0, 100.0, " %", 0);
-
+            // Right-click slider to reset
             if response_mix.secondary_clicked() {
                 setter.begin_set_parameter(mix_param);
                 setter.set_parameter(mix_param, mix_param.default_plain_value());
                 setter.end_set_parameter(mix_param);
             }
+
+            // Editable value box with click-to-type
+            draw_editable_value(
+                ui,
+                state,
+                setter,
+                mix_param,
+                0.0,
+                100.0,
+                1.0,
+                " %",
+                0,
+                [70.0, 20.0],
+            );
         });
     });
 }
@@ -1664,10 +1823,6 @@ fn draw_knob(
             current_angle.sin() * (inner_radius * 0.85),
         );
 
-    // Draw glow for the indicator
-    let glow_stroke = egui::Stroke::new(5.0, color.linear_multiply(0.3));
-    painter.line_segment([indicator_start, indicator_end], glow_stroke);
-
     painter.line_segment(
         [indicator_start, indicator_end],
         egui::Stroke::new(3.0, color),
@@ -1711,121 +1866,108 @@ fn draw_arc(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn draw_editable_value(
-    ui: &mut egui::Ui,
-    setter: &ParamSetter,
-    param: &FloatParam,
-    state: &mut SpectrumState,
-    min: f32,
-    max: f32,
-    suffix: &str,
-    decimal_places: usize,
-) {
-    let mut value = param.value();
-    // Create a stable ID for this parameter widget based on parameter name
-    let id = ui.make_persistent_id(param.name());
+// -----------------------------------------------------------------------------
+// HELPER: Professional Styling
+// -----------------------------------------------------------------------------
+fn setup_custom_styles(ctx: &egui::Context) {
+    let mut style = (*ctx.style()).clone();
 
-    let is_editing = state.editing_id == Some(id);
+    // 1. Text Styles
+    style.text_styles = [
+        (
+            egui::TextStyle::Heading,
+            egui::FontId::new(26.0, egui::FontFamily::Proportional),
+        ),
+        (
+            egui::TextStyle::Body,
+            egui::FontId::new(13.0, egui::FontFamily::Proportional),
+        ),
+        (
+            egui::TextStyle::Monospace,
+            egui::FontId::new(12.0, egui::FontFamily::Monospace),
+        ),
+        (
+            egui::TextStyle::Button,
+            egui::FontId::new(14.0, egui::FontFamily::Proportional),
+        ),
+        (
+            egui::TextStyle::Small,
+            egui::FontId::new(10.0, egui::FontFamily::Proportional),
+        ),
+    ]
+    .into();
 
-    if is_editing {
-        let response = ui.add_sized(
-            [70.0, 24.0],
-            egui::TextEdit::singleline(&mut state.editing_text)
-                .font(egui::TextStyle::Monospace)
-                .horizontal_align(egui::Align::Center)
-                .desired_width(70.0)
-                .hint_text(param.to_string())
-                .text_color(TEXT_PRIMARY),
-        );
+    // 2. Visuals & Interaction
+    style.visuals.extreme_bg_color = egui::Color32::from_rgb(25, 28, 35);
+    style.visuals.widgets.inactive.corner_radius = egui::CornerRadius::same(5);
+    style.visuals.widgets.hovered.corner_radius = egui::CornerRadius::same(5);
+    style.visuals.widgets.active.corner_radius = egui::CornerRadius::same(5);
 
-        // Force focus if we just entered edit mode
-        response.request_focus();
+    // Better text selection colors for typing mode
+    style.visuals.selection.bg_fill = egui::Color32::from_rgb(80, 160, 220);
+    style.visuals.selection.stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
 
-        if response.lost_focus()
-            || ui.input(|i| i.key_pressed(egui::Key::Enter))
-            || ui.input(|i| i.key_pressed(egui::Key::Escape))
-        {
-            // Commit if Enter or Lost Focus (and not empty and not Escape)
-            if !ui.input(|i| i.key_pressed(egui::Key::Escape)) {
-                let text = state.editing_text.trim().to_string();
-                if !text.is_empty() {
-                    let mut committed = false;
-
-                    // 1. Try NIH-plug's specialized parser (handles "1k", "dB", etc.)
-                    if let Some(normalized) = param.string_to_normalized_value(&text) {
-                        setter.begin_set_parameter(param);
-                        setter.set_parameter_normalized(param, normalized);
-                        setter.end_set_parameter(param);
-                        committed = true;
-                        debug!("Parameter {} set via text input: {}", param.name(), text);
-                    }
-
-                    // 2. Fallback to raw float parsing if the specialized parser fails
-                    if !committed {
-                        // Filter text to keep only numeric characters, dots, and minus signs
-                        let cleaned: String = text
-                            .chars()
-                            .filter(|c| c.is_ascii_digit() || *c == '.' || *c == '-')
-                            .collect();
-
-                        if let Ok(parsed_val) = cleaned.parse::<f32>() {
-                            let new_val = parsed_val.clamp(min, max);
-                            setter.begin_set_parameter(param);
-                            setter.set_parameter(param, new_val);
-                            setter.end_set_parameter(param);
-                            debug!(
-                                "Parameter {} set via fallback parsing: {}",
-                                param.name(),
-                                new_val
-                            );
-                        }
-                    }
-                }
-            }
-            state.editing_id = None;
-        }
-    } else {
-        let drag_response = ui
-            .add_sized(
-                [70.0, 24.0],
-                egui::DragValue::new(&mut value)
-                    .speed((max - min) * 0.005)
-                    .range(min..=max)
-                    .suffix(suffix)
-                    .fixed_decimals(decimal_places)
-                    .custom_formatter(|n, _| format!("{:.prec$}", n, prec = decimal_places)),
-            )
-            .on_hover_text("Drag to adjust • Click to type • Right-click to reset");
-
-        // Make the drag value box look like a grey input field
-        if drag_response.hovered() {
-            ui.ctx().set_cursor_icon(egui::CursorIcon::Text);
-        }
-
-        if drag_response.clicked() {
-            state.editing_id = Some(id);
-            // Pre-fill with current value without suffix for easier editing
-            state.editing_text = format!("{:.prec$}", value, prec = decimal_places);
-        }
-
-        if drag_response.double_clicked() {
-            state.editing_id = Some(id);
-            state.editing_text = format!("{:.prec$}", value, prec = decimal_places);
-        }
-
-        if drag_response.changed() {
-            setter.begin_set_parameter(param);
-            setter.set_parameter(param, value);
-            setter.end_set_parameter(param);
-        }
-
-        if drag_response.secondary_clicked() {
-            setter.begin_set_parameter(param);
-            setter.set_parameter(param, param.default_plain_value());
-            setter.end_set_parameter(param);
-            debug!("Parameter {} reset to default", param.name());
-        }
-    }
+    ctx.set_style(style);
 }
 
+// =============================================================================
+// EXPERT SECTION
+// =============================================================================
+
+fn draw_expert_section(
+    ui: &mut egui::Ui,
+    setter: &ParamSetter,
+    params: &Arc<SpectralOrgasmParams>,
+    _state: &mut SpectrumState,
+) {
+    egui::Frame::NONE
+        .fill(egui::Color32::from_rgb(20, 20, 25))
+        .corner_radius(10.0)
+        .stroke(egui::Stroke::new(
+            1.0,
+            egui::Color32::from_rgb(255, 200, 50),
+        ))
+        .inner_margin(15.0)
+        .show(ui, |ui| {
+            ui.vertical_centered(|ui| {
+                ui.label(
+                    egui::RichText::new("⚙ EXPERT SETTINGS")
+                        .color(egui::Color32::from_rgb(255, 200, 50))
+                        .size(14.0)
+                        .strong(),
+                );
+            });
+
+            ui.add_space(12.0);
+
+            ui.horizontal(|ui| {
+                let safety = params.safety_clip.value();
+                let safety_btn = egui::Button::new(
+                    egui::RichText::new(if safety {
+                        "🔒 SAFETY CLIP: ON"
+                    } else {
+                        "SAFETY CLIP: OFF"
+                    })
+                    .size(12.0)
+                    .strong()
+                    .color(if safety {
+                        egui::Color32::from_rgb(10, 15, 20)
+                    } else {
+                        egui::Color32::from_rgb(170, 180, 190)
+                    }),
+                )
+                .fill(if safety {
+                    egui::Color32::from_rgb(255, 200, 50)
+                } else {
+                    egui::Color32::from_rgb(45, 50, 60)
+                })
+                .min_size(egui::vec2(120.0, 30.0));
+
+                if ui.add(safety_btn).clicked() {
+                    setter.begin_set_parameter(&params.safety_clip);
+                    setter.set_parameter(&params.safety_clip, !safety);
+                    setter.end_set_parameter(&params.safety_clip);
+                }
+            });
+        });
+}
