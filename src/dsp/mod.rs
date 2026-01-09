@@ -1,5 +1,6 @@
 // src/dsp/mod.rs
 pub mod biquad;
+pub mod chain;
 pub mod combfilter;
 pub mod crossover;
 pub mod transientshaper;
