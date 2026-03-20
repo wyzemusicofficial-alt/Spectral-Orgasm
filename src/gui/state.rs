@@ -1,4 +1,4 @@
-use nih_plug_egui::{egui, EguiState};
+use nih_plug_egui::EguiState;
 use ringbuf::{Consumer, HeapRb};
 use std::sync::{Arc, Mutex};
 
@@ -12,10 +12,6 @@ pub struct SpectrumState {
     pub spectrum: Vec<(f32, f32)>,
     pub prev_spectrum: Vec<(f32, f32)>,
     pub show_expert_settings: bool,
-
-    // Fields for editable value state
-    pub editing_id: Option<egui::Id>,
-    pub editing_text: String,
 }
 
 impl SpectrumState {
@@ -31,8 +27,6 @@ impl SpectrumState {
             spectrum: Vec::new(),
             prev_spectrum: Vec::new(),
             show_expert_settings: false,
-            editing_id: None,
-            editing_text: String::new(),
         }
     }
 }

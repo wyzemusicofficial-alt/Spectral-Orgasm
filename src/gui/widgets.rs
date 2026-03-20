@@ -5,14 +5,101 @@ use super::state::SpectrumState;
 use super::style::TEXT_PRIMARY;
 
 // =============================================================================
+// HELPER: Parameter State Caching
+// =============================================================================
+
+/// Gets the live parameter value, but caches it for a short duration after interaction
+/// to prevent visual snapping while the DAW is processing the update.
+pub fn get_live_param_value(ui: &mut egui::Ui, param: &FloatParam) -> f32 {
+    let id = ui.make_persistent_id(param.name());
+    let current = param.value();
+    let cache: Option<(f32, f64)> = ui.data(|d| d.get_temp(id));
+    
+    if let Some((cached_val, timestamp)) = cache {
+        let now = ui.input(|i| i.time);
+        if (cached_val - current).abs() < 1e-4 || now > timestamp + 1.0 {
+            ui.data_mut(|d| d.remove_temp::<(f32, f64)>(id));
+            current
+        } else {
+            cached_val
+        }
+    } else {
+        current
+    }
+}
+
+/// Sends parameter updates optimally, using proper begin/end brackets for dragging,
+/// and updating the anti-snapback cache.
+pub fn send_param_update(
+    ui: &mut egui::Ui,
+    param: &FloatParam,
+    setter: &ParamSetter,
+    new_val: f32,
+    response: &egui::Response,
+) {
+    let id = ui.make_persistent_id(param.name());
+    let mut updated = false;
+
+    if response.drag_started() {
+        setter.begin_set_parameter(param);
+    }
+    
+    if response.changed() || response.dragged() {
+        setter.set_parameter(param, new_val);
+        updated = true;
+    }
+    
+    if response.drag_stopped() {
+        setter.end_set_parameter(param);
+    } else if response.changed() && !response.dragged() && !response.drag_started() {
+        // Atomic change (like typing and hitting enter without dragging)
+        setter.begin_set_parameter(param);
+        setter.set_parameter(param, new_val);
+        setter.end_set_parameter(param);
+    }
+
+    if updated {
+        ui.data_mut(|d| d.insert_temp(id, (new_val, ui.input(|i| i.time))));
+    }
+}
+
+pub fn draw_param_slider(
+    ui: &mut egui::Ui,
+    setter: &ParamSetter,
+    param: &FloatParam,
+    range: std::ops::RangeInclusive<f32>,
+    logarithmic: bool,
+) -> egui::Response {
+    let mut val = get_live_param_value(ui, param);
+    let default_val = param.default_plain_value();
+
+    let mut slider = egui::Slider::new(&mut val, range).show_value(false);
+    if logarithmic {
+        slider = slider.logarithmic(true);
+    }
+    let resp = ui.add(slider);
+
+    send_param_update(ui, param, setter, val, &resp);
+
+    if resp.secondary_clicked() || resp.double_clicked() {
+        let id = ui.make_persistent_id(param.name());
+        ui.data_mut(|d| d.insert_temp(id, (default_val, ui.input(|i| i.time))));
+        setter.begin_set_parameter(param);
+        setter.set_parameter(param, default_val);
+        setter.end_set_parameter(param);
+    }
+
+    resp
+}
+
+// =============================================================================
 // HELPER: Editable Value Box (Click to type)
 // =============================================================================
 
-/// Draws an editable value box that allows clicking to type a value directly.
 #[allow(clippy::too_many_arguments)]
 pub fn draw_editable_value(
     ui: &mut egui::Ui,
-    state: &mut SpectrumState,
+    _state: &mut SpectrumState,
     setter: &ParamSetter,
     param: &FloatParam,
     min: f32,
@@ -22,93 +109,58 @@ pub fn draw_editable_value(
     decimals: usize,
     size: [f32; 2],
 ) -> egui::Response {
-    let id = ui.make_persistent_id(param.name());
-    let current_value = param.value();
+    let focus_key = ui.make_persistent_id(format!("editable_focus_{}", param.name()));
+    let cache_id = ui.make_persistent_id(format!("editable_cache_{}", param.name()));
+
+    let is_being_edited: bool = ui.data(|d| d.get_temp(focus_key)).unwrap_or(false);
+    let current_value = get_live_param_value(ui, param);
     let default_value = param.default_plain_value();
 
-    // Check if we're currently editing this specific field
-    let is_editing = state.editing_id == Some(id);
-
-    if is_editing {
-        // TEXT EDIT MODE
-        let response = ui.add_sized(
-            size,
-            egui::TextEdit::singleline(&mut state.editing_text)
-                .id(id)
-                .font(egui::TextStyle::Body)
-                .horizontal_align(egui::Align::Center),
-        );
-
-        // Request focus on first frame of editing
-        if !response.has_focus() {
-            response.request_focus();
-        }
-
-        // Check for confirmation (Enter) or cancellation (Escape)
-        let enter_pressed = ui.input(|i| i.key_pressed(egui::Key::Enter));
-        let escape_pressed = ui.input(|i| i.key_pressed(egui::Key::Escape));
-        let lost_focus = response.lost_focus();
-
-        if enter_pressed || (lost_focus && !escape_pressed) {
-            // Try to parse the text and apply the value
-            // Strip suffix and whitespace before parsing
-            let text_to_parse = state
-                .editing_text
-                .trim()
-                .trim_end_matches(suffix.trim())
-                .trim();
-
-            if let Ok(new_value) = text_to_parse.parse::<f32>() {
-                let clamped_value = new_value.clamp(min, max);
-                setter.begin_set_parameter(param);
-                setter.set_parameter(param, clamped_value);
-                setter.end_set_parameter(param);
-            }
-            state.editing_id = None;
-            state.editing_text.clear();
-        } else if escape_pressed {
-            state.editing_id = None;
-            state.editing_text.clear();
-        }
-
-        response
+    let mut display_value = if is_being_edited {
+        ui.data(|d| d.get_temp::<f32>(cache_id)).unwrap_or(current_value)
     } else {
-        // DISPLAY MODE
-        let mut display_value = current_value;
-        let initial_value = display_value;
+        current_value
+    };
 
-        let response = ui.add_sized(
-            size,
-            egui::DragValue::new(&mut display_value)
-                .speed(speed)
-                .range(min..=max)
-                .suffix(suffix)
-                .fixed_decimals(decimals)
-                .update_while_editing(false),
-        );
+    let initial_display_value = display_value;
 
-        // Update parameter if dragged
-        if (display_value - initial_value).abs() > 0.0001 {
-            setter.begin_set_parameter(param);
-            setter.set_parameter(param, display_value);
-            setter.end_set_parameter(param);
-        }
+    let response = ui.add_sized(
+        size,
+        egui::DragValue::new(&mut display_value)
+            .speed(speed)
+            .range(min..=max)
+            .suffix(suffix)
+            .fixed_decimals(decimals),
+    );
 
-        // Click or double-click to enter text edit mode
-        if response.clicked() || response.double_clicked() || response.gained_focus() {
-            state.editing_id = Some(id);
-            state.editing_text = format!("{:.prec$}", current_value, prec = decimals);
-        }
-
-        // Right-click to reset to default
-        if response.secondary_clicked() {
-            setter.begin_set_parameter(param);
-            setter.set_parameter(param, default_value);
-            setter.end_set_parameter(param);
-        }
-
-        response
+    let is_focused_now = response.has_focus() || response.dragged();
+    ui.data_mut(|d| d.insert_temp(focus_key, is_focused_now));
+    
+    // Always keep cache warm while editing
+    if is_focused_now {
+        ui.data_mut(|d| d.insert_temp(cache_id, display_value));
     }
+
+    if (display_value - initial_display_value).abs() > 1e-6 {
+        let final_val = display_value.clamp(min, max);
+        send_param_update(ui, param, setter, final_val, &response);
+        
+        if !is_focused_now {
+            ui.data_mut(|d| d.remove_temp::<f32>(cache_id));
+        }
+    } else if response.lost_focus() {
+        ui.data_mut(|d| d.remove_temp::<f32>(cache_id));
+    }
+
+    if response.secondary_clicked() {
+        let global_id = ui.make_persistent_id(param.name());
+        ui.data_mut(|d| d.insert_temp(global_id, (default_value, ui.input(|i| i.time))));
+        setter.begin_set_parameter(param);
+        setter.set_parameter(param, default_value);
+        setter.end_set_parameter(param);
+    }
+
+    response
 }
 
 // =============================================================================
@@ -132,19 +184,16 @@ pub fn draw_parameter_knob(
 
         ui.add_space(3.0);
 
-        let mut value = param.value();
-        let initial = value;
+        let mut value = get_live_param_value(ui, param);
         let default_value = param.default_plain_value();
 
         let response = draw_knob(ui, &mut value, min, max, accent_color, size);
 
-        if (value - initial).abs() > 0.001 {
-            setter.begin_set_parameter(param);
-            setter.set_parameter(param, value);
-            setter.end_set_parameter(param);
-        }
+        send_param_update(ui, param, setter, value, &response);
 
         if response.double_clicked() || response.secondary_clicked() {
+            let id = ui.make_persistent_id(param.name());
+            ui.data_mut(|d| d.insert_temp(id, (default_value, ui.input(|i| i.time))));
             setter.begin_set_parameter(param);
             setter.set_parameter(param, default_value);
             setter.end_set_parameter(param);

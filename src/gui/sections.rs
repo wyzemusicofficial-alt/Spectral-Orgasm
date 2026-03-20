@@ -168,7 +168,7 @@ pub fn draw_bottom_control_sections(
             egui::vec2(left_width, CROSSOVER_SECTION_HEIGHT),
             egui::Layout::top_down(egui::Align::Min),
             |ui| {
-                draw_crossover_section_container(ui, setter, params, spectrum_slice);
+                draw_crossover_section_container(ui, setter, params, state, spectrum_slice);
             },
         );
 
@@ -188,6 +188,7 @@ fn draw_crossover_section_container(
     ui: &mut egui::Ui,
     setter: &ParamSetter,
     params: &Arc<SpectralOrgasmParams>,
+    state: &mut SpectrumState,
     spectrum: Option<&[(f32, f32)]>,
 ) {
     egui::Frame::NONE
@@ -207,71 +208,36 @@ fn draw_crossover_section_container(
                 );
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    // HIGH FREQUENCY
-                    let mut high_freq = params.high_freq.value();
-                    let initial_high = high_freq;
-
-                    let drag_high = ui.add_sized(
+                    // HIGH FREQUENCY – click to type
+                    draw_editable_value(
+                        ui,
+                        state,
+                        setter,
+                        &params.high_freq,
+                        params.low_freq.value() + 50.0,
+                        16000.0,
+                        10.0,
+                        " Hz",
+                        0,
                         [80.0, 20.0],
-                        egui::DragValue::new(&mut high_freq)
-                            .speed(10.0)
-                            .range(params.low_freq.value() + 50.0..=16000.0)
-                            .suffix(" Hz")
-                            .fixed_decimals(0)
-                            .update_while_editing(true),
                     );
-
-                    if drag_high.clicked() {
-                        drag_high.request_focus();
-                    }
-                    // Simple focus loss check omitted for brevity since egui handles it reasonably well
-
-                    if (high_freq - initial_high).abs() > 0.1 {
-                        setter.begin_set_parameter(&params.high_freq);
-                        setter.set_parameter(&params.high_freq, high_freq);
-                        setter.end_set_parameter(&params.high_freq);
-                    }
-                    if drag_high.secondary_clicked() {
-                        setter.begin_set_parameter(&params.high_freq);
-                        setter.set_parameter(
-                            &params.high_freq,
-                            params.high_freq.default_plain_value(),
-                        );
-                        setter.end_set_parameter(&params.high_freq);
-                    }
 
                     ui.label(egui::RichText::new("High:").color(TEXT_TERTIARY).size(10.0));
                     ui.add_space(12.0);
 
-                    // LOW FREQUENCY
-                    let mut low_freq = params.low_freq.value();
-                    let initial_low = low_freq;
-
-                    let drag_low = ui.add_sized(
+                    // LOW FREQUENCY – click to type
+                    draw_editable_value(
+                        ui,
+                        state,
+                        setter,
+                        &params.low_freq,
+                        20.0,
+                        params.high_freq.value() - 50.0,
+                        1.0,
+                        " Hz",
+                        0,
                         [80.0, 20.0],
-                        egui::DragValue::new(&mut low_freq)
-                            .speed(1.0)
-                            .range(20.0..=params.high_freq.value() - 50.0)
-                            .suffix(" Hz")
-                            .fixed_decimals(0)
-                            .update_while_editing(true),
                     );
-
-                    if drag_low.clicked() {
-                        drag_low.request_focus();
-                    }
-
-                    if (low_freq - initial_low).abs() > 0.1 {
-                        setter.begin_set_parameter(&params.low_freq);
-                        setter.set_parameter(&params.low_freq, low_freq);
-                        setter.end_set_parameter(&params.low_freq);
-                    }
-                    if drag_low.secondary_clicked() {
-                        setter.begin_set_parameter(&params.low_freq);
-                        setter
-                            .set_parameter(&params.low_freq, params.low_freq.default_plain_value());
-                        setter.end_set_parameter(&params.low_freq);
-                    }
 
                     ui.label(egui::RichText::new("Low:").color(TEXT_TERTIARY).size(10.0));
                 });
@@ -312,27 +278,7 @@ fn draw_envelope_section(
                     .size(10.0),
             );
             ui.horizontal(|ui| {
-                let mut val = params.attack_time.value();
-                let initial = val;
-                let resp = ui.add(
-                    egui::Slider::new(&mut val, 0.1..=100.0)
-                        .logarithmic(true)
-                        .show_value(false),
-                );
-
-                if (val - initial).abs() > 0.01 {
-                    setter.begin_set_parameter(&params.attack_time);
-                    setter.set_parameter(&params.attack_time, val);
-                    setter.end_set_parameter(&params.attack_time);
-                }
-                if resp.secondary_clicked() {
-                    setter.begin_set_parameter(&params.attack_time);
-                    setter.set_parameter(
-                        &params.attack_time,
-                        params.attack_time.default_plain_value(),
-                    );
-                    setter.end_set_parameter(&params.attack_time);
-                }
+                draw_param_slider(ui, setter, &params.attack_time, 0.1..=100.0, true);
                 draw_editable_value(
                     ui,
                     state,
@@ -356,27 +302,7 @@ fn draw_envelope_section(
                     .size(10.0),
             );
             ui.horizontal(|ui| {
-                let mut val = params.release_time.value();
-                let initial = val;
-                let resp = ui.add(
-                    egui::Slider::new(&mut val, 10.0..=500.0)
-                        .logarithmic(true)
-                        .show_value(false),
-                );
-
-                if (val - initial).abs() > 0.01 {
-                    setter.begin_set_parameter(&params.release_time);
-                    setter.set_parameter(&params.release_time, val);
-                    setter.end_set_parameter(&params.release_time);
-                }
-                if resp.secondary_clicked() {
-                    setter.begin_set_parameter(&params.release_time);
-                    setter.set_parameter(
-                        &params.release_time,
-                        params.release_time.default_plain_value(),
-                    );
-                    setter.end_set_parameter(&params.release_time);
-                }
+                draw_param_slider(ui, setter, &params.release_time, 10.0..=500.0, true);
                 draw_editable_value(
                     ui,
                     state,
@@ -421,20 +347,7 @@ fn draw_output_section(
                     .size(10.0),
             );
             ui.horizontal(|ui| {
-                let mut val = params.input_gain.value();
-                let initial = val;
-                let resp = ui.add(egui::Slider::new(&mut val, -24.0..=24.0).show_value(false));
-                if (val - initial).abs() > 0.001 {
-                    setter.begin_set_parameter(&params.input_gain);
-                    setter.set_parameter(&params.input_gain, val);
-                    setter.end_set_parameter(&params.input_gain);
-                }
-                if resp.secondary_clicked() {
-                    setter.begin_set_parameter(&params.input_gain);
-                    setter
-                        .set_parameter(&params.input_gain, params.input_gain.default_plain_value());
-                    setter.end_set_parameter(&params.input_gain);
-                }
+                draw_param_slider(ui, setter, &params.input_gain, -24.0..=24.0, false);
                 draw_editable_value(
                     ui,
                     state,
@@ -457,22 +370,7 @@ fn draw_output_section(
                     .size(10.0),
             );
             ui.horizontal(|ui| {
-                let mut val = params.output_gain.value();
-                let initial = val;
-                let resp = ui.add(egui::Slider::new(&mut val, -24.0..=24.0).show_value(false));
-                if (val - initial).abs() > 0.001 {
-                    setter.begin_set_parameter(&params.output_gain);
-                    setter.set_parameter(&params.output_gain, val);
-                    setter.end_set_parameter(&params.output_gain);
-                }
-                if resp.secondary_clicked() {
-                    setter.begin_set_parameter(&params.output_gain);
-                    setter.set_parameter(
-                        &params.output_gain,
-                        params.output_gain.default_plain_value(),
-                    );
-                    setter.end_set_parameter(&params.output_gain);
-                }
+                draw_param_slider(ui, setter, &params.output_gain, -24.0..=24.0, false);
                 draw_editable_value(
                     ui,
                     state,
@@ -491,19 +389,7 @@ fn draw_output_section(
             // MIX
             ui.label(egui::RichText::new("Mix").color(TEXT_SECONDARY).size(10.0));
             ui.horizontal(|ui| {
-                let mut val = params.mix.value();
-                let initial = val;
-                let resp = ui.add(egui::Slider::new(&mut val, 0.0..=100.0).show_value(false));
-                if (val - initial).abs() > 0.1 {
-                    setter.begin_set_parameter(&params.mix);
-                    setter.set_parameter(&params.mix, val);
-                    setter.end_set_parameter(&params.mix);
-                }
-                if resp.secondary_clicked() {
-                    setter.begin_set_parameter(&params.mix);
-                    setter.set_parameter(&params.mix, params.mix.default_plain_value());
-                    setter.end_set_parameter(&params.mix);
-                }
+                draw_param_slider(ui, setter, &params.mix, 0.0..=100.0, false);
                 draw_editable_value(
                     ui,
                     state,
@@ -701,23 +587,7 @@ fn draw_comb_controls(
                 .size(10.0),
         );
         ui.horizontal(|ui| {
-            let mut val = delay_param.value();
-            let initial = val;
-            let resp = ui.add(
-                egui::Slider::new(&mut val, 0.1..=50.0)
-                    .logarithmic(true)
-                    .show_value(false),
-            );
-            if (val - initial).abs() > 0.01 {
-                setter.begin_set_parameter(delay_param);
-                setter.set_parameter(delay_param, val);
-                setter.end_set_parameter(delay_param);
-            }
-            if resp.secondary_clicked() {
-                setter.begin_set_parameter(delay_param);
-                setter.set_parameter(delay_param, delay_param.default_plain_value());
-                setter.end_set_parameter(delay_param);
-            }
+            draw_param_slider(ui, setter, delay_param, 0.1..=50.0, true);
             draw_editable_value(
                 ui,
                 state,
@@ -740,19 +610,7 @@ fn draw_comb_controls(
                 .size(10.0),
         );
         ui.horizontal(|ui| {
-            let mut val = feedback_param.value();
-            let initial = val;
-            let resp = ui.add(egui::Slider::new(&mut val, -0.95..=0.95).show_value(false));
-            if (val - initial).abs() > 0.001 {
-                setter.begin_set_parameter(feedback_param);
-                setter.set_parameter(feedback_param, val);
-                setter.end_set_parameter(feedback_param);
-            }
-            if resp.secondary_clicked() {
-                setter.begin_set_parameter(feedback_param);
-                setter.set_parameter(feedback_param, feedback_param.default_plain_value());
-                setter.end_set_parameter(feedback_param);
-            }
+            draw_param_slider(ui, setter, feedback_param, -0.95..=0.95, false);
             draw_editable_value(
                 ui,
                 state,
@@ -775,19 +633,7 @@ fn draw_comb_controls(
                 .size(10.0),
         );
         ui.horizontal(|ui| {
-            let mut val = mix_param.value();
-            let initial = val;
-            let resp = ui.add(egui::Slider::new(&mut val, 0.0..=100.0).show_value(false));
-            if (val - initial).abs() > 0.1 {
-                setter.begin_set_parameter(mix_param);
-                setter.set_parameter(mix_param, val);
-                setter.end_set_parameter(mix_param);
-            }
-            if resp.secondary_clicked() {
-                setter.begin_set_parameter(mix_param);
-                setter.set_parameter(mix_param, mix_param.default_plain_value());
-                setter.end_set_parameter(mix_param);
-            }
+            draw_param_slider(ui, setter, mix_param, 0.0..=100.0, false);
             draw_editable_value(
                 ui,
                 state,
