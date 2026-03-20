@@ -43,19 +43,20 @@ pub fn send_param_update(
     if response.drag_started() {
         setter.begin_set_parameter(param);
     }
-    
-    if response.changed() || response.dragged() {
+
+    if response.dragged() {
         setter.set_parameter(param, new_val);
         updated = true;
     }
-    
+
     if response.drag_stopped() {
         setter.end_set_parameter(param);
-    } else if response.changed() && !response.dragged() && !response.drag_started() {
+    } else if response.changed() && !response.dragged() {
         // Atomic change (like typing and hitting enter without dragging)
         setter.begin_set_parameter(param);
         setter.set_parameter(param, new_val);
         setter.end_set_parameter(param);
+        updated = true;
     }
 
     if updated {
@@ -144,12 +145,19 @@ pub fn draw_editable_value(
     if (display_value - initial_display_value).abs() > 1e-6 {
         let final_val = display_value.clamp(min, max);
         send_param_update(ui, param, setter, final_val, &response);
-        
-        if !is_focused_now {
-            ui.data_mut(|d| d.remove_temp::<f32>(cache_id));
-        }
-    } else if response.lost_focus() {
+    }
+
+    if !is_focused_now {
         ui.data_mut(|d| d.remove_temp::<f32>(cache_id));
+    }
+
+    if response.lost_focus() && (display_value - initial_display_value).abs() > 1e-6 {
+        let final_val = display_value.clamp(min, max);
+        setter.begin_set_parameter(param);
+        setter.set_parameter(param, final_val);
+        setter.end_set_parameter(param);
+        let global_id = ui.make_persistent_id(param.name());
+        ui.data_mut(|d| d.insert_temp(global_id, (final_val, ui.input(|i| i.time))));
     }
 
     if response.secondary_clicked() {
