@@ -14,7 +14,7 @@ pub fn get_live_param_value(ui: &mut egui::Ui, param: &FloatParam) -> f32 {
     let id = ui.make_persistent_id(param.name());
     let current = param.value();
     let cache: Option<(f32, f64)> = ui.data(|d| d.get_temp(id));
-    
+
     if let Some((cached_val, timestamp)) = cache {
         let now = ui.input(|i| i.time);
         if (cached_val - current).abs() < 1e-4 || now > timestamp + 1.0 {
@@ -43,19 +43,20 @@ pub fn send_param_update(
     if response.drag_started() {
         setter.begin_set_parameter(param);
     }
-    
-    if response.changed() || response.dragged() {
+
+    if response.dragged() {
         setter.set_parameter(param, new_val);
         updated = true;
     }
-    
+
     if response.drag_stopped() {
         setter.end_set_parameter(param);
-    } else if response.changed() && !response.dragged() && !response.drag_started() {
+    } else if response.changed() && !response.dragged() {
         // Atomic change (like typing and hitting enter without dragging)
         setter.begin_set_parameter(param);
         setter.set_parameter(param, new_val);
         setter.end_set_parameter(param);
+        updated = true;
     }
 
     if updated {
@@ -109,55 +110,85 @@ pub fn draw_editable_value(
     decimals: usize,
     size: [f32; 2],
 ) -> egui::Response {
-    let focus_key = ui.make_persistent_id(format!("editable_focus_{}", param.name()));
-    let cache_id = ui.make_persistent_id(format!("editable_cache_{}", param.name()));
+    let global_id    = ui.make_persistent_id(param.name());
+    let cache_id     = ui.make_persistent_id(format!("ev_cache_{}", param.name()));
+    let start_val_id = ui.make_persistent_id(format!("ev_start_{}", param.name()));
 
-    let is_being_edited: bool = ui.data(|d| d.get_temp(focus_key)).unwrap_or(false);
-    let current_value = get_live_param_value(ui, param);
-    let default_value = param.default_plain_value();
+    let default_val   = param.default_plain_value();
+    let current_param = get_live_param_value(ui, param);
 
-    let mut display_value = if is_being_edited {
-        ui.data(|d| d.get_temp::<f32>(cache_id)).unwrap_or(current_value)
-    } else {
-        current_value
-    };
-
-    let initial_display_value = display_value;
+    // While the box is focused we show the cached editing value, NOT the live param value.
+    // This prevents the DAW from fighting the user's typing.
+    let mut display_val: f32 = ui
+        .data(|d| d.get_temp(cache_id))
+        .unwrap_or(current_param);
 
     let response = ui.add_sized(
         size,
-        egui::DragValue::new(&mut display_value)
+        egui::DragValue::new(&mut display_val)
             .speed(speed)
             .range(min..=max)
             .suffix(suffix)
             .fixed_decimals(decimals),
     );
 
-    let is_focused_now = response.has_focus() || response.dragged();
-    ui.data_mut(|d| d.insert_temp(focus_key, is_focused_now));
-    
-    // Always keep cache warm while editing
-    if is_focused_now {
-        ui.data_mut(|d| d.insert_temp(cache_id, display_value));
+    // Record param value the instant the user enters the box so we have
+    // an accurate "did anything change?" baseline for the commit check.
+    if response.gained_focus() {
+        ui.data_mut(|d| d.insert_temp(start_val_id, current_param));
     }
 
-    if (display_value - initial_display_value).abs() > 1e-6 {
-        let final_val = display_value.clamp(min, max);
-        send_param_update(ui, param, setter, final_val, &response);
-        
-        if !is_focused_now {
-            ui.data_mut(|d| d.remove_temp::<f32>(cache_id));
-        }
-    } else if response.lost_focus() {
-        ui.data_mut(|d| d.remove_temp::<f32>(cache_id));
+    let is_active = response.has_focus() || response.dragged();
+
+    // Keep the cache warm while editing so the display persists across frames.
+    if is_active {
+        ui.data_mut(|d| d.insert_temp(cache_id, display_val));
     }
 
-    if response.secondary_clicked() {
-        let global_id = ui.make_persistent_id(param.name());
-        ui.data_mut(|d| d.insert_temp(global_id, (default_value, ui.input(|i| i.time))));
+    // --- Drag handling ---
+    if response.drag_started() {
         setter.begin_set_parameter(param);
-        setter.set_parameter(param, default_value);
+    }
+    if response.dragged() {
+        let v = display_val.clamp(min, max);
+        setter.set_parameter(param, v);
+        ui.data_mut(|d| d.insert_temp(global_id, (v, ui.input(|i| i.time))));
+    }
+    if response.drag_stopped() {
         setter.end_set_parameter(param);
+    }
+
+    // --- Commit typed value on Enter or focus loss ---
+    // `response.changed()` on a DragValue fires when the user presses Enter
+    // to confirm a typed value (egui's own commit signal).
+    let start_val: f32 = ui
+        .data(|d| d.get_temp(start_val_id))
+        .unwrap_or(current_param);
+
+    let enter_commit = response.changed() && !response.dragged();
+    let focus_commit = response.lost_focus()
+        && (display_val - start_val).abs() > 1e-6;
+
+    if enter_commit || focus_commit {
+        let v = display_val.clamp(min, max);
+        setter.begin_set_parameter(param);
+        setter.set_parameter(param, v);
+        setter.end_set_parameter(param);
+        ui.data_mut(|d| d.insert_temp(global_id, (v, ui.input(|i| i.time))));
+    }
+
+    // Clean up edit state once the widget is no longer active.
+    if !is_active {
+        ui.data_mut(|d| d.remove_temp::<f32>(cache_id));
+        ui.data_mut(|d| d.remove_temp::<f32>(start_val_id));
+    }
+
+    // Right-click / secondary click → reset to default
+    if response.secondary_clicked() {
+        setter.begin_set_parameter(param);
+        setter.set_parameter(param, default_val);
+        setter.end_set_parameter(param);
+        ui.data_mut(|d| d.insert_temp(global_id, (default_val, ui.input(|i| i.time))));
     }
 
     response
