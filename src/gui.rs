@@ -1,88 +1,87 @@
-﻿use crate::params::SpectralOrgasmParams;
-use nih_plug::prelude::*;
-use nih_plug_egui::{create_egui_editor, egui, EguiState};
-use ringbuf::{Consumer, HeapRb};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
+use truce::prelude::*;
+use truce_slint::{PluginContext, SlintEditor, SyncFn};
+use crate::params::{SpectralOrgasmParams, SpectralOrgasmParamsParamId as P};
 
-pub mod sections;
-pub mod state;
-pub mod style;
-pub mod viz;
-pub mod widgets;
+slint::include_modules!();
 
-pub use nih_plug_egui::EguiState as EditorState;
-pub use state::{default_state, SpectrumState};
+pub fn create_editor(params: Arc<SpectralOrgasmParams>) -> Box<dyn Editor> {
+    SlintEditor::new(
+        params,
+        (750, 500),
+        |state: PluginContext<SpectralOrgasmParams>| -> SyncFn<SpectralOrgasmParams> {
+            let ui = Main::new().unwrap();
 
-use sections::*;
-use style::{setup_custom_styles, BG_PRIMARY, WINDOW_HEIGHT};
-use viz::update_spectrum;
+            let s = state.clone();
+            ui.on_low_freq_changed(move |v| s.automate(P::LowFreq, f64::from(v)));
+            let s = state.clone();
+            ui.on_high_freq_changed(move |v| s.automate(P::HighFreq, f64::from(v)));
+            let s = state.clone();
+            ui.on_low_attack_changed(move |v| s.automate(P::LowAttack, f64::from(v)));
+            let s = state.clone();
+            ui.on_low_sustain_changed(move |v| s.automate(P::LowSustain, f64::from(v)));
+            let s = state.clone();
+            ui.on_mid_attack_changed(move |v| s.automate(P::MidAttack, f64::from(v)));
+            let s = state.clone();
+            ui.on_mid_sustain_changed(move |v| s.automate(P::MidSustain, f64::from(v)));
+            let s = state.clone();
+            ui.on_high_attack_changed(move |v| s.automate(P::HighAttack, f64::from(v)));
+            let s = state.clone();
+            ui.on_high_sustain_changed(move |v| s.automate(P::HighSustain, f64::from(v)));
+            let s = state.clone();
+            ui.on_attack_time_changed(move |v| s.automate(P::AttackTime, f64::from(v)));
+            let s = state.clone();
+            ui.on_release_time_changed(move |v| s.automate(P::ReleaseTime, f64::from(v)));
+            let s = state.clone();
+            ui.on_input_gain_changed(move |v| s.automate(P::InputGain, f64::from(v)));
+            let s = state.clone();
+            ui.on_output_gain_changed(move |v| s.automate(P::OutputGain, f64::from(v)));
+            let s = state.clone();
+            ui.on_mix_changed(move |v| s.automate(P::Mix, f64::from(v)));
+            let s = state.clone();
+            ui.on_web_low_delay_changed(move |v| s.automate(P::WebLowDelay, f64::from(v)));
+            let s = state.clone();
+            ui.on_web_low_feedback_changed(move |v| s.automate(P::WebLowFeedback, f64::from(v)));
+            let s = state.clone();
+            ui.on_web_low_mix_changed(move |v| s.automate(P::WebLowMix, f64::from(v)));
+            let s = state.clone();
+            ui.on_web_mid_delay_changed(move |v| s.automate(P::WebMidDelay, f64::from(v)));
+            let s = state.clone();
+            ui.on_web_mid_feedback_changed(move |v| s.automate(P::WebMidFeedback, f64::from(v)));
+            let s = state.clone();
+            ui.on_web_mid_mix_changed(move |v| s.automate(P::WebMidMix, f64::from(v)));
+            let s = state.clone();
+            ui.on_web_high_delay_changed(move |v| s.automate(P::WebHighDelay, f64::from(v)));
+            let s = state.clone();
+            ui.on_web_high_feedback_changed(move |v| s.automate(P::WebHighFeedback, f64::from(v)));
+            let s = state.clone();
+            ui.on_web_high_mix_changed(move |v| s.automate(P::WebHighMix, f64::from(v)));
 
-pub fn create(
-    params: Arc<SpectralOrgasmParams>,
-    editor_state: Arc<EguiState>,
-    sample_consumer: Arc<Mutex<Option<Consumer<f32, Arc<HeapRb<f32>>>>>>,
-) -> Option<Box<dyn Editor>> {
-    let params_clone = params.clone();
-    create_egui_editor(
-        editor_state,
-        SpectrumState::new(sample_consumer, &params),
-        |_, _| {},
-        move |ctx, setter, state| {
-            draw(ctx, setter, &params_clone, state);
+            Box::new(move |state: &PluginContext<SpectralOrgasmParams>| {
+                ui.set_low_freq_value(state.get_param_plain(P::LowFreq) as f32);
+                ui.set_high_freq_value(state.get_param_plain(P::HighFreq) as f32);
+                ui.set_low_attack_value(state.get_param_plain(P::LowAttack) as f32);
+                ui.set_low_sustain_value(state.get_param_plain(P::LowSustain) as f32);
+                ui.set_mid_attack_value(state.get_param_plain(P::MidAttack) as f32);
+                ui.set_mid_sustain_value(state.get_param_plain(P::MidSustain) as f32);
+                ui.set_high_attack_value(state.get_param_plain(P::HighAttack) as f32);
+                ui.set_high_sustain_value(state.get_param_plain(P::HighSustain) as f32);
+                ui.set_attack_time_value(state.get_param_plain(P::AttackTime) as f32);
+                ui.set_release_time_value(state.get_param_plain(P::ReleaseTime) as f32);
+                ui.set_input_gain_value(state.get_param_plain(P::InputGain) as f32);
+                ui.set_output_gain_value(state.get_param_plain(P::OutputGain) as f32);
+                ui.set_mix_value(state.get_param_plain(P::Mix) as f32);
+                ui.set_web_low_delay_value(state.get_param_plain(P::WebLowDelay) as f32);
+                ui.set_web_low_feedback_value(state.get_param_plain(P::WebLowFeedback) as f32);
+                ui.set_web_low_mix_value(state.get_param_plain(P::WebLowMix) as f32);
+                ui.set_web_mid_delay_value(state.get_param_plain(P::WebMidDelay) as f32);
+                ui.set_web_mid_feedback_value(state.get_param_plain(P::WebMidFeedback) as f32);
+                ui.set_web_mid_mix_value(state.get_param_plain(P::WebMidMix) as f32);
+                ui.set_web_high_delay_value(state.get_param_plain(P::WebHighDelay) as f32);
+                ui.set_web_high_feedback_value(state.get_param_plain(P::WebHighFeedback) as f32);
+                ui.set_web_high_mix_value(state.get_param_plain(P::WebHighMix) as f32);
+            })
         },
     )
-}
-
-fn draw(
-    ctx: &egui::Context,
-    setter: &ParamSetter,
-    params: &Arc<SpectralOrgasmParams>,
-    state: &mut SpectrumState,
-) {
-    // Apply professional styling (text styles, visuals, etc.)
-    setup_custom_styles(ctx);
-
-    // Process audio from ring buffer
-    update_spectrum(state);
-
-    egui::CentralPanel::default()
-        .frame(egui::Frame::default().fill(BG_PRIMARY).inner_margin(18.0))
-        .show(ctx, |ui| {
-            // Apply visual styling for high-precision numeric boxes
-            ui.visuals_mut().extreme_bg_color = egui::Color32::from_rgb(25, 28, 35);
-            ui.visuals_mut().widgets.inactive.corner_radius = egui::CornerRadius::same(3);
-            ui.visuals_mut().widgets.hovered.corner_radius = egui::CornerRadius::same(3);
-            ui.visuals_mut().widgets.active.corner_radius = egui::CornerRadius::same(3);
-
-            // Better text selection colors for typing mode
-            ui.visuals_mut().selection.bg_fill = egui::Color32::from_rgb(80, 160, 220);
-            ui.visuals_mut().selection.stroke = egui::Stroke::new(1.0, egui::Color32::WHITE);
-
-            egui::ScrollArea::vertical()
-                .max_height(WINDOW_HEIGHT as f32 - 36.0)
-                .show(ui, |ui| {
-                    draw_title_section(ui);
-                    ui.add_space(8.0);
-
-                    draw_three_band_controls(ui, setter, params, state);
-                    ui.add_space(12.0);
-
-                    draw_bottom_control_sections(ui, setter, params, state);
-                    ui.add_space(8.0);
-
-                    draw_footer_and_toggles(ui, setter, params, state);
-                    ui.add_space(8.0);
-
-                    if params.web_mode.value() {
-                        draw_web_mode_section(ui, setter, params, state);
-                        ui.add_space(8.0);
-                    }
-
-                    if state.show_expert_settings {
-                        draw_expert_section(ui, setter, params, state);
-                    }
-                });
-        });
-
-    ctx.request_repaint();
+    .into_editor()
 }

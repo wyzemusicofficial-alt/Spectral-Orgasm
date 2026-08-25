@@ -1,4 +1,5 @@
 target/
+installer_output/
 **/*.rs.bk
 Cargo.lock.old
 *.log

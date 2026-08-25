@@ -1,4 +1,6 @@
-use nih_plug::util;
+fn db_to_gain(db: f32) -> f32 {
+    10.0_f32.powf(db / 20.0)
+}
 
 pub struct EnvelopeFollower {
     attack_coeff: f32,
@@ -106,8 +108,8 @@ impl TransientProcessor {
         let sustain_ratio = 1.0 - transient_ratio;
 
         // Convert dB gains to linear
-        let attack_gain = util::db_to_gain(attack_db);
-        let sustain_gain = util::db_to_gain(sustain_db);
+        let attack_gain = db_to_gain(attack_db);
+        let sustain_gain = db_to_gain(sustain_db);
 
         // Apply independent gains to transient and sustain portions
         // This approach gives intuitive control:

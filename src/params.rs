@@ -1,370 +1,93 @@
-use nih_plug::prelude::*;
+use truce::prelude::*;
 
 #[derive(Params)]
 pub struct SpectralOrgasmParams {
     // Crossover frequencies
-    #[id = "low_freq"]
+    #[param(name = "Low Crossover", range = "skewed(20, 500, 0.5)", default = 200, unit = "Hz", smooth = "exp(5)")]
     pub low_freq: FloatParam,
 
-    #[id = "high_freq"]
+    #[param(name = "High Crossover", range = "skewed(1000, 16000, 0.5)", default = 4000, unit = "Hz", smooth = "exp(5)")]
     pub high_freq: FloatParam,
 
     // Low band transient controls
-    #[id = "low_attack"]
+    #[param(name = "Low Attack", range = "linear(-24, 24)", default = 0, unit = "dB", smooth = "exp(5)")]
     pub low_attack: FloatParam,
 
-    #[id = "low_sustain"]
+    #[param(name = "Low Sustain", range = "linear(-24, 24)", default = 0, unit = "dB", smooth = "exp(5)")]
     pub low_sustain: FloatParam,
 
     // Mid band transient controls
-    #[id = "mid_attack"]
+    #[param(name = "Mid Attack", range = "linear(-24, 24)", default = 0, unit = "dB", smooth = "exp(5)")]
     pub mid_attack: FloatParam,
 
-    #[id = "mid_sustain"]
+    #[param(name = "Mid Sustain", range = "linear(-24, 24)", default = 0, unit = "dB", smooth = "exp(5)")]
     pub mid_sustain: FloatParam,
 
     // High band transient controls
-    #[id = "high_attack"]
+    #[param(name = "High Attack", range = "linear(-24, 24)", default = 0, unit = "dB", smooth = "exp(5)")]
     pub high_attack: FloatParam,
 
-    #[id = "high_sustain"]
+    #[param(name = "High Sustain", range = "linear(-24, 24)", default = 0, unit = "dB", smooth = "exp(5)")]
     pub high_sustain: FloatParam,
 
     // Envelope follower settings
-    #[id = "attack_time"]
+    #[param(name = "Attack Time", range = "skewed(0.1, 100, 0.25)", default = 5, unit = "ms", smooth = "exp(5)")]
     pub attack_time: FloatParam,
 
-    #[id = "release_time"]
+    #[param(name = "Release Time", range = "skewed(10, 500, 0.25)", default = 50, unit = "ms", smooth = "exp(5)")]
     pub release_time: FloatParam,
 
     // Output controls
-    #[id = "input_gain"]
+    #[param(name = "Input Gain", range = "linear(-24, 24)", default = 0, unit = "dB", smooth = "exp(5)")]
     pub input_gain: FloatParam,
 
-    #[id = "output_gain"]
+    #[param(name = "Output Gain", range = "linear(-24, 24)", default = 0, unit = "dB", smooth = "exp(5)")]
     pub output_gain: FloatParam,
 
-    #[id = "mix"]
+    #[param(name = "Mix", range = "linear(0, 100)", default = 100, unit = "%", smooth = "linear(20)")]
     pub mix: FloatParam,
 
     // Mode toggles
-    #[id = "web_mode"]
+    #[param(name = "Web Mode")]
     pub web_mode: BoolParam,
 
-    #[id = "delta"]
+    #[param(name = "Delta")]
     pub delta: BoolParam,
 
-    #[id = "crossover_viz"]
-    pub crossover_viz: BoolParam,
-
     // Low band comb filter
-    #[id = "web_low_delay"]
+    #[param(name = "Web Low Delay", range = "skewed(0.1, 50, 0.25)", default = 5, unit = "ms", smooth = "exp(5)")]
     pub web_low_delay: FloatParam,
 
-    #[id = "web_low_feedback"]
+    #[param(name = "Web Low Feedback", range = "linear(-0.95, 0.95)", default = 0.5, smooth = "exp(5)")]
     pub web_low_feedback: FloatParam,
 
-    #[id = "web_low_mix"]
+    #[param(name = "Web Low Mix", range = "linear(0, 100)", default = 50, unit = "%", smooth = "linear(20)")]
     pub web_low_mix: FloatParam,
 
     // Mid band comb filter
-    #[id = "web_mid_delay"]
+    #[param(name = "Web Mid Delay", range = "skewed(0.1, 50, 0.25)", default = 3, unit = "ms", smooth = "exp(5)")]
     pub web_mid_delay: FloatParam,
 
-    #[id = "web_mid_feedback"]
+    #[param(name = "Web Mid Feedback", range = "linear(-0.95, 0.95)", default = 0.5, smooth = "exp(5)")]
     pub web_mid_feedback: FloatParam,
 
-    #[id = "web_mid_mix"]
+    #[param(name = "Web Mid Mix", range = "linear(0, 100)", default = 50, unit = "%", smooth = "linear(20)")]
     pub web_mid_mix: FloatParam,
 
     // High band comb filter
-    #[id = "web_high_delay"]
+    #[param(name = "Web High Delay", range = "skewed(0.1, 50, 0.25)", default = 1.5, unit = "ms", smooth = "exp(5)")]
     pub web_high_delay: FloatParam,
 
-    #[id = "web_high_feedback"]
+    #[param(name = "Web High Feedback", range = "linear(-0.95, 0.95)", default = 0.5, smooth = "exp(5)")]
     pub web_high_feedback: FloatParam,
 
-    #[id = "web_high_mix"]
+    #[param(name = "Web High Mix", range = "linear(0, 100)", default = 50, unit = "%", smooth = "linear(20)")]
     pub web_high_mix: FloatParam,
 
-    // --- Expert / Hidden Parameters ---
-    #[id = "safety_clip"]
+    // Expert parameters
+    #[param(name = "Safety Clip")]
     pub safety_clip: BoolParam,
 
-    #[id = "dc_blocker"]
+    #[param(name = "DC Blocker")]
     pub dc_blocker: BoolParam,
-}
-
-impl Default for SpectralOrgasmParams {
-    fn default() -> Self {
-        Self {
-            // Crossover frequencies
-            low_freq: FloatParam::new(
-                "Low Crossover",
-                200.0,
-                FloatRange::Skewed {
-                    min: 20.0,
-                    max: 500.0,
-                    factor: FloatRange::skew_factor(-1.0),
-                },
-            )
-            .with_unit(" Hz")
-            .with_value_to_string(formatters::v2s_f32_hz_then_khz(0))
-            .with_string_to_value(formatters::s2v_f32_hz_then_khz())
-            .with_smoother(SmoothingStyle::Linear(50.0)),
-
-            high_freq: FloatParam::new(
-                "High Crossover",
-                4000.0,
-                FloatRange::Skewed {
-                    min: 1000.0,
-                    max: 16000.0,
-                    factor: FloatRange::skew_factor(-1.0),
-                },
-            )
-            .with_unit(" Hz")
-            .with_value_to_string(formatters::v2s_f32_hz_then_khz(1))
-            .with_string_to_value(formatters::s2v_f32_hz_then_khz())
-            .with_smoother(SmoothingStyle::Linear(50.0)),
-
-            // Low band transient controls
-            low_attack: FloatParam::new(
-                "Low Attack",
-                0.0,
-                FloatRange::Linear {
-                    min: -24.0,
-                    max: 24.0,
-                },
-            )
-            .with_unit(" dB")
-            .with_smoother(SmoothingStyle::Linear(20.0)),
-
-            low_sustain: FloatParam::new(
-                "Low Sustain",
-                0.0,
-                FloatRange::Linear {
-                    min: -24.0,
-                    max: 24.0,
-                },
-            )
-            .with_unit(" dB")
-            .with_smoother(SmoothingStyle::Linear(20.0)),
-
-            // Mid band transient controls
-            mid_attack: FloatParam::new(
-                "Mid Attack",
-                0.0,
-                FloatRange::Linear {
-                    min: -24.0,
-                    max: 24.0,
-                },
-            )
-            .with_unit(" dB")
-            .with_smoother(SmoothingStyle::Linear(20.0)),
-
-            mid_sustain: FloatParam::new(
-                "Mid Sustain",
-                0.0,
-                FloatRange::Linear {
-                    min: -24.0,
-                    max: 24.0,
-                },
-            )
-            .with_unit(" dB")
-            .with_smoother(SmoothingStyle::Linear(20.0)),
-
-            // High band transient controls
-            high_attack: FloatParam::new(
-                "High Attack",
-                0.0,
-                FloatRange::Linear {
-                    min: -24.0,
-                    max: 24.0,
-                },
-            )
-            .with_unit(" dB")
-            .with_smoother(SmoothingStyle::Linear(20.0)),
-
-            high_sustain: FloatParam::new(
-                "High Sustain",
-                0.0,
-                FloatRange::Linear {
-                    min: -24.0,
-                    max: 24.0,
-                },
-            )
-            .with_unit(" dB")
-            .with_smoother(SmoothingStyle::Linear(20.0)),
-
-            // Envelope follower settings
-            attack_time: FloatParam::new(
-                "Attack Time",
-                5.0,
-                FloatRange::Skewed {
-                    min: 0.1,
-                    max: 100.0,
-                    factor: FloatRange::skew_factor(-2.0),
-                },
-            )
-            .with_unit(" ms")
-            .with_smoother(SmoothingStyle::Linear(50.0)),
-
-            release_time: FloatParam::new(
-                "Release Time",
-                50.0,
-                FloatRange::Skewed {
-                    min: 10.0,
-                    max: 500.0,
-                    factor: FloatRange::skew_factor(-2.0),
-                },
-            )
-            .with_unit(" ms")
-            .with_smoother(SmoothingStyle::Linear(50.0)),
-
-            // Output controls
-            input_gain: FloatParam::new(
-                "Input Gain",
-                0.0,
-                FloatRange::Linear {
-                    min: -24.0,
-                    max: 24.0,
-                },
-            )
-            .with_unit(" dB")
-            .with_smoother(SmoothingStyle::Linear(50.0)),
-
-            output_gain: FloatParam::new(
-                "Output Gain",
-                0.0,
-                FloatRange::Linear {
-                    min: -24.0,
-                    max: 24.0,
-                },
-            )
-            .with_unit(" dB")
-            .with_smoother(SmoothingStyle::Linear(50.0)),
-
-            mix: FloatParam::new(
-                "Mix",
-                100.0,
-                FloatRange::Linear {
-                    min: 0.0,
-                    max: 100.0,
-                },
-            )
-            .with_unit(" %")
-            .with_smoother(SmoothingStyle::Linear(20.0)),
-
-            // Mode toggles
-            web_mode: BoolParam::new("Web Mode", false),
-            delta: BoolParam::new("Delta Mode", false),
-            crossover_viz: BoolParam::new("Crossover Viz", false),
-
-            // Low band comb filter
-            web_low_delay: FloatParam::new(
-                "Web Low Delay",
-                5.0,
-                FloatRange::Skewed {
-                    min: 0.1,
-                    max: 50.0,
-                    factor: FloatRange::skew_factor(-2.0),
-                },
-            )
-            .with_unit(" ms")
-            .with_smoother(SmoothingStyle::Linear(10.0)),
-
-            web_low_feedback: FloatParam::new(
-                "Web Low Feedback",
-                0.5,
-                FloatRange::Linear {
-                    min: -0.95,
-                    max: 0.95,
-                },
-            )
-            .with_smoother(SmoothingStyle::Linear(10.0)),
-
-            web_low_mix: FloatParam::new(
-                "Web Low Mix",
-                50.0,
-                FloatRange::Linear {
-                    min: 0.0,
-                    max: 100.0,
-                },
-            )
-            .with_unit(" %")
-            .with_smoother(SmoothingStyle::Linear(10.0)),
-
-            // Mid band comb filter
-            web_mid_delay: FloatParam::new(
-                "Web Mid Delay",
-                3.0,
-                FloatRange::Skewed {
-                    min: 0.1,
-                    max: 50.0,
-                    factor: FloatRange::skew_factor(-2.0),
-                },
-            )
-            .with_unit(" ms")
-            .with_smoother(SmoothingStyle::Linear(10.0)),
-
-            web_mid_feedback: FloatParam::new(
-                "Web Mid Feedback",
-                0.5,
-                FloatRange::Linear {
-                    min: -0.95,
-                    max: 0.95,
-                },
-            )
-            .with_smoother(SmoothingStyle::Linear(10.0)),
-
-            web_mid_mix: FloatParam::new(
-                "Web Mid Mix",
-                50.0,
-                FloatRange::Linear {
-                    min: 0.0,
-                    max: 100.0,
-                },
-            )
-            .with_unit(" %")
-            .with_smoother(SmoothingStyle::Linear(10.0)),
-
-            // High band comb filter
-            web_high_delay: FloatParam::new(
-                "Web High Delay",
-                1.5,
-                FloatRange::Skewed {
-                    min: 0.1,
-                    max: 50.0,
-                    factor: FloatRange::skew_factor(-2.0),
-                },
-            )
-            .with_unit(" ms")
-            .with_smoother(SmoothingStyle::Linear(10.0)),
-
-            web_high_feedback: FloatParam::new(
-                "Web High Feedback",
-                0.5,
-                FloatRange::Linear {
-                    min: -0.95,
-                    max: 0.95,
-                },
-            )
-            .with_smoother(SmoothingStyle::Linear(10.0)),
-
-            web_high_mix: FloatParam::new(
-                "Web High Mix",
-                50.0,
-                FloatRange::Linear {
-                    min: 0.0,
-                    max: 100.0,
-                },
-            )
-            .with_unit(" %")
-            .with_smoother(SmoothingStyle::Linear(10.0)),
-
-            // Expert Defaults
-            safety_clip: BoolParam::new("Safety Clip", true),
-            dc_blocker: BoolParam::new("DC Blocker", false),
-        }
-    }
 }

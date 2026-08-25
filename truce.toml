@@ -1,0 +1,11 @@
+[vendor]
+name = "Wyz3Music"
+id = "com.wyzemusic"
+au_manufacturer = "Wyz3"
+
+[[plugin]]
+name = "Spectral Orgasm"
+bundle_id = "spectral-orgasm"
+crate = "spectral_orgasm"
+category = "effect"
+fourcc = "SpOr"

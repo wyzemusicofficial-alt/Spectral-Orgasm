@@ -1,0 +1,363 @@
+import { VerticalBox, HorizontalBox, Slider, GroupBox, ComboBox, CheckBox } from "std-widgets.slint";
+
+component Knob {
+    in property <string> title;
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <float> value: 0;
+    in property <string> unit: "";
+    callback changed(float);
+
+    VerticalLayout {
+        padding: 4px;
+        spacing: 2px;
+        Text {
+            text: root.title;
+            font-size: 10px;
+            horizontal-alignment: center;
+            color: #aaa;
+        }
+        Text {
+            text: Math.round(root.value * 100) / 100 + root.unit;
+            font-size: 12px;
+            font-weight: 600;
+            horizontal-alignment: center;
+        }
+        Slider {
+            minimum: root.minimum;
+            maximum: root.maximum;
+            value: root.value;
+            changed(v) => { root.changed(v); }
+        }
+    }
+}
+
+export component Main inherits Window {
+    preferred-width: 750px;
+    preferred-height: 500px;
+
+    // Crossover
+    in-out property <float> low-freq-value: 200;
+    in-out property <float> high-freq-value: 4000;
+
+    // Low band
+    in-out property <float> low-attack-value: 0;
+    in-out property <float> low-sustain-value: 0;
+
+    // Mid band
+    in-out property <float> mid-attack-value: 0;
+    in-out property <float> mid-sustain-value: 0;
+
+    // High band
+    in-out property <float> high-attack-value: 0;
+    in-out property <float> high-sustain-value: 0;
+
+    // Envelope
+    in-out property <float> attack-time-value: 5;
+    in-out property <float> release-time-value: 50;
+
+    // Output
+    in-out property <float> input-gain-value: 0;
+    in-out property <float> output-gain-value: 0;
+    in-out property <float> mix-value: 100;
+
+    // Comb filters
+    in-out property <float> web-low-delay-value: 5;
+    in-out property <float> web-low-feedback-value: 0.5;
+    in-out property <float> web-low-mix-value: 50;
+    in-out property <float> web-mid-delay-value: 3;
+    in-out property <float> web-mid-feedback-value: 0.5;
+    in-out property <float> web-mid-mix-value: 50;
+    in-out property <float> web-high-delay-value: 1.5;
+    in-out property <float> web-high-feedback-value: 0.5;
+    in-out property <float> web-high-mix-value: 50;
+
+    // Modes
+    in-out property <bool> web-mode-value: false;
+    in-out property <bool> delta-value: false;
+
+    // Callbacks
+    callback low-freq-changed(float);
+    callback high-freq-changed(float);
+    callback low-attack-changed(float);
+    callback low-sustain-changed(float);
+    callback mid-attack-changed(float);
+    callback mid-sustain-changed(float);
+    callback high-attack-changed(float);
+    callback high-sustain-changed(float);
+    callback attack-time-changed(float);
+    callback release-time-changed(float);
+    callback input-gain-changed(float);
+    callback output-gain-changed(float);
+    callback mix-changed(float);
+    callback web-low-delay-changed(float);
+    callback web-low-feedback-changed(float);
+    callback web-low-mix-changed(float);
+    callback web-mid-delay-changed(float);
+    callback web-mid-feedback-changed(float);
+    callback web-mid-mix-changed(float);
+    callback web-high-delay-changed(float);
+    callback web-high-feedback-changed(float);
+    callback web-high-mix-changed(float);
+    callback web-mode-changed(bool);
+    callback delta-changed(bool);
+
+    Rectangle {
+        background: #1a1a2e;
+
+        VerticalBox {
+            padding: 10px;
+            spacing: 6px;
+
+            // Header
+            HorizontalBox {
+                Text {
+                    text: "Spectral Orgasm";
+                    font-size: 20px;
+                    font-weight: 700;
+                    color: #e94560;
+                }
+                Text {
+                    text: "Transient Shaper + Comb Filter";
+                    font-size: 11px;
+                    color: #888;
+                    vertical-alignment: center;
+                }
+            }
+
+            HorizontalBox {
+                spacing: 10px;
+
+                // Left column: Transient controls
+                VerticalBox {
+                    width: 380px;
+                    spacing: 6px;
+
+                    GroupBox {
+                        title: "Crossover";
+                        HorizontalLayout {
+                            padding: 8px;
+                            spacing: 8px;
+                            Knob {
+                                title: "Low Freq";
+                                minimum: 20;
+                                maximum: 500;
+                                value: root.low-freq-value;
+                                unit: "Hz";
+                                changed(v) => { root.low-freq-changed(v); }
+                            }
+                            Knob {
+                                title: "High Freq";
+                                minimum: 1000;
+                                maximum: 16000;
+                                value: root.high-freq-value;
+                                unit: "Hz";
+                                changed(v) => { root.high-freq-changed(v); }
+                            }
+                        }
+                    }
+
+                    GroupBox {
+                        title: "Low Band";
+                        HorizontalLayout {
+                            padding: 8px;
+                            spacing: 8px;
+                            Knob {
+                                title: "Attack";
+                                minimum: -24;
+                                maximum: 24;
+                                value: root.low-attack-value;
+                                unit: "dB";
+                                changed(v) => { root.low-attack-changed(v); }
+                            }
+                            Knob {
+                                title: "Sustain";
+                                minimum: -24;
+                                maximum: 24;
+                                value: root.low-sustain-value;
+                                unit: "dB";
+                                changed(v) => { root.low-sustain-changed(v); }
+                            }
+                        }
+                    }
+
+                    GroupBox {
+                        title: "Mid Band";
+                        HorizontalLayout {
+                            padding: 8px;
+                            spacing: 8px;
+                            Knob {
+                                title: "Attack";
+                                minimum: -24;
+                                maximum: 24;
+                                value: root.mid-attack-value;
+                                unit: "dB";
+                                changed(v) => { root.mid-attack-changed(v); }
+                            }
+                            Knob {
+                                title: "Sustain";
+                                minimum: -24;
+                                maximum: 24;
+                                value: root.mid-sustain-value;
+                                unit: "dB";
+                                changed(v) => { root.mid-sustain-changed(v); }
+                            }
+                        }
+                    }
+
+                    GroupBox {
+                        title: "High Band";
+                        HorizontalLayout {
+                            padding: 8px;
+                            spacing: 8px;
+                            Knob {
+                                title: "Attack";
+                                minimum: -24;
+                                maximum: 24;
+                                value: root.high-attack-value;
+                                unit: "dB";
+                                changed(v) => { root.high-attack-changed(v); }
+                            }
+                            Knob {
+                                title: "Sustain";
+                                minimum: -24;
+                                maximum: 24;
+                                value: root.high-sustain-value;
+                                unit: "dB";
+                                changed(v) => { root.high-sustain-changed(v); }
+                            }
+                        }
+                    }
+
+                    GroupBox {
+                        title: "Envelope";
+                        HorizontalLayout {
+                            padding: 8px;
+                            spacing: 8px;
+                            Knob {
+                                title: "Attack";
+                                minimum: 0.1;
+                                maximum: 100;
+                                value: root.attack-time-value;
+                                unit: "ms";
+                                changed(v) => { root.attack-time-changed(v); }
+                            }
+                            Knob {
+                                title: "Release";
+                                minimum: 10;
+                                maximum: 500;
+                                value: root.release-time-value;
+                                unit: "ms";
+                                changed(v) => { root.release-time-changed(v); }
+                            }
+                        }
+                    }
+                }
+
+                // Right column: Output + Comb
+                VerticalBox {
+                    spacing: 6px;
+
+                    GroupBox {
+                        title: "Output";
+                        HorizontalLayout {
+                            padding: 8px;
+                            spacing: 8px;
+                            Knob {
+                                title: "Input";
+                                minimum: -24;
+                                maximum: 24;
+                                value: root.input-gain-value;
+                                unit: "dB";
+                                changed(v) => { root.input-gain-changed(v); }
+                            }
+                            Knob {
+                                title: "Output";
+                                minimum: -24;
+                                maximum: 24;
+                                value: root.output-gain-value;
+                                unit: "dB";
+                                changed(v) => { root.output-gain-changed(v); }
+                            }
+                            Knob {
+                                title: "Mix";
+                                minimum: 0;
+                                maximum: 100;
+                                value: root.mix-value;
+                                unit: "%";
+                                changed(v) => { root.mix-changed(v); }
+                            }
+                        }
+                    }
+
+                    GroupBox {
+                        title: "Mode";
+                        HorizontalLayout {
+                            padding: 8px;
+                            spacing: 16px;
+                            VerticalLayout {
+                                Text { text: "Web Mode"; font-size: 10px; color: #aaa; }
+                                Rectangle {
+                                    background: root.web-mode-value ? #e94560 : #444;
+                                    width: 70px; height: 22px; border-radius: 4px;
+                                    Text {
+                                        text: root.web-mode-value ? "On" : "Off";
+                                        font-size: 11px; color: white;
+                                        horizontal-alignment: center; vertical-alignment: center;
+                                    }
+                                    TouchArea { clicked => { root.web-mode-changed(!root.web-mode-value); } }
+                                }
+                            }
+                            VerticalLayout {
+                                Text { text: "Delta"; font-size: 10px; color: #aaa; }
+                                Rectangle {
+                                    background: root.delta-value ? #e94560 : #444;
+                                    width: 70px; height: 22px; border-radius: 4px;
+                                    Text {
+                                        text: root.delta-value ? "On" : "Off";
+                                        font-size: 11px; color: white;
+                                        horizontal-alignment: center; vertical-alignment: center;
+                                    }
+                                    TouchArea { clicked => { root.delta-changed(!root.delta-value); } }
+                                }
+                            }
+                        }
+                    }
+
+                    GroupBox {
+                        title: "Web Low";
+                        HorizontalLayout {
+                            padding: 6px;
+                            spacing: 6px;
+                            Knob { title: "Delay"; minimum: 0.1; maximum: 50; value: root.web-low-delay-value; unit: "ms"; changed(v) => { root.web-low-delay-changed(v); } }
+                            Knob { title: "Fb"; minimum: -0.95; maximum: 0.95; value: root.web-low-feedback-value; changed(v) => { root.web-low-feedback-changed(v); } }
+                            Knob { title: "Mix"; minimum: 0; maximum: 100; value: root.web-low-mix-value; unit: "%"; changed(v) => { root.web-low-mix-changed(v); } }
+                        }
+                    }
+
+                    GroupBox {
+                        title: "Web Mid";
+                        HorizontalLayout {
+                            padding: 6px;
+                            spacing: 6px;
+                            Knob { title: "Delay"; minimum: 0.1; maximum: 50; value: root.web-mid-delay-value; unit: "ms"; changed(v) => { root.web-mid-delay-changed(v); } }
+                            Knob { title: "Fb"; minimum: -0.95; maximum: 0.95; value: root.web-mid-feedback-value; changed(v) => { root.web-mid-feedback-changed(v); } }
+                            Knob { title: "Mix"; minimum: 0; maximum: 100; value: root.web-mid-mix-value; unit: "%"; changed(v) => { root.web-mid-mix-changed(v); } }
+                        }
+                    }
+
+                    GroupBox {
+                        title: "Web High";
+                        HorizontalLayout {
+                            padding: 6px;
+                            spacing: 6px;
+                            Knob { title: "Delay"; minimum: 0.1; maximum: 50; value: root.web-high-delay-value; unit: "ms"; changed(v) => { root.web-high-delay-changed(v); } }
+                            Knob { title: "Fb"; minimum: -0.95; maximum: 0.95; value: root.web-high-feedback-value; changed(v) => { root.web-high-feedback-changed(v); } }
+                            Knob { title: "Mix"; minimum: 0; maximum: 100; value: root.web-high-mix-value; unit: "%"; changed(v) => { root.web-high-mix-changed(v); } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
