@@ -10,23 +10,30 @@ description = "a plugin that makes you feel orgasm from any sound by using this 
 [lib]
 crate-type = ["cdylib", "rlib"]
 
-[features]
-default = ["clap", "vst3"]
-clap = ["dep:truce-clap", "dep:clap-sys"]
-vst3 = ["dep:truce-vst3"]
-
 [dependencies]
-truce = { version = "6.3", default-features = false }
-truce-slint = "6.3"
-truce-clap = { version = "6.3", optional = true }
-clap-sys = { version = "0.5", optional = true }
-truce-vst3 = { version = "6.3", optional = true }
-slint = { version = "=1.15.1", default-features = false, features = ["compat-1-2", "renderer-software", "std"] }
-spectrum-analyzer = "1.5"
+nice-plug = { version = "0.3", default-features = false, features = [
+    "editor",
+    "vst3",
+    "tracing-subscriber",
+] }
+slint = { version = "=1.16.1", default-features = false, features = ["compat-1-2", "std"] }
+slint-baseview = "0.1"
 ringbuf = "0.3"
+realfft = "3.5"
+# Rendered offline into an in-memory RGB buffer, blitted to Slint as an image.
+plotters = { version = "0.3", default-features = false, features = [
+    "bitmap_backend",
+    "bitmap_encoder",
+    "all_series",
+    "all_elements",
+] }
+# `slint-baseview` parents windows through raw-window-handle 0.5, while nice-plug
+# hands us raw-window-handle 0.6 handles, so we need both to bridge the two.
+raw-window-handle = "0.5"
+rwh-06 = { package = "raw-window-handle", version = "0.6" }
 
 [build-dependencies]
-truce-slint-build = "6.3"
+slint-build = "=1.16.1"
 
 [dev-dependencies]
 criterion = "0.7.0"

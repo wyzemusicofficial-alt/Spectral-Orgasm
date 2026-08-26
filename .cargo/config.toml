@@ -1,2 +1,4 @@
-[alias]
-xtask = "run --package xtask --release --"
+﻿# No xtask - bundling is plain cargo build (nice-plug).
+# CLAP: target/release/spectral_orgasm_clap.dll -> install as .clap
+# VST3: target/release/spectral_orgasm_vst3.dll -> install into .vst3 bundle
+

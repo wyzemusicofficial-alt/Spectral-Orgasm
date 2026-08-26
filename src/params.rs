@@ -1,93 +1,204 @@
-use truce::prelude::*;
+use nice_plug::prelude::*;
 
 #[derive(Params)]
 pub struct SpectralOrgasmParams {
     // Crossover frequencies
-    #[param(name = "Low Crossover", range = "skewed(20, 500, 0.5)", default = 200, unit = "Hz", smooth = "exp(5)")]
+    #[id = "low_freq"]
     pub low_freq: FloatParam,
 
-    #[param(name = "High Crossover", range = "skewed(1000, 16000, 0.5)", default = 4000, unit = "Hz", smooth = "exp(5)")]
+    #[id = "high_freq"]
     pub high_freq: FloatParam,
 
     // Low band transient controls
-    #[param(name = "Low Attack", range = "linear(-24, 24)", default = 0, unit = "dB", smooth = "exp(5)")]
+    #[id = "low_attack"]
     pub low_attack: FloatParam,
 
-    #[param(name = "Low Sustain", range = "linear(-24, 24)", default = 0, unit = "dB", smooth = "exp(5)")]
+    #[id = "low_sustain"]
     pub low_sustain: FloatParam,
 
     // Mid band transient controls
-    #[param(name = "Mid Attack", range = "linear(-24, 24)", default = 0, unit = "dB", smooth = "exp(5)")]
+    #[id = "mid_attack"]
     pub mid_attack: FloatParam,
 
-    #[param(name = "Mid Sustain", range = "linear(-24, 24)", default = 0, unit = "dB", smooth = "exp(5)")]
+    #[id = "mid_sustain"]
     pub mid_sustain: FloatParam,
 
     // High band transient controls
-    #[param(name = "High Attack", range = "linear(-24, 24)", default = 0, unit = "dB", smooth = "exp(5)")]
+    #[id = "high_attack"]
     pub high_attack: FloatParam,
 
-    #[param(name = "High Sustain", range = "linear(-24, 24)", default = 0, unit = "dB", smooth = "exp(5)")]
+    #[id = "high_sustain"]
     pub high_sustain: FloatParam,
 
     // Envelope follower settings
-    #[param(name = "Attack Time", range = "skewed(0.1, 100, 0.25)", default = 5, unit = "ms", smooth = "exp(5)")]
+    #[id = "attack_time"]
     pub attack_time: FloatParam,
 
-    #[param(name = "Release Time", range = "skewed(10, 500, 0.25)", default = 50, unit = "ms", smooth = "exp(5)")]
+    #[id = "release_time"]
     pub release_time: FloatParam,
 
     // Output controls
-    #[param(name = "Input Gain", range = "linear(-24, 24)", default = 0, unit = "dB", smooth = "exp(5)")]
+    #[id = "input_gain"]
     pub input_gain: FloatParam,
 
-    #[param(name = "Output Gain", range = "linear(-24, 24)", default = 0, unit = "dB", smooth = "exp(5)")]
+    #[id = "output_gain"]
     pub output_gain: FloatParam,
 
-    #[param(name = "Mix", range = "linear(0, 100)", default = 100, unit = "%", smooth = "linear(20)")]
+    #[id = "mix"]
     pub mix: FloatParam,
 
     // Mode toggles
-    #[param(name = "Web Mode")]
+    #[id = "web_mode"]
     pub web_mode: BoolParam,
 
-    #[param(name = "Delta")]
+    #[id = "delta"]
     pub delta: BoolParam,
 
     // Low band comb filter
-    #[param(name = "Web Low Delay", range = "skewed(0.1, 50, 0.25)", default = 5, unit = "ms", smooth = "exp(5)")]
+    #[id = "web_low_delay"]
     pub web_low_delay: FloatParam,
 
-    #[param(name = "Web Low Feedback", range = "linear(-0.95, 0.95)", default = 0.5, smooth = "exp(5)")]
+    #[id = "web_low_feedback"]
     pub web_low_feedback: FloatParam,
 
-    #[param(name = "Web Low Mix", range = "linear(0, 100)", default = 50, unit = "%", smooth = "linear(20)")]
+    #[id = "web_low_mix"]
     pub web_low_mix: FloatParam,
 
     // Mid band comb filter
-    #[param(name = "Web Mid Delay", range = "skewed(0.1, 50, 0.25)", default = 3, unit = "ms", smooth = "exp(5)")]
+    #[id = "web_mid_delay"]
     pub web_mid_delay: FloatParam,
 
-    #[param(name = "Web Mid Feedback", range = "linear(-0.95, 0.95)", default = 0.5, smooth = "exp(5)")]
+    #[id = "web_mid_feedback"]
     pub web_mid_feedback: FloatParam,
 
-    #[param(name = "Web Mid Mix", range = "linear(0, 100)", default = 50, unit = "%", smooth = "linear(20)")]
+    #[id = "web_mid_mix"]
     pub web_mid_mix: FloatParam,
 
     // High band comb filter
-    #[param(name = "Web High Delay", range = "skewed(0.1, 50, 0.25)", default = 1.5, unit = "ms", smooth = "exp(5)")]
+    #[id = "web_high_delay"]
     pub web_high_delay: FloatParam,
 
-    #[param(name = "Web High Feedback", range = "linear(-0.95, 0.95)", default = 0.5, smooth = "exp(5)")]
+    #[id = "web_high_feedback"]
     pub web_high_feedback: FloatParam,
 
-    #[param(name = "Web High Mix", range = "linear(0, 100)", default = 50, unit = "%", smooth = "linear(20)")]
+    #[id = "web_high_mix"]
     pub web_high_mix: FloatParam,
 
     // Expert parameters
-    #[param(name = "Safety Clip")]
+    #[id = "safety_clip"]
     pub safety_clip: BoolParam,
 
-    #[param(name = "DC Blocker")]
+    #[id = "dc_blocker"]
     pub dc_blocker: BoolParam,
+}
+
+impl Default for SpectralOrgasmParams {
+    fn default() -> Self {
+        Self {
+            low_freq: FloatParam::new(
+                "Low Crossover",
+                200.0,
+                FloatRange::Skewed {
+                    min: 20.0,
+                    max: 500.0,
+                    factor: FloatRange::skew_factor(0.5),
+                },
+            )
+            .with_smoother(SmoothingStyle::Logarithmic(5.0))
+            .with_unit(" Hz"),
+            high_freq: FloatParam::new(
+                "High Crossover",
+                4000.0,
+                FloatRange::Skewed {
+                    min: 1000.0,
+                    max: 16000.0,
+                    factor: FloatRange::skew_factor(0.5),
+                },
+            )
+            .with_smoother(SmoothingStyle::Logarithmic(5.0))
+            .with_unit(" Hz"),
+            low_attack: db_param("Low Attack", 0.0, 5.0),
+            low_sustain: db_param("Low Sustain", 0.0, 5.0),
+            mid_attack: db_param("Mid Attack", 0.0, 5.0),
+            mid_sustain: db_param("Mid Sustain", 0.0, 5.0),
+            high_attack: db_param("High Attack", 0.0, 5.0),
+            high_sustain: db_param("High Sustain", 0.0, 5.0),
+            attack_time: FloatParam::new(
+                "Attack Time",
+                5.0,
+                FloatRange::Skewed {
+                    min: 0.1,
+                    max: 100.0,
+                    factor: FloatRange::skew_factor(0.25),
+                },
+            )
+            .with_smoother(SmoothingStyle::Logarithmic(5.0))
+            .with_unit(" ms"),
+            release_time: FloatParam::new(
+                "Release Time",
+                50.0,
+                FloatRange::Skewed {
+                    min: 10.0,
+                    max: 500.0,
+                    factor: FloatRange::skew_factor(0.25),
+                },
+            )
+            .with_smoother(SmoothingStyle::Logarithmic(5.0))
+            .with_unit(" ms"),
+            input_gain: db_param("Input Gain", 0.0, 5.0),
+            output_gain: db_param("Output Gain", 0.0, 5.0),
+            mix: FloatParam::new("Mix", 100.0, FloatRange::Linear { min: 0.0, max: 100.0 })
+                .with_smoother(SmoothingStyle::Linear(20.0))
+                .with_unit(" %"),
+            web_mode: BoolParam::new("Web Mode", false),
+            delta: BoolParam::new("Delta", false),
+            web_low_delay: delay_param("Web Low Delay", 5.0),
+            web_low_feedback: feedback_param("Web Low Feedback", 0.5),
+            web_low_mix: mix_percent_param("Web Low Mix", 50.0),
+            web_mid_delay: delay_param("Web Mid Delay", 3.0),
+            web_mid_feedback: feedback_param("Web Mid Feedback", 0.5),
+            web_mid_mix: mix_percent_param("Web Mid Mix", 50.0),
+            web_high_delay: delay_param("Web High Delay", 1.5),
+            web_high_feedback: feedback_param("Web High Feedback", 0.5),
+            web_high_mix: mix_percent_param("Web High Mix", 50.0),
+            safety_clip: BoolParam::new("Safety Clip", false),
+            dc_blocker: BoolParam::new("DC Blocker", false),
+        }
+    }
+}
+
+/// A decibel parameter ranging from -24 dB to +24 dB.
+fn db_param(name: &str, default: f32, smooth_ms: f32) -> FloatParam {
+    FloatParam::new(name, default, FloatRange::Linear { min: -24.0, max: 24.0 })
+        .with_smoother(SmoothingStyle::Linear(smooth_ms))
+        .with_unit(" dB")
+}
+
+/// A delay time parameter in milliseconds (strictly positive, so it can be
+/// smoothed logarithmically).
+fn delay_param(name: &str, default: f32) -> FloatParam {
+    FloatParam::new(
+        name,
+        default,
+        FloatRange::Skewed {
+            min: 0.1,
+            max: 50.0,
+            factor: FloatRange::skew_factor(0.25),
+        },
+    )
+    .with_smoother(SmoothingStyle::Logarithmic(5.0))
+    .with_unit(" ms")
+}
+
+/// A comb filter feedback parameter ranging from -0.95 to +0.95.
+fn feedback_param(name: &str, default: f32) -> FloatParam {
+    FloatParam::new(name, default, FloatRange::Linear { min: -0.95, max: 0.95 })
+        .with_smoother(SmoothingStyle::Linear(5.0))
+}
+
+/// A wet/dry percentage parameter.
+fn mix_percent_param(name: &str, default: f32) -> FloatParam {
+    FloatParam::new(name, default, FloatRange::Linear { min: 0.0, max: 100.0 })
+        .with_smoother(SmoothingStyle::Linear(20.0))
+        .with_unit(" %")
 }

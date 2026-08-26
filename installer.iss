@@ -1,8 +1,9 @@
 ; ============================================================================
-; Spectral Orgasm - Inno Setup Installer Script
+; Spectral Orgasm - Inno Setup Installer Script (nice-plug)
 ; ============================================================================
 ; To compile: Open this file in Inno Setup Compiler and click Build > Compile
 ; Output: A "Spectral Orgasm Setup.exe" in the "installer_output" folder
+; Prerequisites: cargo build --release (produces *_clap.dll / *_vst3.dll)
 ; ============================================================================
 
 #define MyAppName "Spectral Orgasm"
@@ -44,11 +45,11 @@ Name: "clap"; Description: "CLAP Plugin — {#MyAppName}.clap"; Types: full cust
 Name: "vst3"; Description: "VST3 Plugin — {#MyAppName}.vst3"; Types: full custom
 
 [Files]
-; CLAP plugin — single file
-Source: "target\bundled\Spectral Orgasm.clap"; DestDir: "{commonpf}\Common Files\CLAP"; Components: clap; Flags: ignoreversion
+; CLAP plugin — nice-plug emits a DLL, installed as .clap
+Source: "target\release\spectral_orgasm_clap.dll"; DestDir: "{commonpf}\Common Files\CLAP"; DestName: "Spectral Orgasm.clap"; Components: clap; Flags: ignoreversion
 
-; VST3 plugin — entire bundle directory
-Source: "target\bundled\Spectral Orgasm.vst3\Contents\x86_64-win\Spectral Orgasm.vst3"; DestDir: "{commonpf}\Common Files\VST3\Spectral Orgasm.vst3\Contents\x86_64-win"; Components: vst3; Flags: ignoreversion
+; VST3 plugin — nice-plug emits a DLL, installed into the VST3 bundle path
+Source: "target\release\spectral_orgasm_vst3.dll"; DestDir: "{commonpf}\Common Files\VST3\Spectral Orgasm.vst3\Contents\x86_64-win"; DestName: "Spectral Orgasm.vst3"; Components: vst3; Flags: ignoreversion
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{commonpf}\Common Files\VST3\Spectral Orgasm.vst3"
