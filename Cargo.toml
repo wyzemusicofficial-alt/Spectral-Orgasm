@@ -11,33 +11,13 @@ description = "a plugin that makes you feel orgasm from any sound by using this 
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-nice-plug = { version = "0.3", default-features = false, features = [
-    "editor",
-    "vst3",
-    "tracing-subscriber",
-] }
-slint = { version = "=1.16.1", default-features = false, features = ["compat-1-2", "std"] }
-slint-baseview = "0.1"
-ringbuf = "0.3"
+nice-plug = "0.3"
+nice-plug-egui = "0.4"
+egui = { version = "0.36", features = ["default_fonts"] }
 realfft = "3.5"
-# Rendered offline into an in-memory RGB buffer, blitted to Slint as an image.
-plotters = { version = "0.3", default-features = false, features = [
-    "bitmap_backend",
-    "bitmap_encoder",
-    "all_series",
-    "all_elements",
-] }
-# `slint-baseview` parents windows through raw-window-handle 0.5, while nice-plug
-# hands us raw-window-handle 0.6 handles, so we need both to bridge the two.
-raw-window-handle = "0.5"
-rwh-06 = { package = "raw-window-handle", version = "0.6" }
-
-[build-dependencies]
-slint-build = "=1.16.1"
-
-[dev-dependencies]
-criterion = "0.7.0"
-assert_no_alloc = "1.1"
+atomic_float = "1.1"
+rtrb = "0.3.3"
+num-complex = "0.4"
 
 [profile.release]
 lto = "thin"

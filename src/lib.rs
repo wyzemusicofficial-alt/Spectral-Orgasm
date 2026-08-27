@@ -3,60 +3,66 @@
 pub mod dsp;
 pub mod gui;
 pub mod params;
+mod spectrum;
 
 use params::SpectralOrgasmParams;
 
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+use atomic_float::AtomicF32;
+use nice_plug::editor::dpi::LogicalSize;
+use nice_plug::editor::ResizeHint;
 use nice_plug::prelude::*;
-use ringbuf::{HeapConsumer, HeapProducer, HeapRb};
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use nice_plug_egui::{
+    create_egui_editor, EguiEditor, EguiEditorState, EguiNiceSettings, RepaintNotifier,
+};
+use rtrb::RingBuffer;
 
 use dsp::chain::{CombParams, ProcessingValues, SpectralProcessor};
 
-const SCOPE_RING_BUFFER_SIZE: usize = 8192;
-
-static SAMPLE_RATE_BITS: AtomicU32 = AtomicU32::new(44100.0f32.to_bits());
-
-/// Current host sample rate, shared with the GUI thread for FFT bin mapping.
-pub(crate) fn sample_rate() -> f32 {
-    f32::from_bits(SAMPLE_RATE_BITS.load(Ordering::Relaxed))
-}
-
-fn set_sample_rate(sample_rate: f32) {
-    SAMPLE_RATE_BITS.store(sample_rate.to_bits(), Ordering::Relaxed);
-}
-
-static SCOPE_CONSUMER_BRIDGE: OnceLock<Mutex<Option<HeapConsumer<f32>>>> = OnceLock::new();
-
-/// Consumer half of the scope ring buffer, handed to the editor when it opens.
-pub(crate) fn scope_consumer() -> &'static Mutex<Option<HeapConsumer<f32>>> {
-    SCOPE_CONSUMER_BRIDGE.get_or_init(|| Mutex::new(None))
-}
+/// Initial logical window size for the editor.
+const WINDOW_SIZE: LogicalSize<f32> = LogicalSize::new(1180.0, 820.0);
 
 pub struct SpectralOrgasm {
     params: Arc<SpectralOrgasmParams>,
     processor: SpectralProcessor,
     sample_rate: f32,
-    scope_producer: HeapProducer<f32>,
-    scope_scratch: Vec<f32>,
+
+    editor_state: Arc<EguiEditorState>,
+    repaint_notifier: RepaintNotifier,
+
+    /// Lock-free bridge: audio thread pushes, GUI thread's analyzer pops.
+    sample_producer: rtrb::Producer<f32>,
+    /// Shared so the GUI spectrum axis knows the current sample rate.
+    sample_rate_shared: Arc<AtomicF32>,
+
+    initial_editor: Option<gui::SpectralOrgasmEditor>,
 }
 
 impl Default for SpectralOrgasm {
     fn default() -> Self {
-        let (scope_producer, consumer) = HeapRb::<f32>::new(SCOPE_RING_BUFFER_SIZE).split();
-        // Single global scope consumer (last instance wins) — acceptable for a mono plugin.
-        // Guard against poisoning.
-        if let Ok(mut guard) = scope_consumer().lock() {
-            *guard = Some(consumer);
-        }
-        set_sample_rate(44100.0);
+        let params = Arc::new(SpectralOrgasmParams::default());
+
+        let (sample_producer, sample_consumer) = RingBuffer::new(8192);
+        let sample_rate_shared = Arc::new(AtomicF32::new(44100.0));
+
+        let initial_editor = gui::SpectralOrgasmEditor {
+            params: params.clone(),
+            analyzer: spectrum::SpectrumAnalyzer::new(sample_consumer),
+            sample_rate: sample_rate_shared.clone(),
+            gui_ctx: None,
+        };
 
         Self {
-            params: Arc::new(SpectralOrgasmParams::default()),
+            params: params.clone(),
             processor: SpectralProcessor::new(44100.0),
             sample_rate: 44100.0,
-            scope_producer,
-            scope_scratch: Vec::with_capacity(SCOPE_RING_BUFFER_SIZE),
+            editor_state: EguiEditorState::from_size(WINDOW_SIZE, 1.0),
+            repaint_notifier: RepaintNotifier::new(),
+            sample_producer,
+            sample_rate_shared,
+            initial_editor: Some(initial_editor),
         }
     }
 }
@@ -81,7 +87,7 @@ impl Plugin for SpectralOrgasm {
         },
     ];
 
-    type Editor = gui::SpectralOrgasmEditor;
+    type Editor = EguiEditor<gui::SpectralOrgasmEditor>;
     type SysExMessage = ();
     type BackgroundTask = ();
 
@@ -90,7 +96,14 @@ impl Plugin for SpectralOrgasm {
     }
 
     fn editor(&mut self, _async_executor: AsyncExecutor<Self>) -> Option<Self::Editor> {
-        Some(gui::SpectralOrgasmEditor::new(self.params.clone()))
+        create_egui_editor(
+            self.editor_state.clone(),
+            self.repaint_notifier.clone(),
+            EguiNiceSettings::new()
+                .with_tile("Spectral Orgasm")
+                .with_resize_hint(ResizeHint::resizable().with_min_logical_size(WINDOW_SIZE)),
+            self.initial_editor.take().unwrap(),
+        )
     }
 
     fn activate(
@@ -100,14 +113,14 @@ impl Plugin for SpectralOrgasm {
         _context: &mut impl ActivateContext<Self>,
     ) -> bool {
         self.sample_rate = buffer_config.sample_rate;
-        set_sample_rate(self.sample_rate);
+        self.sample_rate_shared
+            .store(self.sample_rate, Ordering::Relaxed);
         self.processor.update_sample_rate(self.sample_rate);
         true
     }
 
     fn reset(&mut self) {
         self.processor.reset();
-        self.scope_scratch.clear();
     }
 
     fn process(
@@ -156,14 +169,6 @@ impl Plugin for SpectralOrgasm {
 
         self.processor.prepare_block(&vals);
 
-        // Ensure scope scratch can hold the whole block without allocating on the audio thread.
-        let block_frames = buffer.samples();
-        if self.scope_scratch.capacity() < block_frames {
-            // This should only happen on the first block with an unusually large size;
-            // subsequent blocks are allocation-free.
-            self.scope_scratch.reserve(block_frames - self.scope_scratch.capacity());
-        }
-
         for mut channel_samples in buffer.iter_samples() {
             if channel_samples.len() >= 2 {
                 let in_l = *channel_samples.get_mut(0).unwrap();
@@ -171,19 +176,14 @@ impl Plugin for SpectralOrgasm {
                 let (out_l, out_r) = self.processor.process_stereo_sample(in_l, in_r, &vals);
                 *channel_samples.get_mut(0).unwrap() = out_l;
                 *channel_samples.get_mut(1).unwrap() = out_r;
-                self.scope_scratch.push((out_l + out_r) * 0.5);
+                let _ = self.sample_producer.push((out_l + out_r) * 0.5);
             } else if channel_samples.len() == 1 {
                 let input = *channel_samples.get_mut(0).unwrap();
                 let out = self.processor.process_mono_sample(input, &vals);
                 *channel_samples.get_mut(0).unwrap() = out;
-                self.scope_scratch.push(out);
+                let _ = self.sample_producer.push(out);
             }
         }
-
-        // Feed the GUI scope; push_slice never blocks and skips samples
-        // when the ring buffer is full.
-        self.scope_producer.push_slice(&self.scope_scratch);
-        self.scope_scratch.clear();
 
         ProcessStatus::Normal
     }
