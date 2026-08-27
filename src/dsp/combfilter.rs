@@ -2,7 +2,8 @@
 // Comb filter for spectral effects
 
 const MAX_DELAY_MS: f32 = 50.0;
-const MAX_DELAY_SAMPLES: usize = 4410; // At 44.1kHz, 100ms = 4410 samples (with headroom)
+// Enough for 192 kHz (50 ms = 9600 samples) + headroom; also covers 44.1/48/88.2/96 kHz.
+const MAX_DELAY_SAMPLES: usize = 10_000;
 
 pub struct CombFilter {
     buffer: Vec<f32>,
@@ -45,12 +46,12 @@ impl CombFilter {
         self.mix = mix.clamp(0.0, 1.0);
     }
 
-    #[allow(dead_code)]
     pub fn update_sample_rate(&mut self, sample_rate: f32) {
         if (self.sample_rate - sample_rate).abs() > 0.1 {
+            // Preserve delay time in ms, not sample count.
+            let current_delay_ms =
+                (self.delay_samples as f32 / self.sample_rate) * 1000.0;
             self.sample_rate = sample_rate;
-            // Recalculate delay in samples
-            let current_delay_ms = (self.delay_samples as f32 / self.sample_rate) * 1000.0;
             self.delay_samples = Self::ms_to_samples(current_delay_ms, sample_rate);
         }
     }

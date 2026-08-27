@@ -23,6 +23,9 @@ pub struct ProcessingValues {
     pub mid_sustain: f32,
     pub high_attack: f32,
     pub high_sustain: f32,
+    pub low_gain: f32,
+    pub mid_gain: f32,
+    pub high_gain: f32,
 
     // Crossover
     pub low_freq: f32,
@@ -104,13 +107,16 @@ impl ChannelProcessor {
         // Transient Shaping
         let mut p_low = self
             .trans_low
-            .process(low, vals.low_attack, vals.low_sustain);
+            .process(low, vals.low_attack, vals.low_sustain)
+            * vals.low_gain;
         let mut p_mid = self
             .trans_mid
-            .process(mid, vals.mid_attack, vals.mid_sustain);
+            .process(mid, vals.mid_attack, vals.mid_sustain)
+            * vals.mid_gain;
         let mut p_high = self
             .trans_high
-            .process(high, vals.high_attack, vals.high_sustain);
+            .process(high, vals.high_attack, vals.high_sustain)
+            * vals.high_gain;
 
         // Comb Filtering
         if vals.web_mode {
@@ -149,11 +155,20 @@ impl SpectralProcessor {
         let fc = 20.0;
         self.dc_coeff = 1.0 - (std::f32::consts::TAU * fc / sr);
 
-        // Propagate to components
+        // Propagate to all DSP blocks so coeffs track the new rate
+        self.left.crossover.update_sample_rate(sr);
+        self.right.crossover.update_sample_rate(sr);
+
+        self.left.trans_low.update_sample_rate(sr);
+        self.left.trans_mid.update_sample_rate(sr);
+        self.left.trans_high.update_sample_rate(sr);
+        self.right.trans_low.update_sample_rate(sr);
+        self.right.trans_mid.update_sample_rate(sr);
+        self.right.trans_high.update_sample_rate(sr);
+
         self.left.comb_low.update_sample_rate(sr);
         self.left.comb_mid.update_sample_rate(sr);
         self.left.comb_high.update_sample_rate(sr);
-
         self.right.comb_low.update_sample_rate(sr);
         self.right.comb_mid.update_sample_rate(sr);
         self.right.comb_high.update_sample_rate(sr);
@@ -183,32 +198,30 @@ impl SpectralProcessor {
         self.right.trans_mid.set_times(att, rel);
         self.right.trans_high.set_times(att, rel);
 
-        // Update Comb Filters
-        if vals.web_mode {
-            // Low
-            self.left.comb_low.set_delay_ms(vals.web_low.delay_ms);
-            self.left.comb_low.set_feedback(vals.web_low.feedback);
-            self.left.comb_low.set_mix(vals.web_low.mix);
-            self.right.comb_low.set_delay_ms(vals.web_low.delay_ms);
-            self.right.comb_low.set_feedback(vals.web_low.feedback);
-            self.right.comb_low.set_mix(vals.web_low.mix);
+        // Update Comb Filters — always keep params fresh so toggling WEB on is instant
+        // Low
+        self.left.comb_low.set_delay_ms(vals.web_low.delay_ms);
+        self.left.comb_low.set_feedback(vals.web_low.feedback);
+        self.left.comb_low.set_mix(vals.web_low.mix);
+        self.right.comb_low.set_delay_ms(vals.web_low.delay_ms);
+        self.right.comb_low.set_feedback(vals.web_low.feedback);
+        self.right.comb_low.set_mix(vals.web_low.mix);
 
-            // Mid
-            self.left.comb_mid.set_delay_ms(vals.web_mid.delay_ms);
-            self.left.comb_mid.set_feedback(vals.web_mid.feedback);
-            self.left.comb_mid.set_mix(vals.web_mid.mix);
-            self.right.comb_mid.set_delay_ms(vals.web_mid.delay_ms);
-            self.right.comb_mid.set_feedback(vals.web_mid.feedback);
-            self.right.comb_mid.set_mix(vals.web_mid.mix);
+        // Mid
+        self.left.comb_mid.set_delay_ms(vals.web_mid.delay_ms);
+        self.left.comb_mid.set_feedback(vals.web_mid.feedback);
+        self.left.comb_mid.set_mix(vals.web_mid.mix);
+        self.right.comb_mid.set_delay_ms(vals.web_mid.delay_ms);
+        self.right.comb_mid.set_feedback(vals.web_mid.feedback);
+        self.right.comb_mid.set_mix(vals.web_mid.mix);
 
-            // High
-            self.left.comb_high.set_delay_ms(vals.web_high.delay_ms);
-            self.left.comb_high.set_feedback(vals.web_high.feedback);
-            self.left.comb_high.set_mix(vals.web_high.mix);
-            self.right.comb_high.set_delay_ms(vals.web_high.delay_ms);
-            self.right.comb_high.set_feedback(vals.web_high.feedback);
-            self.right.comb_high.set_mix(vals.web_high.mix);
-        }
+        // High
+        self.left.comb_high.set_delay_ms(vals.web_high.delay_ms);
+        self.left.comb_high.set_feedback(vals.web_high.feedback);
+        self.left.comb_high.set_mix(vals.web_high.mix);
+        self.right.comb_high.set_delay_ms(vals.web_high.delay_ms);
+        self.right.comb_high.set_feedback(vals.web_high.feedback);
+        self.right.comb_high.set_mix(vals.web_high.mix);
     }
 
     pub fn process_stereo_sample(

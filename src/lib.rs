@@ -44,7 +44,11 @@ pub struct SpectralOrgasm {
 impl Default for SpectralOrgasm {
     fn default() -> Self {
         let (scope_producer, consumer) = HeapRb::<f32>::new(SCOPE_RING_BUFFER_SIZE).split();
-        *scope_consumer().lock().unwrap() = Some(consumer);
+        // Single global scope consumer (last instance wins) — acceptable for a mono plugin.
+        // Guard against poisoning.
+        if let Ok(mut guard) = scope_consumer().lock() {
+            *guard = Some(consumer);
+        }
         set_sample_rate(44100.0);
 
         Self {
@@ -52,7 +56,7 @@ impl Default for SpectralOrgasm {
             processor: SpectralProcessor::new(44100.0),
             sample_rate: 44100.0,
             scope_producer,
-            scope_scratch: Vec::with_capacity(2048),
+            scope_scratch: Vec::with_capacity(SCOPE_RING_BUFFER_SIZE),
         }
     }
 }
@@ -103,6 +107,7 @@ impl Plugin for SpectralOrgasm {
 
     fn reset(&mut self) {
         self.processor.reset();
+        self.scope_scratch.clear();
     }
 
     fn process(
@@ -121,6 +126,9 @@ impl Plugin for SpectralOrgasm {
             mid_sustain: self.params.mid_sustain.value(),
             high_attack: self.params.high_attack.value(),
             high_sustain: self.params.high_sustain.value(),
+            low_gain: 10.0_f32.powf(self.params.low_gain.value() / 20.0),
+            mid_gain: 10.0_f32.powf(self.params.mid_gain.value() / 20.0),
+            high_gain: 10.0_f32.powf(self.params.high_gain.value() / 20.0),
             low_freq: self.params.low_freq.value(),
             high_freq: self.params.high_freq.value(),
             env_attack_ms: self.params.attack_time.value(),
@@ -147,6 +155,14 @@ impl Plugin for SpectralOrgasm {
         };
 
         self.processor.prepare_block(&vals);
+
+        // Ensure scope scratch can hold the whole block without allocating on the audio thread.
+        let block_frames = buffer.samples();
+        if self.scope_scratch.capacity() < block_frames {
+            // This should only happen on the first block with an unusually large size;
+            // subsequent blocks are allocation-free.
+            self.scope_scratch.reserve(block_frames - self.scope_scratch.capacity());
+        }
 
         for mut channel_samples in buffer.iter_samples() {
             if channel_samples.len() >= 2 {

@@ -45,6 +45,13 @@ impl EnvelopeFollower {
         }
     }
 
+    pub fn update_sample_rate(&mut self, sample_rate: f32) {
+        if (self.sample_rate - sample_rate).abs() > 0.1 {
+            self.sample_rate = sample_rate;
+            self.update_coeffs();
+        }
+    }
+
     #[inline]
     pub fn process(&mut self, input: f32) -> f32 {
         let input_abs = input.abs();
@@ -81,6 +88,11 @@ impl TransientProcessor {
         }
     }
 
+    pub fn update_sample_rate(&mut self, sample_rate: f32) {
+        self.fast_envelope.update_sample_rate(sample_rate);
+        self.slow_envelope.update_sample_rate(sample_rate);
+    }
+
     pub fn set_times(&mut self, attack_time_ms: f32, release_time_ms: f32) {
         // Fast envelope uses the user-specified times
         self.fast_envelope.set_times(attack_time_ms.max(0.1), release_time_ms);
@@ -90,8 +102,11 @@ impl TransientProcessor {
 
     #[inline]
     pub fn process(&mut self, input: f32, attack_db: f32, sustain_db: f32) -> f32 {
-        // Handle silence efficiently
+        // Keep envelopes decaying during silence so the first transient after silence is correct.
         if input.abs() < 1e-10 {
+            // Still tick envelopes with zero to let them decay.
+            let _ = self.fast_envelope.process(0.0);
+            let _ = self.slow_envelope.process(0.0);
             return input;
         }
 
@@ -118,8 +133,8 @@ impl TransientProcessor {
         let transient_gain_factor = 1.0 + (attack_gain - 1.0) * transient_ratio;
         let sustain_gain_factor = 1.0 + (sustain_gain - 1.0) * sustain_ratio;
         
-        // Combine the gain factors
-        let total_gain = (transient_gain_factor * sustain_gain_factor).clamp(0.1, 10.0);
+        // Combine the gain factors — allow full ±24 dB range (~0.063..15.8), a bit extended.
+        let total_gain = (transient_gain_factor * sustain_gain_factor).clamp(0.06, 16.0);
 
         let output = input * total_gain;
 

@@ -1,3 +1,5 @@
+import { Palette } from "palette.slint";
+
 // Spectral Orgasm - 3-Band Transient Shaper
 // Dark redesign: band cards with knobs, crossover display, web mode controls
 
@@ -8,7 +10,7 @@ component Knob {
     in property <float> value: 0;
     in property <string> unit: "";
     in property <int> decimals: 1;
-    in property <color> accent: #4a9eff;
+    in property <color> accent: Palette.band-low;
     callback changed(float);
 
     property <float> norm: Math.clamp((root.value - root.minimum) / (root.maximum - root.minimum), 0.0, 1.0);
@@ -172,15 +174,16 @@ component ParamSlider {
 
 component Panel {
     in property <string> title;
-    in property <color> border-color: #232330;
+    // Framing spec: dark containers #121318 -> #1A1C23, rounded 8px, subtle Stroke
+    in property <color> border-color: Palette.panel-border;
     in property <color> title-color: #8b8b96;
     in property <bool> center-title: false;
 
     Rectangle {
-        background: #0c0c12;
+        background: Palette.bg-panel;
         border-width: 1px;
         border-color: root.border-color;
-        border-radius: 6px;
+        border-radius: 8px;
 
         VerticalLayout {
             padding: 10px;
@@ -203,14 +206,17 @@ component BandCard {
     in property <color> fill;
     in property <float> attack-value;
     in property <float> sustain-value;
+    in property <float> gain-value;
     callback attack-changed(float);
     callback sustain-changed(float);
+    callback gain-changed(float);
 
+    // Dark container per gui_redesign2.md:34 — #121318..#1A1C23, 8px, accent border
     Rectangle {
         background: root.fill;
         border-width: 1px;
         border-color: root.accent;
-        border-radius: 6px;
+        border-radius: 8px;
 
         VerticalLayout {
             padding: 14px;
@@ -221,6 +227,8 @@ component BandCard {
                 color: root.accent;
                 horizontal-alignment: center;
             }
+            // Vector knobs: TouchArea vertical drag maps drag_delta.y -> normalized
+            // (gui_redesign2.md:20-21 Sense::drag equiv: drag-y - mouse-y)
             Knob {
                 title: "Attack";
                 minimum: -24; maximum: 24;
@@ -237,6 +245,52 @@ component BandCard {
                 accent: root.accent;
                 changed(v) => { root.sustain-changed(v); }
             }
+            Knob {
+                title: "Gain";
+                minimum: -24; maximum: 24;
+                value: root.gain-value;
+                unit: "dB";
+                accent: root.accent;
+                changed(v) => { root.gain-changed(v); }
+            }
+        }
+    }
+}
+
+component ToggleButton inherits Rectangle {
+    in property <string> label-on: "WEB: ON";
+    in property <string> label-off: "WEB: OFF";
+    in-out property <bool> active: false;
+    callback toggled();
+
+    height: 26px;
+    border-radius: 4px;
+    border-width: active ? 1px : 0px;
+    border-color: Palette.accent-web;
+
+    states [
+        on when active: {
+            background: Palette.accent-web;
+        }
+        off when !active: {
+            background: #34343e;
+        }
+    ]
+    animate background { duration: 120ms; }
+
+    Text {
+        text: active ? label-on : label-off;
+        font-size: 10px;
+        font-weight: 700;
+        color: active ? #06251a : #a0a0aa;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        clicked => {
+            active = !active;
+            toggled();
         }
     }
 }
@@ -244,8 +298,24 @@ component BandCard {
 component CrossoverDisplay {
     in property <float> low-freq: 200;
     in property <float> high-freq: 4000;
+    callback low-freq-changed(float);
+    callback high-freq-changed(float);
+    property <bool> dragging-low: false;
+    property <bool> dragging-high: false;
 
-    Rectangle {
+    function freq-from-x(x: length, w: length) -> float {
+        return 20.0 * Math.pow(10.0, (x / w) * 3.0);
+    }
+    function set-freq-from-x(x: length, w: length) {
+        // called from TouchArea moved — decide which handle is active
+        if (dragging-low) {
+            low-freq-changed(Math.clamp(freq-from-x(x, w), 20.0, 500.0));
+        } else if (dragging-high) {
+            high-freq-changed(Math.clamp(freq-from-x(x, w), 1000.0, 16000.0));
+        }
+    }
+
+    graph := Rectangle {
         background: #06060b;
         border-width: 1px;
         border-color: #1c1c26;
@@ -330,15 +400,15 @@ component CrossoverDisplay {
             background: #d8dade;
         }
 
-        // Crossover markers
+        // Crossover markers — use Palette accent colors
         Rectangle {
             x: parent.width * (Math.log(root.low-freq / 20.0, 10.0) / 3.0) - 5px;
             y: parent.height * 0.28 - 5px;
             width: 10px; height: 10px;
             border-radius: 5px;
             border-width: 2px;
-            border-color: #4a9eff;
-            background: #06060b;
+            border-color: Palette.band-low;
+            background: Palette.bg-graph;
         }
         Rectangle {
             x: parent.width * (Math.log(root.high-freq / 20.0, 10.0) / 3.0) - 5px;
@@ -346,8 +416,8 @@ component CrossoverDisplay {
             width: 10px; height: 10px;
             border-radius: 5px;
             border-width: 2px;
-            border-color: #e0584a;
-            background: #06060b;
+            border-color: Palette.band-high;
+            background: Palette.bg-graph;
         }
 
         // Crossover value labels
@@ -357,7 +427,7 @@ component CrossoverDisplay {
             width: 70px;
             text: "\{Math.round(root.low-freq)}Hz";
             font-size: 8px;
-            color: #4a9eff;
+            color: Palette.band-low;
             horizontal-alignment: center;
         }
         Text {
@@ -366,7 +436,7 @@ component CrossoverDisplay {
             width: 70px;
             text: "\{Math.round(root.high-freq)}Hz";
             font-size: 8px;
-            color: #e0584a;
+            color: Palette.band-high;
             horizontal-alignment: center;
         }
 
@@ -398,30 +468,62 @@ component CrossoverDisplay {
             color: #f08a7a;
             horizontal-alignment: center;
         }
+
+        // Full-graph TouchArea — draggable handles directly on curve (§3)
+        drag-area := TouchArea {
+            width: parent.width;
+            height: parent.height;
+            pointer-event(event) => {
+                if (event.kind == PointerEventKind.down) {
+                    if (Math.abs(self.mouse-x - graph.width * (Math.log(root.low-freq / 20.0, 10.0) / 3.0)) / 1px < 28 && Math.abs(self.mouse-x - graph.width * (Math.log(root.low-freq / 20.0, 10.0) / 3.0)) <= Math.abs(self.mouse-x - graph.width * (Math.log(root.high-freq / 20.0, 10.0) / 3.0))) {
+                        root.dragging-low = true;
+                        root.dragging-high = false;
+                    } else if (Math.abs(self.mouse-x - graph.width * (Math.log(root.high-freq / 20.0, 10.0) / 3.0)) / 1px < 28) {
+                        root.dragging-high = true;
+                        root.dragging-low = false;
+                    } else {
+                        root.dragging-low = false;
+                        root.dragging-high = false;
+                    }
+                }
+                if (event.kind == PointerEventKind.up) {
+                    root.dragging-low = false;
+                    root.dragging-high = false;
+                }
+            }
+            moved => {
+                if (root.dragging-low || root.dragging-high) {
+                    root.set-freq-from-x(self.mouse-x, graph.width);
+                }
+            }
+        }
     }
 }
 
 export component Main inherits Window {
-    preferred-width: 1080px;
-    preferred-height: 940px;
-    background: #07070c;
+    preferred-width: 1280px;
+    preferred-height: 1080px;
+    background: Palette.bg-app;
     title: "Spectral Orgasm";
 
     // Crossover
     in-out property <float> low-freq-value: 200;
     in-out property <float> high-freq-value: 4000;
 
-    // Low band
+    // Low band - vector knobs per gui_redesign2.md:19 (attack/sustain/gain)
     in-out property <float> low-attack-value: 0;
     in-out property <float> low-sustain-value: 0;
+    in-out property <float> low-gain-value: 0;
 
     // Mid band
     in-out property <float> mid-attack-value: 0;
     in-out property <float> mid-sustain-value: 0;
+    in-out property <float> mid-gain-value: 0;
 
     // High band
     in-out property <float> high-attack-value: 0;
     in-out property <float> high-sustain-value: 0;
+    in-out property <float> high-gain-value: 0;
 
     // Envelope
     in-out property <float> attack-time-value: 5;
@@ -450,15 +552,18 @@ export component Main inherits Window {
     // Spectrum (plotters-rendered FFT analyzer image)
     in-out property <image> spectrum-image;
 
-    // Callbacks
+    // Callbacks - vector knobs use drag handlers, not Slider
     callback low-freq-changed(float);
     callback high-freq-changed(float);
     callback low-attack-changed(float);
     callback low-sustain-changed(float);
+    callback low-gain-changed(float);
     callback mid-attack-changed(float);
     callback mid-sustain-changed(float);
+    callback mid-gain-changed(float);
     callback high-attack-changed(float);
     callback high-sustain-changed(float);
+    callback high-gain-changed(float);
     callback attack-time-changed(float);
     callback release-time-changed(float);
     callback input-gain-changed(float);
@@ -499,88 +604,119 @@ export component Main inherits Window {
             }
         }
 
-        // Spectrum analyzer (plotters)
-        Panel {
-            title: "SPECTRUM";
-            height: 250px;
-
-            Rectangle {
-                background: #06060b;
-                border-width: 1px;
-                border-color: #1c1c26;
-                border-radius: 4px;
-                clip: true;
-
-                Image {
-                    source: root.spectrum-image;
-                    width: parent.width;
-                    height: parent.height;
-                }
-            }
-        }
-
-        // Band cards
+        // Band cards: distinct dark containers #121318/#1A1C23, 8px, accent borders
         HorizontalLayout {
             spacing: 14px;
             BandCard {
                 band-title: "LOW";
-                accent: #4a9eff;
+                accent: Palette.band-low;
                 fill: #16283e;
                 attack-value: root.low-attack-value;
                 sustain-value: root.low-sustain-value;
+                gain-value: root.low-gain-value;
                 attack-changed(v) => { root.low-attack-changed(v); }
                 sustain-changed(v) => { root.low-sustain-changed(v); }
+                gain-changed(v) => { root.low-gain-changed(v); }
             }
             BandCard {
                 band-title: "MID";
-                accent: #b06ae8;
+                accent: Palette.band-mid;
                 fill: #241a33;
                 attack-value: root.mid-attack-value;
                 sustain-value: root.mid-sustain-value;
+                gain-value: root.mid-gain-value;
                 attack-changed(v) => { root.mid-attack-changed(v); }
                 sustain-changed(v) => { root.mid-sustain-changed(v); }
+                gain-changed(v) => { root.mid-gain-changed(v); }
             }
             BandCard {
                 band-title: "HIGH";
-                accent: #e0584a;
+                accent: Palette.band-high;
                 fill: #33191a;
                 attack-value: root.high-attack-value;
                 sustain-value: root.high-sustain-value;
+                gain-value: root.high-gain-value;
                 attack-changed(v) => { root.high-attack-changed(v); }
                 sustain-changed(v) => { root.high-sustain-changed(v); }
+                gain-changed(v) => { root.high-gain-changed(v); }
             }
         }
 
-        // Middle row: crossover display + envelope/output
-        HorizontalLayout {
-            spacing: 14px;
-            Panel {
-                title: "CROSSOVER";
-                width: 440px;
-                CrossoverDisplay {
-                    low-freq: root.low-freq-value;
-                    high-freq: root.high-freq-value;
+        // Integrated frequency spectrum & crossover graph — single 1216x220 canvas
+        // gui_redesign2.md:28-31 + Step 4: FFT polygon + crossover curves + draggable markers
+        Panel {
+            title: "SPECTRUM & CROSSOVER";
+            // Integrated panel dark framing #121318/#1A1C23, 8px already via Panel
+            integrated := Rectangle {
+                height: 220px;
+                background: Palette.bg-graph;
+                border-width: 1px;
+                border-color: Palette.panel-border;
+                border-radius: 8px;
+                clip: true;
+
+                // Background layer: real-time FFT from plotters (1216x220)
+                Image {
+                    source: root.spectrum-image;
+                    width: parent.width;
+                    height: parent.height;
+                    // Bitmap already contains crossover curves + vertical markers
+                    // rendered in gui.rs:292-444 (draw_combined_analyzer Slint equiv)
                 }
-                HorizontalLayout {
-                    spacing: 10px;
-                    ParamSlider {
-                        label: "Low Freq";
-                        minimum: 20; maximum: 500;
-                        value: root.low-freq-value;
-                        unit: "Hz";
-                        decimals: 0;
-                        changed(v) => { root.low-freq-changed(v); }
+
+                // Overlay TouchArea for draggable vertical cutoff markers
+                // Maps to Sense::drag horizontal delta -> log frequency
+                TouchArea {
+                    property <bool> dragging-low: false;
+                    property <bool> dragging-high: false;
+                    function freq-from-x(x: length, w: length) -> float {
+                        return 20.0 * Math.pow(10.0, (x / w) * 3.0);
                     }
-                    ParamSlider {
-                        label: "High Freq";
-                        minimum: 1000; maximum: 16000;
-                        value: root.high-freq-value;
-                        unit: "Hz";
-                        decimals: 0;
-                        changed(v) => { root.high-freq-changed(v); }
+                    pointer-event(event) => {
+                        if (event.kind == PointerEventKind.down) {
+                            // Pick nearest handle within 28px
+                            if (Math.abs(self.mouse-x - integrated.width * (Math.log(root.low-freq-value / 20.0, 10.0) / 3.0)) / 1px < 28 && Math.abs(self.mouse-x - integrated.width * (Math.log(root.low-freq-value / 20.0, 10.0) / 3.0)) <= Math.abs(self.mouse-x - integrated.width * (Math.log(root.high-freq-value / 20.0, 10.0) / 3.0))) {
+                                dragging-low = true; dragging-high = false;
+                            } else if (Math.abs(self.mouse-x - integrated.width * (Math.log(root.high-freq-value / 20.0, 10.0) / 3.0)) / 1px < 28) {
+                                dragging-high = true; dragging-low = false;
+                            } else { dragging-low = false; dragging-high = false; }
+                        }
+                        if (event.kind == PointerEventKind.up) { dragging-low = false; dragging-high = false; }
+                    }
+                    moved => {
+                        if (dragging-low) { root.low-freq-changed(Math.clamp(freq-from-x(self.mouse-x, integrated.width), 20.0, 500.0)); }
+                        else if (dragging-high) { root.high-freq-changed(Math.clamp(freq-from-x(self.mouse-x, integrated.width), 1000.0, 16000.0)); }
                     }
                 }
             }
+            // Keep numeric fallback sliders below integrated canvas
+            HorizontalLayout {
+                spacing: 10px;
+                ParamSlider {
+                    label: "Low/Mid Cutoff";
+                    minimum: 20; maximum: 500;
+                    value: root.low-freq-value;
+                    unit: "Hz";
+                    decimals: 0;
+                    changed(v) => { root.low-freq-changed(v); }
+                }
+                ParamSlider {
+                    label: "Mid/High Cutoff";
+                    minimum: 1000; maximum: 16000;
+                    value: root.high-freq-value;
+                    unit: "Hz";
+                    decimals: 0;
+                    changed(v) => { root.high-freq-changed(v); }
+                }
+            }
+        }
+
+        // Bottom utility rack — distinct dark container grouping envelope + output
+        Panel {
+            title: "UTILITY";
+            // Framing: #121318/#1A1C23 + 8px inherited from Panel
+            HorizontalLayout {
+                spacing: 14px;
             VerticalLayout {
                 spacing: 12px;
                 Panel {
@@ -636,53 +772,34 @@ export component Main inherits Window {
                     }
                 }
             }
+            }
         }
 
-        // Mode toggle buttons
+        // Mode toggle buttons — uses ToggleButton with states/animate (§6)
         HorizontalLayout {
             spacing: 10px;
-            Rectangle {
-                width: 110px;
-                height: 26px;
-                border-radius: 4px;
-                background: root.web-mode-value ? #2ee6a8 : #34343e;
-                Text {
-                    text: root.web-mode-value ? "WEB: ON" : "WEB: OFF";
-                    font-size: 10px;
-                    font-weight: 700;
-                    color: root.web-mode-value ? #06251a : #a0a0aa;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-                TouchArea {
-                    clicked => { root.web-mode-changed(!root.web-mode-value); }
-                }
+            ToggleButton {
+                width: 130px;
+                label-on: "🕸 WEB: ON";
+                label-off: "🕸 WEB: OFF";
+                active: root.web-mode-value;
+                toggled() => { root.web-mode-changed(!root.web-mode-value); }
             }
-            Rectangle {
+            ToggleButton {
                 width: 90px;
-                height: 26px;
-                border-radius: 4px;
-                background: root.delta-value ? #2ee6a8 : #34343e;
-                Text {
-                    text: root.delta-value ? "Δ: ON" : "Δ: OFF";
-                    font-size: 10px;
-                    font-weight: 700;
-                    color: root.delta-value ? #06251a : #a0a0aa;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                }
-                TouchArea {
-                    clicked => { root.delta-changed(!root.delta-value); }
-                }
+                label-on: "Δ: ON";
+                label-off: "Δ: OFF";
+                active: root.delta-value;
+                toggled() => { root.delta-changed(!root.delta-value); }
             }
             Rectangle {}
         }
 
-        // Web mode controls
-        Panel {
-            title: "❀ WEB MODE CONTROLS";
+        // Web mode controls — only when WEB ON (§7)
+        if root.web-mode-value : Panel {
+            title: "🕸 WEB MODE CONTROLS";
             border-color: #1e5a4a;
-            title-color: #2ee6a8;
+            title-color: Palette.accent-web;
             center-title: true;
             vertical-stretch: 1;
 

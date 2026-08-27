@@ -193,6 +193,14 @@ impl LinkwitzRileyFilter {
         }
     }
 
+    pub fn update_sample_rate(&mut self, sample_rate: f32) {
+        if (self.sample_rate - sample_rate).abs() > 0.1 {
+            self.sample_rate = sample_rate;
+            self.freq = self.freq.clamp(20.0, self.sample_rate * 0.45);
+            self.update_coeffs();
+        }
+    }
+
     #[inline]
     pub fn process(&mut self, input: f32) -> (f32, f32) {
         // 4th-order Linkwitz-Riley: cascade two 2nd-order Butterworth filters

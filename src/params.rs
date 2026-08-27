@@ -30,6 +30,16 @@ pub struct SpectralOrgasmParams {
     #[id = "high_sustain"]
     pub high_sustain: FloatParam,
 
+    // Per-band gain (vector knobs per gui_redesign2.md:19 - Gain)
+    #[id = "low_gain"]
+    pub low_gain: FloatParam,
+
+    #[id = "mid_gain"]
+    pub mid_gain: FloatParam,
+
+    #[id = "high_gain"]
+    pub high_gain: FloatParam,
+
     // Envelope follower settings
     #[id = "attack_time"]
     pub attack_time: FloatParam,
@@ -119,10 +129,13 @@ impl Default for SpectralOrgasmParams {
             .with_unit(" Hz"),
             low_attack: db_param("Low Attack", 0.0, 5.0),
             low_sustain: db_param("Low Sustain", 0.0, 5.0),
+            low_gain: db_param("Low Gain", 0.0, 5.0),
             mid_attack: db_param("Mid Attack", 0.0, 5.0),
             mid_sustain: db_param("Mid Sustain", 0.0, 5.0),
+            mid_gain: db_param("Mid Gain", 0.0, 5.0),
             high_attack: db_param("High Attack", 0.0, 5.0),
             high_sustain: db_param("High Sustain", 0.0, 5.0),
+            high_gain: db_param("High Gain", 0.0, 5.0),
             attack_time: FloatParam::new(
                 "Attack Time",
                 5.0,

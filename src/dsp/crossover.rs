@@ -25,6 +25,11 @@ impl ThreeBandCrossover {
         (low, mid, high)
     }
 
+    pub fn update_sample_rate(&mut self, sample_rate: f32) {
+        self.low_split.update_sample_rate(sample_rate);
+        self.high_split.update_sample_rate(sample_rate);
+    }
+
     pub fn reset(&mut self) {
         self.low_split.reset();
         self.high_split.reset();
