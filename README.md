@@ -7,6 +7,7 @@
 - [Rust](https://rustup.rs/) (stable, 1.70+)
 - Windows 10/11 (VST3/CLAP targets `x86_64-win`)
 - For installer: [Inno Setup 6](https://jrsoftware.org/isinfo.php)
+- macOS export: macOS with Xcode Command Line Tools (including `lipo`)
 
 ## Building
 
@@ -37,6 +38,29 @@ Debug / profiling:
 cargo xtask bundle --debug
 cargo xtask bundle --profiling
 ```
+
+## macOS CLAP
+
+Windows builds are not loadable on Mac. To build locally, run these commands
+on macOS. The default build creates a universal Apple Silicon + Intel CLAP
+bundle in a separate directory, `target/mac_exports/Spectral Orgasm.clap`:
+
+```shell
+rustup target add aarch64-apple-darwin x86_64-apple-darwin
+cargo xtask bundle-macos --release
+```
+
+The `.clap` output is a macOS bundle directory containing `Contents/Info.plist`
+and a universal executable. To build just one architecture, use
+`cargo xtask bundle-macos --release --arch arm64` or
+`cargo xtask bundle-macos --release --arch x86_64`. Copy the entire
+`Spectral Orgasm.clap` directory to `~/Library/Audio/Plug-Ins/CLAP/`, then
+rescan plugins in FL Studio.
+
+Alternatively, run the **Build macOS CLAP** workflow from the repository's
+GitHub Actions tab. Download and extract its `Spectral-Orgasm-macOS-CLAP`
+artifact, then copy the included `.clap` bundle to the same plugin folder on
+your Mac.
 
 ## Install (DAW scan)
 

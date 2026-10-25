@@ -1,0 +1,32 @@
+name: Build macOS CLAP
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build universal macOS CLAP
+    runs-on: macos-14
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Install Rust targets
+        run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      - name: Build CLAP bundle
+        run: cargo xtask bundle-macos --release
+
+      - name: Archive CLAP bundle
+        run: ditto -c -k --sequesterRsrc --keepParent "target/mac_exports/Spectral Orgasm.clap" "target/mac_exports/Spectral-Orgasm-macOS-CLAP.zip"
+
+      - name: Upload CLAP bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: Spectral-Orgasm-macOS-CLAP
+          path: target/mac_exports/Spectral-Orgasm-macOS-CLAP.zip
+          if-no-files-found: error
+          retention-days: 14
