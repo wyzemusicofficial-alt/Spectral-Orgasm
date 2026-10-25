@@ -1,0 +1,480 @@
+// src/gui/analyzer.rs
+//
+// The integrated frequency analyzer: real-time FFT spectrum with the three Linkwitz-Riley
+// crossover responses drawn over it, plus draggable crossover handles.
+//
+// Everything is painted into one explicitly allocated panel rectangle so the plot geometry
+// can never drift away from its interaction areas.
+
+use egui::{Color32, CornerRadius, Id, Pos2, Rect, Shape, Ui, Vec2};
+
+use nice_plug::context::gui::ParamSetter;
+use nice_plug::prelude::FloatParam;
+use super::theme as th;
+
+// ── Metrics ───────────────────────────────────────────────────────────────────
+
+/// Total height of the analyzer panel, header row included.
+pub const PANEL_H: f32 = 330.0;
+
+const F_MIN: f32 = 20.0;
+const F_MAX: f32 = 20_000.0;
+const DB_MIN: f32 = -60.0;
+const DB_MAX: f32 = 6.0;
+
+/// Horizontal distance, in pixels, at which a click starts dragging a handle.
+const HANDLE_HIT: f32 = 36.0;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CrossoverHandle {
+    Low,
+    High,
+}
+
+/// Everything the analyzer needs for one frame.
+pub struct AnalyzerInput<'a> {
+    pub db_bins: &'a [f32],
+    pub sample_rate: f32,
+    pub setter: &'a ParamSetter<'a>,
+    pub low: &'a FloatParam,
+    pub high: &'a FloatParam,
+    pub low_freq: f32,
+    pub high_freq: f32,
+}
+
+/// Frequency → x position inside a log-scaled plot.
+struct Axis {
+    left: f32,
+    right: f32,
+    top: f32,
+    bottom: f32,
+    l_min: f32,
+    l_max: f32,
+}
+
+impl Axis {
+    fn new(plot: Rect) -> Self {
+        Self {
+            left: plot.left(),
+            right: plot.right(),
+            top: plot.top(),
+            bottom: plot.bottom(),
+            l_min: F_MIN.log10(),
+            l_max: F_MAX.log10(),
+        }
+    }
+
+    fn x_of(&self, freq: f32) -> f32 {
+        let f = freq.clamp(F_MIN, F_MAX);
+        let t = (f.log10() - self.l_min) / (self.l_max - self.l_min);
+        self.left + t * (self.right - self.left)
+    }
+
+    fn freq_at(&self, x: f32) -> f32 {
+        let t = ((x - self.left) / (self.right - self.left)).clamp(0.0, 1.0);
+        10.0_f32.powf(self.l_min + t * (self.l_max - self.l_min))
+    }
+
+    fn y_of(&self, db: f32) -> f32 {
+        let t = ((db - DB_MIN) / (DB_MAX - DB_MIN)).clamp(0.0, 1.0);
+        self.bottom - t * (self.bottom - self.top)
+    }
+}
+
+// ── Panel ─────────────────────────────────────────────────────────────────────
+
+pub fn show(
+    ui: &mut Ui,
+    id: Id,
+    dragging: &mut Option<CrossoverHandle>,
+    input: AnalyzerInput<'_>,
+) {
+    let width = ui.available_width();
+    let (panel, _) = ui.allocate_exact_size(Vec2::new(width, PANEL_H), egui::Sense::hover());
+
+    let painter = ui.painter_at(panel);
+    painter.rect_filled(panel, CornerRadius::same(th::RADIUS), th::BG_PANEL);
+    painter.rect_stroke(
+        panel,
+        CornerRadius::same(th::RADIUS),
+        egui::Stroke::new(1.0, th::BORDER),
+        egui::StrokeKind::Middle,
+    );
+
+    draw_header(ui, &painter, panel, &input);
+
+    // Plot canvas inside the panel.
+    let graph = Rect::from_min_max(
+        Pos2::new(panel.left() + 10.0, panel.top() + 30.0),
+        Pos2::new(panel.right() - 10.0, panel.bottom() - 10.0),
+    );
+    painter.rect_filled(graph, 6.0, th::BG_GRAPH);
+    painter.rect_stroke(
+        graph,
+        6.0,
+        egui::Stroke::new(1.0, th::BORDER),
+        egui::StrokeKind::Middle,
+    );
+
+    // Reserved gutters: right for the dB scale, bottom for the frequency scale.
+    let plot = Rect::from_min_max(
+        Pos2::new(graph.left() + 8.0, graph.top() + 6.0),
+        Pos2::new(graph.right() - 36.0, graph.bottom() - 16.0),
+    );
+    let axis = Axis::new(plot);
+
+    draw_grid(&painter, graph, plot, &axis);
+    draw_spectrum(&painter, plot, &axis, input.db_bins, input.sample_rate);
+    draw_crossover_curves(&painter, &axis, input.low_freq, input.high_freq);
+    draw_handles(ui, id, dragging, &painter, graph, plot, &axis, &input);
+}
+
+// ── Header row ────────────────────────────────────────────────────────────────
+
+fn draw_header(ui: &Ui, painter: &egui::Painter, panel: Rect, input: &AnalyzerInput<'_>) {
+    let y = panel.top() + 17.0;
+
+    th::paint_text(
+        ui,
+        painter,
+        Pos2::new(panel.left() + 12.0, y),
+        egui::Align2::LEFT_CENTER,
+        egui::RichText::new("SPECTRUM & CROSSOVER")
+            .size(10.0)
+            .strong()
+            .color(th::TEXT_MUTED),
+    );
+
+    // Live band ranges, right aligned.
+    let readouts = [
+        (
+            format!("LOW  {} - {:.0} Hz", F_MIN as i32, input.low_freq),
+            th::LOW_BAND.accent,
+        ),
+        (
+            format!("MID  {:.0} - {:.0} Hz", input.low_freq, input.high_freq),
+            th::MID_BAND.accent,
+        ),
+        (
+            format!("HIGH  {:.0} - {:.0} Hz", input.high_freq, F_MAX as i32),
+            th::HIGH_BAND.accent,
+        ),
+    ];
+
+    let font = egui::FontId::proportional(9.5);
+    let mut x = panel.right() - 12.0;
+    for (text, color) in readouts.iter().rev() {
+        let w = painter.layout_no_wrap(text.clone(), font.clone(), *color).size().x;
+        painter.text(
+            Pos2::new(x - w, y),
+            egui::Align2::LEFT_CENTER,
+            text,
+            font.clone(),
+            *color,
+        );
+        x -= w + 18.0;
+    }
+}
+
+// ── Grid ──────────────────────────────────────────────────────────────────────
+
+fn draw_grid(painter: &egui::Painter, graph: Rect, plot: Rect, axis: &Axis) {
+    let grid = egui::Stroke::new(0.4, Color32::from_rgba_premultiplied(0x18, 0x1F, 0x30, 0x60));
+
+    for db in [6.0, 0.0, -12.0, -24.0, -36.0, -48.0, -60.0] {
+        let y = axis.y_of(db);
+        let zero = db == 0.0;
+        painter.line_segment(
+            [Pos2::new(plot.left(), y), Pos2::new(plot.right(), y)],
+            if zero {
+                egui::Stroke::new(0.8, Color32::from_rgba_premultiplied(0x2A, 0x60, 0x80, 0x90))
+            } else {
+                grid
+            },
+        );
+
+        let label = if db > 0.0 {
+            format!("+{db:.0}")
+        } else {
+            format!("{db:.0}")
+        };
+        painter.text(
+            Pos2::new(graph.right() - 30.0, y),
+            egui::Align2::LEFT_CENTER,
+            label,
+            egui::FontId::proportional(8.5),
+            if zero {
+                th::TEXT_PRIMARY
+            } else {
+                th::TEXT_DIM
+            },
+        );
+    }
+
+    for freq in [50.0, 100.0, 200.0, 500.0, 1_000.0, 2_000.0, 5_000.0, 10_000.0] {
+        let x = axis.x_of(freq);
+        painter.line_segment(
+            [Pos2::new(x, plot.top()), Pos2::new(x, plot.bottom())],
+            grid,
+        );
+    }
+
+    for (freq, label) in [(20.0, "20"), (100.0, "100"), (1_000.0, "1k"), (10_000.0, "10k")] {
+        painter.text(
+            Pos2::new(axis.x_of(freq), graph.bottom() - 4.0),
+            egui::Align2::CENTER_BOTTOM,
+            label,
+            egui::FontId::proportional(8.5),
+            th::TEXT_DIM,
+        );
+    }
+}
+
+// ── Spectrum ──────────────────────────────────────────────────────────────────
+
+fn draw_spectrum(
+    painter: &egui::Painter,
+    plot: Rect,
+    axis: &Axis,
+    db_bins: &[f32],
+    sample_rate: f32,
+) {
+    let bin_count = db_bins.len();
+    if bin_count == 0 || sample_rate <= 0.0 {
+        return;
+    }
+
+    let bin_res = (sample_rate * 0.5) / bin_count as f32;
+    let mut points = Vec::with_capacity(bin_count / 2);
+
+    for (i, db) in db_bins.iter().enumerate() {
+        let freq = i as f32 * bin_res;
+        if !(F_MIN..=F_MAX).contains(&freq) {
+            continue;
+        }
+        points.push(Pos2::new(
+            axis.x_of(freq),
+            axis.y_of(db.clamp(DB_MIN, DB_MAX)),
+        ));
+    }
+
+    if points.len() < 2 {
+        return;
+    }
+
+    // Closed, concave fill. `convex_polygon` cannot represent this shape and renders it
+    // as a solid blob; a closed `PathShape` is tessellated correctly.
+    let mut fill = points.clone();
+    fill.push(Pos2::new(points.last().unwrap().x, plot.bottom()));
+    fill.push(Pos2::new(points.first().unwrap().x, plot.bottom()));
+
+    painter.add(path(
+        fill,
+        true,
+        Color32::from_rgba_unmultiplied(0x38, 0xBD, 0xF8, 0x16),
+        egui::Stroke::NONE,
+    ));
+    painter.add(path(
+        points,
+        false,
+        Color32::TRANSPARENT,
+        egui::Stroke::new(1.2, th::ACCENT.linear_multiply(0.5)),
+    ));
+}
+
+/// Build a stroked/filled path shape.
+fn path(points: Vec<Pos2>, closed: bool, fill: Color32, stroke: egui::Stroke) -> Shape {
+    Shape::Path(egui::epaint::PathShape {
+        points,
+        closed,
+        fill,
+        stroke: stroke.into(),
+    })
+}
+
+// ── Crossover response curves ─────────────────────────────────────────────────
+
+/// Fourth-order Linkwitz-Riley magnitude response, in dB.
+fn lr4_db(freq: f32, cutoff: f32, high_pass: bool) -> f32 {
+    let r = freq / cutoff.max(1.0);
+    let mag = if high_pass {
+        (r * r) / (1.0 + r * r)
+    } else {
+        1.0 / (1.0 + r * r)
+    };
+    20.0 * mag.max(1e-4).log10()
+}
+
+fn draw_crossover_curves(painter: &egui::Painter, axis: &Axis, low: f32, high: f32) {
+    const STEPS: usize = 160;
+
+    let mut curves = [
+        (Vec::with_capacity(STEPS + 1), th::LOW_BAND.accent),
+        (Vec::with_capacity(STEPS + 1), th::MID_BAND.accent),
+        (Vec::with_capacity(STEPS + 1), th::HIGH_BAND.accent),
+    ];
+
+    for i in 0..=STEPS {
+        let t = i as f32 / STEPS as f32;
+        let freq = 10.0_f32.powf(axis.l_min + t * (axis.l_max - axis.l_min));
+        let x = axis.x_of(freq);
+
+        let db_low = lr4_db(freq, low, false);
+        let db_high = lr4_db(freq, high, true);
+        let db_mid = lr4_db(freq, low, true) + lr4_db(freq, high, false);
+
+        curves[0].0.push(Pos2::new(x, axis.y_of(db_low)));
+        curves[1].0.push(Pos2::new(x, axis.y_of(db_mid.clamp(DB_MIN, DB_MAX))));
+        curves[2].0.push(Pos2::new(x, axis.y_of(db_high)));
+    }
+
+    for (points, color) in curves {
+        painter.add(path(
+            points.clone(),
+            false,
+            Color32::TRANSPARENT,
+            egui::Stroke::new(5.0, color.linear_multiply(0.10)),
+        ));
+        painter.add(path(
+            points,
+            false,
+            Color32::TRANSPARENT,
+            egui::Stroke::new(1.8, color),
+        ));
+    }
+}
+
+// ── Handles & interaction ─────────────────────────────────────────────────────
+
+#[allow(clippy::too_many_arguments)]
+fn draw_handles(
+    ui: &Ui,
+    id: Id,
+    dragging: &mut Option<CrossoverHandle>,
+    painter: &egui::Painter,
+    graph: Rect,
+    plot: Rect,
+    axis: &Axis,
+    input: &AnalyzerInput<'_>,
+) {
+    let response = ui.interact(graph, id, egui::Sense::click_and_drag());
+
+    let x_low = axis.x_of(input.low_freq);
+    let x_high = axis.x_of(input.high_freq);
+    let y_cross = axis.y_of(-6.0);
+    let label_y = plot.top() + 11.0;
+
+    // Guide lines.
+    for (x, color) in [
+        (x_low, th::LOW_BAND.accent),
+        (x_high, th::HIGH_BAND.accent),
+    ] {
+        painter.line_segment(
+            [Pos2::new(x, plot.top()), Pos2::new(x, plot.bottom())],
+            egui::Stroke::new(0.8, color.linear_multiply(0.25)),
+        );
+    }
+
+    // Band names, parked below the handle labels so the two never collide.
+    let mid_freq = (input.low_freq * input.high_freq).sqrt();
+    let x_mid = axis.x_of(mid_freq);
+    for (x, text, color) in [
+        (
+            axis.x_of((F_MIN * input.low_freq).sqrt()),
+            "LOW",
+            th::LOW_BAND.accent,
+        ),
+        (x_mid, "MID", th::MID_BAND.accent),
+        (
+            axis.x_of((input.high_freq * F_MAX).sqrt()),
+            "HIGH",
+            th::HIGH_BAND.accent,
+        ),
+    ] {
+        painter.text(
+            Pos2::new(x, plot.top() + 40.0),
+            egui::Align2::CENTER_CENTER,
+            text,
+            egui::FontId::proportional(10.0),
+            color.linear_multiply(0.45),
+        );
+    }
+
+    // Handles.
+    for (x, color) in [(x_low, th::LOW_BAND.accent), (x_high, th::HIGH_BAND.accent)] {
+        let center = Pos2::new(x, y_cross);
+        painter.circle_filled(center, 12.0, color.linear_multiply(0.06));
+        painter.circle_filled(center, 8.0, th::BG_GRAPH);
+        painter.circle_stroke(center, 8.0, egui::Stroke::new(2.5, color));
+        painter.circle_filled(center, 2.0, color.linear_multiply(0.6));
+    }
+
+    // Frequency labels.
+    for (x, freq, color) in [
+        (x_low, input.low_freq, th::LOW_BAND.accent),
+        (x_mid, mid_freq, th::MID_BAND.accent),
+        (x_high, input.high_freq, th::HIGH_BAND.accent),
+    ] {
+        draw_freq_label(painter, Pos2::new(x, label_y), &format!("{freq:.0} Hz"), color);
+    }
+
+    // ── Interaction ──
+    if response.hovered() {
+        if let Some(pos) = response.hover_pos() {
+            let near = (pos.x - x_low).abs().min((pos.x - x_high).abs()) < HANDLE_HIT
+                && pos.y > plot.top();
+            if near && dragging.is_none() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
+            }
+        }
+    }
+
+    if response.drag_started() {
+        if let Some(pos) = response.interact_pointer_pos() {
+            let dist_low = (pos.x - x_low).abs();
+            let dist_high = (pos.x - x_high).abs();
+            if dist_low < HANDLE_HIT && dist_low <= dist_high {
+                *dragging = Some(CrossoverHandle::Low);
+                input.setter.begin_set_parameter(input.low);
+            } else if dist_high < HANDLE_HIT {
+                *dragging = Some(CrossoverHandle::High);
+                input.setter.begin_set_parameter(input.high);
+            }
+        }
+    }
+
+    if response.dragged() {
+        if let (Some(pos), Some(handle)) = (response.interact_pointer_pos(), *dragging) {
+            let freq = axis.freq_at(pos.x);
+            match handle {
+                CrossoverHandle::Low => {
+                    let max = (input.high_freq - 100.0).max(30.0);
+                    input.setter.set_parameter(input.low, freq.clamp(20.0, max));
+                }
+                CrossoverHandle::High => {
+                    let min = (input.low_freq + 100.0).min(15_000.0);
+                    input.setter.set_parameter(input.high, freq.clamp(min, 16_000.0));
+                }
+            }
+        }
+    }
+
+    if response.drag_stopped() {
+        match dragging.take() {
+            Some(CrossoverHandle::Low) => input.setter.end_set_parameter(input.low),
+            Some(CrossoverHandle::High) => input.setter.end_set_parameter(input.high),
+            None => {}
+        }
+    }
+}
+
+/// Small rounded label with a translucent backing, used for the crossover readouts.
+fn draw_freq_label(painter: &egui::Painter, center: Pos2, text: &str, color: Color32) {
+    let font = egui::FontId::proportional(9.0);
+    let galley = painter.layout_no_wrap(text.to_string(), font.clone(), color);
+    let size = Vec2::new(galley.size().x + 8.0, galley.size().y + 4.0);
+
+    let rect = Rect::from_center_size(center, size);
+    painter.rect_filled(rect, 3.0, Color32::from_rgba_unmultiplied(0x08, 0x0B, 0x14, 0xCC));
+    painter.galley(rect.left_top() + Vec2::new(4.0, 2.0), galley, color);
+}

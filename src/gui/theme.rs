@@ -1,0 +1,154 @@
+// src/gui/theme.rs
+//
+// The single source of truth for how Spectral Orgasm looks: palette, spacing, panel
+// framing and text helpers. Every other GUI module builds on these so panels, cards and
+// widgets stay visually consistent instead of each one inventing its own margins.
+
+use egui::{Color32, CornerRadius, Frame, Margin, Stroke};
+
+// ── Surfaces ──────────────────────────────────────────────────────────────────
+
+/// Deepest background, painted behind the whole editor.
+pub const BG_APP: Color32 = Color32::from_rgb(0x08, 0x0B, 0x11);
+/// Standard panel body (rack, accordion contents, cards use their band tint).
+pub const BG_PANEL: Color32 = Color32::from_rgb(0x0F, 0x13, 0x1D);
+/// Slightly raised surface used for accordion headers.
+pub const BG_HEADER: Color32 = Color32::from_rgb(0x0D, 0x10, 0x18);
+/// Recessed surface: readout pills, value badges, graph canvas.
+pub const BG_INSET: Color32 = Color32::from_rgb(0x0A, 0x0E, 0x16);
+/// Graph plotting area, darker still so the spectrum reads clearly.
+pub const BG_GRAPH: Color32 = Color32::from_rgb(0x06, 0x09, 0x0F);
+
+pub const BORDER: Color32 = Color32::from_rgb(0x1C, 0x22, 0x33);
+/// Fainter rule for internal dividers between rack columns.
+pub const BORDER_DIVIDER: Color32 = Color32::from_rgb(0x16, 0x1B, 0x29);
+
+// ── Band identities ───────────────────────────────────────────────────────────
+
+/// Visual identity of one crossover band: accent line, tinted card fill, card border.
+pub struct BandTheme {
+    pub name: &'static str,
+    pub accent: Color32,
+    pub card_bg: Color32,
+    pub card_border: Color32,
+}
+
+pub const LOW_BAND: BandTheme = BandTheme {
+    name: "LOW",
+    accent: Color32::from_rgb(0x38, 0xBD, 0xF8),
+    card_bg: Color32::from_rgb(0x0C, 0x19, 0x2A),
+    card_border: Color32::from_rgb(0x18, 0x3C, 0x62),
+};
+
+pub const MID_BAND: BandTheme = BandTheme {
+    name: "MID",
+    accent: Color32::from_rgb(0xC0, 0x84, 0xFC),
+    card_bg: Color32::from_rgb(0x1C, 0x12, 0x2E),
+    card_border: Color32::from_rgb(0x4C, 0x2A, 0x70),
+};
+
+pub const HIGH_BAND: BandTheme = BandTheme {
+    name: "HIGH",
+    accent: Color32::from_rgb(0xF8, 0x71, 0x71),
+    card_bg: Color32::from_rgb(0x28, 0x12, 0x16),
+    card_border: Color32::from_rgb(0x62, 0x22, 0x2C),
+};
+
+// ── Accents & text ────────────────────────────────────────────────────────────
+
+pub const ACCENT: Color32 = Color32::from_rgb(0x38, 0xBD, 0xF8);
+pub const ACCENT_WEB: Color32 = Color32::from_rgb(0x2D, 0xD4, 0xBF);
+
+pub const TEXT_PRIMARY: Color32 = Color32::from_rgb(0xF1, 0xF5, 0xF9);
+pub const TEXT_MUTED: Color32 = Color32::from_rgb(0x94, 0xA3, 0xB8);
+pub const TEXT_DIM: Color32 = Color32::from_rgb(0x47, 0x55, 0x69);
+
+// ── Metrics ───────────────────────────────────────────────────────────────────
+
+/// Corner radius shared by every panel, card and accordion body.
+pub const RADIUS: u8 = 8;
+/// Corner radius for small controls (buttons, pills, badges).
+pub const RADIUS_SM: u8 = 5;
+/// Inner padding of a standard panel.
+pub const MARGIN: i8 = 12;
+/// Horizontal gutter between side-by-side blocks.
+pub const GAP: f32 = 10.0;
+/// Vertical gap between major sections.
+pub const SECTION_GAP: f32 = 10.0;
+
+// ── Frames ────────────────────────────────────────────────────────────────────
+
+/// Frame whose bottom corners are squared off: the body of an opened accordion.
+pub fn attached_bottom() -> Frame {
+    Frame::new()
+        .fill(BG_PANEL)
+        .stroke(Stroke::new(1.0, BORDER))
+        .corner_radius(CornerRadius {
+            nw: 0,
+            ne: 0,
+            sw: RADIUS,
+            se: RADIUS,
+        })
+        .inner_margin(Margin::same(MARGIN))
+}
+
+// ── Text helpers ──────────────────────────────────────────────────────────────
+
+/// Paint text at `pos` with the styling (size, weight, colour) carried by the text itself.
+///
+/// `Painter::text` only accepts plain `ToString` values, so styled text has to be laid out
+/// into a galley first. The galley is then positioned manually, which gives the same
+/// control as a `Label` but at an exact rectangle.
+pub fn paint_text(
+    ui: &egui::Ui,
+    painter: &egui::Painter,
+    pos: egui::Pos2,
+    align: egui::Align2,
+    text: impl Into<egui::WidgetText>,
+) {
+    let galley = text
+        .into()
+        .into_galley(ui, None, f32::INFINITY, egui::FontSelection::Default);
+
+    let size = galley.size();
+    let [ax, ay] = align.0;
+    let x = match ax {
+        egui::Align::Min => pos.x,
+        egui::Align::Center => pos.x - size.x * 0.5,
+        egui::Align::Max => pos.x - size.x,
+    };
+    let y = match ay {
+        egui::Align::Min => pos.y,
+        egui::Align::Center => pos.y - size.y * 0.5,
+        egui::Align::Max => pos.y - size.y,
+    };
+
+    painter.galley(egui::Pos2::new(x, y), galley, TEXT_MUTED);
+}
+
+/// Painted chevron for accordion headers.
+///
+/// Drawn as a vector triangle rather than a text glyph: `▸`/`▾` are missing from egui's
+/// default font set and show up as tofu boxes.
+pub fn chevron(painter: &egui::Painter, center: egui::Pos2, size: f32, open: bool, color: Color32) {
+    let points = if open {
+        vec![
+            egui::pos2(center.x - size, center.y - size * 0.55),
+            egui::pos2(center.x + size, center.y - size * 0.55),
+            egui::pos2(center.x, center.y + size * 0.7),
+        ]
+    } else {
+        vec![
+            egui::pos2(center.x - size * 0.45, center.y - size),
+            egui::pos2(center.x - size * 0.45, center.y + size),
+            egui::pos2(center.x + size * 0.75, center.y),
+        ]
+    };
+
+    painter.add(egui::epaint::PathShape {
+        points,
+        closed: true,
+        fill: color,
+        stroke: egui::Stroke::NONE.into(),
+    });
+}

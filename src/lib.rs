@@ -3,12 +3,12 @@
 pub mod dsp;
 pub mod gui;
 pub mod params;
-mod spectrum;
+pub mod spectrum;
 
 use params::SpectralOrgasmParams;
 
-use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 
 use atomic_float::AtomicF32;
 use nice_plug::editor::dpi::LogicalSize;
@@ -47,12 +47,11 @@ impl Default for SpectralOrgasm {
         let (sample_producer, sample_consumer) = RingBuffer::new(8192);
         let sample_rate_shared = Arc::new(AtomicF32::new(44100.0));
 
-        let initial_editor = gui::SpectralOrgasmEditor {
-            params: params.clone(),
-            analyzer: spectrum::SpectrumAnalyzer::new(sample_consumer),
-            sample_rate: sample_rate_shared.clone(),
-            gui_ctx: None,
-        };
+        let initial_editor = gui::SpectralOrgasmEditor::new(
+            params.clone(),
+            spectrum::SpectrumAnalyzer::new(sample_consumer),
+            sample_rate_shared.clone(),
+        );
 
         Self {
             params: params.clone(),
