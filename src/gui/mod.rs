@@ -1102,7 +1102,7 @@ fn advanced_body(ui: &mut egui::Ui, params: &SpectralOrgasmParams, setter: &Para
             &ui.painter_at(rect),
             Pos2::new(rect.right(), rect.center().y),
             egui::Align2::RIGHT_CENTER,
-            egui::RichText::new("Protection stages, applied at the output.")
+            egui::RichText::new("DC blocker at input  •  safety clip at output.")
                 .size(9.5)
                 .color(th::TEXT_DIM),
         );
