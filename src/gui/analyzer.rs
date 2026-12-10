@@ -7,10 +7,12 @@
 // can never drift away from its interaction areas.
 
 use egui::{Color32, CornerRadius, Id, Pos2, Rect, Shape, Ui, Vec2};
+use num_complex::Complex32;
 
 use nice_plug::context::gui::ParamSetter;
 use nice_plug::prelude::FloatParam;
 use super::theme as th;
+use crate::dsp::biquad::BiquadCoeffs;
 
 // ── Metrics ───────────────────────────────────────────────────────────────────
 
@@ -125,7 +127,13 @@ pub fn show(
 
     draw_grid(&painter, graph, plot, &axis);
     draw_spectrum(&painter, plot, &axis, input.db_bins, input.sample_rate);
-    draw_crossover_curves(&painter, &axis, input.low_freq, input.high_freq);
+    draw_crossover_curves(
+        &painter,
+        &axis,
+        input.sample_rate,
+        input.low_freq,
+        input.high_freq,
+    );
     draw_handles(ui, id, dragging, &painter, graph, plot, &axis, &input);
 }
 
@@ -294,19 +302,49 @@ fn path(points: Vec<Pos2>, closed: bool, fill: Color32, stroke: egui::Stroke) ->
 
 // ── Crossover response curves ─────────────────────────────────────────────────
 
-/// Fourth-order Linkwitz-Riley magnitude response, in dB.
-fn lr4_db(freq: f32, cutoff: f32, high_pass: bool) -> f32 {
-    let r = freq / cutoff.max(1.0);
-    let mag = if high_pass {
-        (r * r) / (1.0 + r * r)
-    } else {
-        1.0 / (1.0 + r * r)
-    };
-    20.0 * mag.max(1e-4).log10()
+/// Butterworth Q used by the DSP's Linkwitz-Riley stages.
+const LR_Q: f32 = std::f32::consts::FRAC_1_SQRT_2;
+
+/// Complex response of one biquad at `freq`, evaluated from the same coefficients the
+/// audio path uses.
+fn biquad_response(coeffs: &BiquadCoeffs, freq: f32, sample_rate: f32) -> Complex32 {
+    let omega = std::f32::consts::TAU * freq / sample_rate.max(1.0);
+    let z1 = Complex32::from_polar(1.0, -omega);
+    let z2 = z1 * z1;
+
+    let numerator = Complex32::new(coeffs.b0, 0.0) + z1 * coeffs.b1 + z2 * coeffs.b2;
+    let denominator = Complex32::new(1.0, 0.0) + z1 * coeffs.a1 + z2 * coeffs.a2;
+
+    numerator / denominator
 }
 
-fn draw_crossover_curves(painter: &egui::Painter, axis: &Axis, low: f32, high: f32) {
+/// Magnitude of one biquad in dB.
+fn biquad_db(coeffs: &BiquadCoeffs, freq: f32, sample_rate: f32) -> f32 {
+    let magnitude = biquad_response(coeffs, freq, sample_rate).norm();
+    20.0 * magnitude.max(1e-4).log10()
+}
+
+/// Fourth-order Linkwitz-Riley response from two cascaded identical biquads, in dB.
+fn lr4_db(coeffs: &BiquadCoeffs, freq: f32, sample_rate: f32) -> f32 {
+    2.0 * biquad_db(coeffs, freq, sample_rate)
+}
+
+fn draw_crossover_curves(
+    painter: &egui::Painter,
+    axis: &Axis,
+    sample_rate: f32,
+    low: f32,
+    high: f32,
+) {
     const STEPS: usize = 160;
+
+    // Derive the plot from the exact coefficient formulas used by `LinkwitzRileyFilter`
+    // instead of a hand-written magnitude approximation, so display and DSP cannot drift.
+    let sr = sample_rate.max(1.0);
+    let low_lp = BiquadCoeffs::lowpass(sr, low, LR_Q);
+    let low_hp = BiquadCoeffs::highpass(sr, low, LR_Q);
+    let high_lp = BiquadCoeffs::lowpass(sr, high, LR_Q);
+    let high_hp = BiquadCoeffs::highpass(sr, high, LR_Q);
 
     let mut curves = [
         (Vec::with_capacity(STEPS + 1), th::LOW_BAND.accent),
@@ -319,9 +357,9 @@ fn draw_crossover_curves(painter: &egui::Painter, axis: &Axis, low: f32, high: f
         let freq = 10.0_f32.powf(axis.l_min + t * (axis.l_max - axis.l_min));
         let x = axis.x_of(freq);
 
-        let db_low = lr4_db(freq, low, false);
-        let db_high = lr4_db(freq, high, true);
-        let db_mid = lr4_db(freq, low, true) + lr4_db(freq, high, false);
+        let db_low = lr4_db(&low_lp, freq, sr);
+        let db_high = lr4_db(&high_hp, freq, sr);
+        let db_mid = lr4_db(&low_hp, freq, sr) + lr4_db(&high_lp, freq, sr);
 
         curves[0].0.push(Pos2::new(x, axis.y_of(db_low)));
         curves[1].0.push(Pos2::new(x, axis.y_of(db_mid.clamp(DB_MIN, DB_MAX))));
@@ -477,4 +515,71 @@ fn draw_freq_label(painter: &egui::Painter, center: Pos2, text: &str, color: Col
     let rect = Rect::from_center_size(center, size);
     painter.rect_filled(rect, 3.0, Color32::from_rgba_unmultiplied(0x08, 0x0B, 0x14, 0xCC));
     painter.galley(rect.left_top() + Vec2::new(4.0, 2.0), galley, color);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lr4_response(coeffs: &BiquadCoeffs, freq: f32, sample_rate: f32) -> Complex32 {
+        let single = biquad_response(coeffs, freq, sample_rate);
+        single * single
+    }
+
+    fn db(response: Complex32) -> f32 {
+        20.0 * response.norm().max(1e-12).log10()
+    }
+
+    #[test]
+    fn lr4_curve_matches_cutoff_slope_and_flat_sum() {
+        let sample_rate = 48_000.0;
+        let low = 200.0;
+        let high = 4_000.0;
+
+        let low_lp = BiquadCoeffs::lowpass(sample_rate, low, LR_Q);
+        let low_hp = BiquadCoeffs::highpass(sample_rate, low, LR_Q);
+        let high_lp = BiquadCoeffs::lowpass(sample_rate, high, LR_Q);
+        let high_hp = BiquadCoeffs::highpass(sample_rate, high, LR_Q);
+
+        // Both LR4 sides are -6.02 dB at their crossover.
+        let low_at_cutoff = db(lr4_response(&low_lp, low, sample_rate));
+        let low_hp_at_cutoff = db(lr4_response(&low_hp, low, sample_rate));
+        let high_at_cutoff = db(lr4_response(&high_hp, high, sample_rate));
+        for (label, value) in [
+            ("low lowpass", low_at_cutoff),
+            ("low highpass", low_hp_at_cutoff),
+            ("high highpass", high_at_cutoff),
+        ] {
+            assert!(
+                (value - (-6.0206)).abs() < 0.05,
+                "{label} at cutoff was {value} dB, expected -6.02 dB"
+            );
+        }
+
+        // LR4 low-pass slope is ~24 dB/octave in the stopband.
+        let at_8x = db(lr4_response(&low_lp, 8.0 * low, sample_rate));
+        let at_16x = db(lr4_response(&low_lp, 16.0 * low, sample_rate));
+        let slope_per_octave = at_8x - at_16x;
+        assert!(
+            (slope_per_octave - 24.0).abs() < 1.0,
+            "LR4 slope was {slope_per_octave} dB/oct, expected ~24"
+        );
+
+        // The three band responses must sum to roughly unity. This 3-way LR4 topology is
+        // not a mathematically exact allpass (the two crossovers interact), so the
+        // analogue sum dips by ~0.3 % near the lower crossover; anything larger would
+        // mean the displayed curves no longer match the filters.
+        for freq in [20.0, 50.0, 100.0, 200.0, 500.0, 1_000.0, 4_000.0, 10_000.0, 20_000.0] {
+            let low_band = lr4_response(&low_lp, freq, sample_rate);
+            let mid_band =
+                lr4_response(&low_hp, freq, sample_rate) * lr4_response(&high_lp, freq, sample_rate);
+            let high_band = lr4_response(&high_hp, freq, sample_rate);
+            let sum = low_band + mid_band + high_band;
+            assert!(
+                (sum.norm() - 1.0).abs() < 0.01,
+                "band sum at {freq} Hz had magnitude {}, expected ~1.0",
+                sum.norm()
+            );
+        }
+    }
 }
