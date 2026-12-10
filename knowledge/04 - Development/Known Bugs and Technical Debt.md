@@ -16,6 +16,27 @@ Reproduce → file with [[Bug Report]] → fix → update this note.
 Severity: 🟥 high (likely user-visible/breaking) · 🟨 medium · 🟦 low/cleanup.
 `confidence` = whether the issue is verified in code vs. only suspected.
 
+## Resolved in hardening — 2026-12-10
+
+Branch `hardening`; details and command evidence in the crate-root `READOUT_VERIFICATION.md`
+and `PROGRESS.md`.
+
+- **#1 editor reopen** — **refuted**, not a bug: nice-plug 0.3 calls `editor()` once at
+  construction (`clap/wrapper.rs`, `vst3/inner.rs`) and reuses the stored editor. The
+  `take().unwrap()` is a latent footgun, not a host-facing panic. No code change.
+- **#3 DC caption** — fixed: caption now says "DC blocker at input • safety clip at output".
+- **#4 analyzer curves** — fixed: plot evaluates the real `BiquadCoeffs` LR4 response; test
+  checks -6.02 dB at cutoff, ~24 dB/octave slope and the three-band sum.
+- **#5 RT enforcement** — fixed: `tests/rt_alloc.rs` counting allocator, zero allocations.
+- **#6 test CI** — fixed: `.github/workflows/ci.yml` (Windows build/test/bench-compile/clippy).
+- **#9 spectrum drain** — fixed: fixed-size ring buffer, no `Vec::remove(0)`.
+- **#10 `.cargo/config.toml` comment** — fixed to describe the single-cdylib bundle flow.
+- **NaN robustness** — fixed during Phase 1: non-finite final samples are replaced with
+  silence before Safety Clip/clamp (`tests/robustness.rs`).
+- **#7/#8 stale docs and junk** — README and `Spectral_Orgasm_MEMORY.md` refreshed;
+  `src/gui/mod.rs.bak` and the empty `Spectral_Orgasm` file removed (verified stale).
+  Historical prompts and the owner's `Previous Working build...` folder were left in place.
+
 ## Open items
 
 ### 🟥 1. Editor reopen likely panics — `initial_editor.take().unwrap()`

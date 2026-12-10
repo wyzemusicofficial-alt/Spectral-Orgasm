@@ -8,6 +8,12 @@ sources: [PROMPT_FOR_NEXT_AGENT.md, gui_redesign2.md, target/, installer_output/
 
 # Current Priorities
 
+> **Hardening pass — 2026-12-10 (branch `hardening`).** Priorities 1, 3, 4 (editor and
+> analyzer parts), 5 and 7 below are done: README/MEMORY refreshed, Windows CI added,
+> editor-reopen claim refuted, analyzer curves corrected, RT-allocation test added and
+> `mod.rs.bak`/empty-file junk removed. Comb-delay interpolation (priority 4 remainder) is
+> still open. See crate-root `PROGRESS.md` and `READOUT_VERIFICATION.md`.
+
 **How this list was derived:** repo evidence (pending task files, built artifacts,
 recent prompt documents, missing infrastructure). It is `derived`, not an owner-authored
 roadmap — the owner has not stated priorities in-repo beyond these signals. Update when

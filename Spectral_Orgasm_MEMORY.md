@@ -5,23 +5,24 @@
 ## Workspace layout
 - `nih_plug template/` — minimal ResoVoid template (truce 6.3 + truce-slint, no Slint UI deps yet).
 - `ResoVoid (Project Bootleg Soothe2)/` — dynamic resonance suppressor (Soothe2-inspired). Full UI, spectrum-analyzer, ringbuf.
-- `spectral_orgasm/` — effect plugin, migrated to `nice-plug 0.3` + `slint 1.16.1` + `slint-baseview 0.1`; bench/installer retained, `truce.toml` removed.
+- `spectral_orgasm/` — effect plugin on `nice-plug 0.3` + native `nice-plug-egui 0.4` / `egui 0.36` (no Slint); bench/installer retained, `truce.toml` removed.
 
 ## Core build constraints
-- **Framework:** `spectral_orgasm` on `nice-plug 0.3` (`editor`+`vst3`+`tracing-subscriber`, `default-features = false`); `ResoVoid`/`template` still on `truce 6.3` + `truce-slint 6.3`. Backends no longer gated by `clap`/`vst3` features in `spectral_orgasm`.
+- **Framework:** `spectral_orgasm` on `nice-plug 0.3` + `nice-plug-egui 0.4` + `egui 0.36` (default features); one cdylib exports both CLAP and VST3 via `nice_export_clap!` / `nice_export_vst3!`. `ResoVoid`/`template` are separate truce projects outside this crate.
 - **Crate types:** `cdylib` + `rlib` in all plugins.
 - **Rust edition:** 2021 everywhere.
-- **Slint:** `spectral_orgasm` pinned to `=1.16.1` with `["compat-1-2","std"]` + `slint-baseview 0.1` + dual `raw-window-handle 0.5/0.6` bridge (nice-plug 0.6 handle → baseview 0.5); `ResoVoid`/`template` still on `=1.15.1` `renderer-software`. Do not bump without checking baseview compat.
-- **UI sources** live in each crate's `ui/` dir; `spectral_orgasm` compiles via `slint-build =1.16.1` in `build.rs`, others via `truce-slint-build`.
-- **Real-time audio rules:** `assert_no_alloc` in dev-dependencies — the process path must be allocation-free. Use `ringbuf 0.3` for cross-thread spectrum/visualization data, never locks on the audio thread.
-- **DSP crates in use:** `realfft 3.5` + `plotters 0.3` (`bitmap_backend`, RGB buffer → Slint `Image::from_rgb8`) for spectrum in `spectral_orgasm`; `spectrum-analyzer`, `num-complex` in `ResoVoid`.
+- **Editor:** native egui (`src/gui/`), no Slint and no `build.rs`. Layout in `src/gui/mod.rs`, analyzer in `src/gui/analyzer.rs`, theme in `src/gui/theme.rs`.
+- **Real-time audio rules:** the `process()` path must stay allocation-free and lock-free. Audio→GUI data uses `rtrb 0.3.3` (8192-sample ring); parameters use atomics. `tests/rt_alloc.rs` enforces this for the DSP chain with a counting allocator.
+- **DSP crates in use:** `realfft 3.5` + `num-complex 0.4` for the GUI-thread spectrum; `serde`/`serde_json` + `rfd`/`directories` for presets.
 - **Profiles:** release uses `lto = "thin"` + `strip = "symbols"`; a `profiling` profile inherits release but keeps debug info (`strip = "none"`).
-- **Benchmarks:** criterion (`0.7.0` template/spectral_orgasm, `0.5` ResoVoid) under `benches/`.
+- **Benchmarks:** criterion `0.8.2` under `benches/`; baseline in `docs/bench_baseline.md`.
 
 ## Build commands
-- `spectral_orgasm` (nice-plug): `cargo build --release` emits `target/release/spectral_orgasm.dll` + `spectral_orgasm_clap.dll` (install as `.clap`) + `spectral_orgasm_vst3.dll` (install into `*.vst3/Contents/x86_64-win/*.vst3`); standalone UI via `cargo run --bin standalone_ui --release`.
+- `spectral_orgasm` (nice-plug): `cargo xtask bundle spectral_orgasm --release` builds `target/release/spectral_orgasm.dll` and writes
+  `target/bundled/Spectral Orgasm.clap` plus `target/bundled/Spectral Orgasm.vst3/Contents/x86_64-win/Spectral Orgasm.vst3`.
+  Standalone editor preview: `cargo run --release --bin preview`.
 - `ResoVoid`/`template` (truce): `cargo xtask bundle <crate>` or plain `cargo build --release`.
-- Windows installer for spectral_orgasm: `installer.iss` (Inno Setup, expects `target/release/*_{clap,vst3}.dll`), output in `installer_output/`; `.cargo/config.toml` xtask alias removed (no truce bundler).
+- Windows installer for spectral_orgasm: `installer.iss` (Inno Setup, expects `target/bundled/`), output in `installer_output/`.
 
 ## Conventions
 - Author: Wyz3Music; license GPL-3.0 (only/or-later per crate — check Cargo.toml before redistributing).

@@ -11,6 +11,17 @@ sources: [Cargo.toml, src/lib.rs, src/dsp/, src/gui/, src/gui/settings.rs, targe
 Snapshot of what exists in the repository, verified against source on **2026-11-12**.
 Update this note whenever the implementation meaningfully changes.
 
+> **Hardening update — 2026-12-10 (branch `hardening`).** The editor-reopen panic was
+> refuted: nice-plug 0.3 calls `Plugin::editor()` once at construction and reuses the
+> stored editor, so `take().unwrap()` cannot be reached by a host close/reopen. The DC
+> caption now says input-side blocker / output-side clip, the analyzer curves are derived
+> from the real LR4 coefficients, the spectrum drain uses a fixed ring, and a Windows CI
+> workflow (`.github/workflows/ci.yml`) runs build/test/bench-compile/clippy. A counting
+> allocator test (`tests/rt_alloc.rs`) now enforces allocation-free DSP, and
+> `tests/golden_dsp.rs` pins 800 deterministic renders. Test count is now **27 passing**
+> (`cargo test`, 2026-12-10). See `READOUT_VERIFICATION.md`, `PROGRESS.md` and
+> `docs/bench_baseline.md` at the crate root.
+
 ## ✅ Implemented and present in source
 
 - **Plugin shell** (`src/lib.rs`): `SpectralOrgasm` implements `Plugin`, `ClapPlugin`,
@@ -35,7 +46,8 @@ Update this note whenever the implementation meaningfully changes.
   (50–200 %, "Set N% as default"); the bottom-right **corner grip** scales continuously.
   See [[UI Overview]] and [[ADR-0007 GUI Scale via Zoom Factor]].
 - **Spectrum** (`src/spectrum.rs`): FFT-2048 Hann-windowed `realfft` analyzer fed by a
-  lock-free `rtrb` ring buffer; runs on the GUI thread only.
+  lock-free `rtrb` ring buffer; runs on the GUI thread only. The rolling window is a
+  fixed `[f32; 2048]` ring (no per-sample front removal or reallocation).
 - **Presets** (`src/presets.rs`): JSON presets (save/load/delete/import, versioned `v1`,
   built-in "Clean" seeded into the platform data dir), `rfd` native file dialog import.
 - **GUI preferences** (`src/gui/settings.rs`): `UiSettings` persists the GUI scale to
@@ -46,11 +58,11 @@ Update this note whenever the implementation meaningfully changes.
 - **Build pipeline**: `xtask` bundler (`cargo xtask bundle` / `bundle-macos`), Inno Setup
   `installer.iss`, GitHub Actions workflow for macOS CLAP. See [[Build Guide]].
 - **Tests & benches**: inline `#[cfg(test)]` modules in `transientshaper`, `combfilter`,
-  `biquad`, `presets`, `gui::widgets`, `gui::settings` — **20 tests, all passing on
-  2026-11-12** (`cargo test` exit 0, Rust 1.99.1 / MSVC; re-run green after the GUI-scale
-  change); criterion bench `benches/dsp_benchmarks.rs` — **7 cases measured 2026-11-10**
-  with corrected `black_box` methodology, including full stereo `process()`; numbers in
-  [[Benchmarks]]. See [[Testing Overview]].
+  `biquad`, `presets`, `gui::widgets`, `gui::settings`, `gui::analyzer`, `spectrum`, plus
+  integration tests `tests/golden_dsp.rs`, `tests/rt_alloc.rs`, `tests/robustness.rs` -
+  **27 passing tests** (`cargo test`, Rust 1.99.1 / MSVC, 2026-12-10). Criterion bench
+  `benches/dsp_benchmarks.rs` measures 7 cases including full stereo `process()`; the
+  2026-12-10 baseline is in `docs/bench_baseline.md`. See [[Testing Overview]].
 
 ## 📦 Build artifacts observed in repo (derived)
 
@@ -65,11 +77,13 @@ Update this note whenever the implementation meaningfully changes.
 
 ## ❌ Not present / not verified
 
-- **No automated test CI** — the only workflow (`.github/workflows/build-macos.yml`) builds
-  the macOS CLAP on manual dispatch; nothing runs `cargo test` or `cargo bench`.
-- **No automated RT-safety enforcement** — older notes claim `assert_no_alloc`; it is *not*
-  in `Cargo.toml`. Allocation-freedom of `process()` is by construction/convention only
-  (see [[Threading and Real-Time Safety]]).
+- **Automated test CI** - `.github/workflows/ci.yml` runs `cargo build`, `cargo test`,
+  `cargo bench --no-run` and `cargo clippy --all-targets -D warnings` on Windows for
+  pushes/PRs (added 2026-12-10). The macOS workflow remains manual.
+- **RT-safety enforcement** - `tests/rt_alloc.rs` installs a thread-local counting
+  allocator and asserts zero allocations across parameter/mode changes in the DSP chain
+  (added 2026-12-10). It covers `SpectralProcessor`, not the host wrapper in
+  `SpectralOrgasm::process()`.
 - **No controlled multi-run in-DAW measurement** — the owner supplied a same-project A/B
   on 2026-11-11 (Spectral Orgasm 1.3 % / 150 µs vs kHs 0.7 % / 78 µs per block, ≈ 1.9×;
   buffer inferred as 512 @ 44.1 kHz), but it is one snapshot per plugin and no

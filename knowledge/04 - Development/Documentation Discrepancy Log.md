@@ -29,8 +29,20 @@ When you fix a doc, move its row to ✅ Resolved.
 
 ## ✅ Resolved
 
-*(nothing yet — fixes require owner approval; this documentation task does not edit
-README/MEMORY per its constraints.)*
+**2026-12-10 (branch `hardening`):** rows 1, 2, 7, 9, 10 and 11 are fixed in source.
+
+- `README.md` now describes nice-plug 0.3 + nice-plug-egui 0.4 + egui 0.36, the 1180×820
+  editor, `src/gui/analyzer.rs` / `theme.rs`, the egui palette, and the `target/bundled/`
+  installer flow.
+- `Spectral_Orgasm_MEMORY.md` now documents the single-cdylib bundle, `rtrb 0.3.3`,
+  criterion 0.8.2, the egui editor and the RT-allocation test; the spectral_orgasm
+  sections no longer mention Slint/plotters/assert_no_alloc.
+- `.cargo/config.toml` comment now describes `cargo xtask bundle`.
+- `src/gui/mod.rs` caption now reads "DC blocker at input • safety clip at output".
+
+Rows 3–5 are intentionally retained as historical records (finished/historical prompts).
+Row 8 (`installer.iss` header) was left for the owner because the installer script was not
+in scope for the hardening pass.
 
 ## Policy (see [[Vault Conventions]])
 
