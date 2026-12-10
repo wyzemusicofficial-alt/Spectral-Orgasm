@@ -316,6 +316,12 @@ impl SpectralProcessor {
         final_l *= vals.output_gain;
         final_r *= vals.output_gain;
 
+        // A hostile host or upstream plugin can hand us NaN even though the DSP stages
+        // themselves reject non-finite values. NaN survives the dry/wet crossfade and
+        // `clamp()`, so turn it into silence before the protection stages.
+        final_l = finite_or_zero(final_l);
+        final_r = finite_or_zero(final_r);
+
         // Safety Clip
         if vals.safety_clip {
             final_l = final_l.clamp(-1.0, 1.0);
@@ -336,10 +342,23 @@ impl SpectralProcessor {
 
         final_out *= vals.output_gain;
 
+        // See the stereo path: NaN can only arrive from outside the DSP stages here.
+        final_out = finite_or_zero(final_out);
+
         if vals.safety_clip {
             final_out = final_out.clamp(-1.0, 1.0);
         }
 
         final_out.clamp(-2.0, 2.0)
+    }
+}
+
+/// Replace non-finite samples with silence. Finite audio is passed through bit-exactly.
+#[inline]
+fn finite_or_zero(sample: f32) -> f32 {
+    if sample.is_finite() {
+        sample
+    } else {
+        0.0
     }
 }

@@ -8,8 +8,8 @@ Baseline commit: `91aa7f3` (`chore: checkpoint working tree before hardening`)
 
 | Phase | Status | Notes |
 |---|---|---|
-| 0 — Recon + claim verification | in progress | build/test/bench/bundle recorded; claims being checked |
-| 1 — Safety net | not started | golden DSP, RT-allocation, robustness |
+| 0 — Recon + claim verification | done | build/test/bench/bundle recorded; claims in `READOUT_VERIFICATION.md` |
+| 1 — Safety net | done | golden DSP, RT-allocation, robustness; robustness exposed a pre-existing NaN leak, fixed in `fix(dsp)` commit |
 | 2 — Tier A | not started | A1 refuted; A2–A6 pending |
 | 3 — Tier B | not started | comb delay |
 | 4 — Tier C | not started | proposals only |
@@ -29,7 +29,16 @@ Baseline commit: `91aa7f3` (`chore: checkpoint working tree before hardening`)
 | `cargo xtask bundle spectral_orgasm --release` | pass; CLAP + VST3 bundles produced |
 | `cargo bench --bench dsp_benchmarks` | pass; baseline saved to `docs/bench_baseline.md` |
 
+## Phase 1 result
+
+- Golden matrix: 5 signals × 2 sample rates × 4 chunk sizes × 20 configs = 800 cases.
+- RT-allocation test covers `SpectralProcessor::prepare_block` + per-sample stereo/mono
+  with parameter and mode changes; zero allocations after warm-up.
+- Robustness test found that NaN on the dry path survived the mix/delta and `clamp()`.
+  Fixed in `src/dsp/chain.rs` by replacing non-finite output with silence before the
+  protection stages. Golden hashes are unchanged (finite signals).
+
 ## Next
 
-- Write `READOUT_VERIFICATION.md`.
-- Add Phase 1 tests and commit them before any DSP/GUI change.
+- Tier A: A2 caption, A3 analyzer curves, A4 spectrum drain, A5 CI, A6 docs/hygiene.
+- A1 is dropped as REFUTED (nice-plug calls `editor()` once at construction).
