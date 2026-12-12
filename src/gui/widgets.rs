@@ -18,8 +18,8 @@ use super::theme as th;
 
 // ── Metrics ───────────────────────────────────────────────────────────────────
 
-pub const KNOB_SIZE: f32 = 52.0;
-const KNOB_PILL_W: f32 = 64.0;
+pub const KNOB_SIZE: f32 = 76.0;
+const KNOB_PILL_W: f32 = 72.0;
 const PILL_H: f32 = 18.0;
 
 /// Pixels of vertical travel required for a knob to sweep its full range.
@@ -157,52 +157,112 @@ fn draw_knob_body(ui: &Ui, rect: Rect, norm: f32, accent: Color32, hovered: bool
     let a_max = PI * 2.25;
     let angle = a_min + norm.clamp(0.0, 1.0) * (a_max - a_min);
 
-    // Depth: shadow, bevel ring, face.
-    painter.circle_filled(center, radius + 3.0, egui::Color32::from_rgb(0x05, 0x07, 0x0C));
-    painter.circle_filled(center, radius + 1.5, egui::Color32::from_rgb(0x17, 0x1B, 0x27));
-    painter.circle_filled(center, radius - 1.0, egui::Color32::from_rgb(0x0C, 0x0F, 0x18));
+    // 1. Dark glass disc: one radial-gradient mesh, lighter in the middle and falling to
+    //    chassis black at the rim. The fan is smooth at every GUI scale.
+    let mut glass = egui::Mesh::default();
+    glass.colored_vertex(center, th::KNOB_FACE_CENTER);
+    for i in 0..=th::KNOB_GLASS_SEGMENTS {
+        let a = i as f32 / th::KNOB_GLASS_SEGMENTS as f32 * std::f32::consts::TAU;
+        glass.colored_vertex(
+            center + radius * Vec2::new(a.cos(), a.sin()),
+            th::KNOB_FACE_EDGE,
+        );
+    }
+    for i in 0..th::KNOB_GLASS_SEGMENTS {
+        glass.add_triangle(0, 1 + i, 2 + i);
+    }
+    painter.add(egui::Shape::mesh(glass));
 
-    if hovered {
-        painter.circle_stroke(
-            center,
-            radius + 3.0,
-            egui::Stroke::new(1.0, accent.linear_multiply(0.45)),
+    // 2. Rim. Hover / drag lights it in the band colour instead of adding a second box.
+    painter.circle_stroke(
+        center,
+        radius,
+        egui::Stroke::new(
+            1.0,
+            if hovered {
+                accent.linear_multiply(0.55)
+            } else {
+                th::KNOB_RIM
+            },
+        ),
+    );
+
+    // 3. Fine tick ring. Every fifth tick is longer and brighter (0 / 25 / 50 / 75 / 100 %).
+    let tick_outer = radius - th::KNOB_TICK_INSET;
+    let tick_steps = th::KNOB_TICK_COUNT.max(2) - 1;
+    for i in 0..th::KNOB_TICK_COUNT {
+        let t = i as f32 / tick_steps as f32;
+        let a = a_min + t * (a_max - a_min);
+        let major = i % th::KNOB_TICK_MAJOR_EVERY == 0;
+        let len = if major {
+            th::KNOB_TICK_LEN_MAJOR
+        } else {
+            th::KNOB_TICK_LEN
+        };
+        let dir = Vec2::new(a.cos(), a.sin());
+        painter.line_segment(
+            [center + (tick_outer - len) * dir, center + tick_outer * dir],
+            egui::Stroke::new(
+                if major { 1.4 } else { 1.0 },
+                if major {
+                    th::KNOB_TICK_MAJOR
+                } else {
+                    th::KNOB_TICK
+                },
+            ),
         );
     }
 
-    // Track, then glow, then the value arc.
+    // 4. Value arc: unfilled track, three bloom layers (wide → tight), then the core.
+    let arc_r = radius - th::KNOB_ARC_INSET;
     draw_arc(
         &painter,
         center,
-        radius - 2.0,
+        arc_r,
         a_min,
         a_max,
-        egui::Stroke::new(3.5, egui::Color32::from_rgb(0x1C, 0x21, 0x30)),
+        egui::Stroke::new(th::KNOB_ARC_W, th::KNOB_TRACK),
     );
 
     if (angle - a_min).abs() > 0.01 {
+        let gain = if hovered { th::KNOB_HOT_GAIN } else { 1.0 };
+        for (alpha, step) in [
+            (th::KNOB_ARC_GLOW_WIDE, th::KNOB_ARC_GLOW_STEP * 2.0),
+            (th::KNOB_ARC_GLOW_MID, th::KNOB_ARC_GLOW_STEP),
+            (th::KNOB_ARC_GLOW_TIGHT, 0.0),
+        ] {
+            draw_arc(
+                &painter,
+                center,
+                arc_r,
+                a_min,
+                angle,
+                egui::Stroke::new(
+                    th::KNOB_ARC_W + step,
+                    accent.linear_multiply((alpha * gain).min(1.0)),
+                ),
+            );
+        }
         draw_arc(
             &painter,
             center,
-            radius - 2.0,
+            arc_r,
             a_min,
             angle,
-            egui::Stroke::new(9.0, accent.linear_multiply(0.12)),
-        );
-        draw_arc(
-            &painter,
-            center,
-            radius - 2.0,
-            a_min,
-            angle,
-            egui::Stroke::new(3.5, accent),
+            egui::Stroke::new(th::KNOB_ARC_W, accent),
         );
     }
 
-    // Indicator dot.
-    let tip = center + (radius - 6.0) * Vec2::new(angle.cos(), angle.sin());
-    painter.circle_filled(tip, 5.0, accent.linear_multiply(0.18));
-    painter.circle_filled(tip, 2.75, accent);
+    // 5. Glowing indicator line from the hub to just inside the arc.
+    let dir = Vec2::new(angle.cos(), angle.sin());
+    let start = center + radius * th::KNOB_INDICATOR_START * dir;
+    let end_r = (arc_r - th::KNOB_INDICATOR_GAP).max(radius * 0.4);
+    th::glow_stroke(
+        &painter,
+        &[start, center + end_r * dir],
+        accent,
+        th::KNOB_INDICATOR_W,
+    );
 }
 
 // ── Value readouts ────────────────────────────────────────────────────────────
@@ -583,7 +643,7 @@ pub fn accordion_header(
 // ── Band card ─────────────────────────────────────────────────────────────────
 
 /// Height of a band card: header (name, crossover range, rule) plus one row of knobs.
-pub const BAND_CARD_H: f32 = 146.0;
+pub const BAND_CARD_H: f32 = 168.0;
 
 /// Three knobs side by side under a colored band header.
 ///

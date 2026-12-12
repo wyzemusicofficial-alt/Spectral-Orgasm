@@ -91,12 +91,9 @@ pub const NEON_BORDER: Color32 = Color32::from_rgb(0x1E, 0x3A, 0x4D);
 
 /// Fake bloom: each halo layer multiplies the accent's opacity by this much. Two halo
 /// layers plus the core stroke is the budget — dense paths must not stack more.
-#[allow(dead_code)] // Phase 2: knobs first user
 pub const GLOW_WIDE_ALPHA: f32 = 0.10;
-#[allow(dead_code)] // Phase 2: knobs first user
 pub const GLOW_TIGHT_ALPHA: f32 = 0.28;
 /// Extra width added to each halo layer, in points.
-#[allow(dead_code)] // Phase 2: knobs first user
 pub const GLOW_SPREAD: f32 = 4.0;
 
 /// HUD corner brackets: short L-shaped ticks drawn just inside a surface's edge.
@@ -108,6 +105,46 @@ pub const BRACKET_INSET: f32 = 4.0;
 #[allow(dead_code)] // Phase 3: optional chassis texture
 pub const SCANLINE_TINT: Color32 = Color32::from_rgba_premultiplied(0x06, 0x06, 0x06, 0x06);
 pub const SCANLINE_GAP: f32 = 4.0;
+
+// ── Knobs ─────────────────────────────────────────────────────────────────────
+
+/// Glass disc: slightly lighter at the centre, falling off to the chassis black.
+pub const KNOB_FACE_CENTER: Color32 = Color32::from_rgb(0x15, 0x1C, 0x2A);
+pub const KNOB_FACE_EDGE: Color32 = Color32::from_rgb(0x05, 0x07, 0x0C);
+pub const KNOB_RIM: Color32 = Color32::from_rgb(0x24, 0x30, 0x44);
+/// Unfilled part of the value arc.
+pub const KNOB_TRACK: Color32 = Color32::from_rgb(0x16, 0x1D, 0x2B);
+/// Tick ring: minor ticks, and the longer ticks at 0 / 25 / 50 / 75 / 100 %.
+pub const KNOB_TICK: Color32 = Color32::from_rgb(0x2E, 0x3C, 0x51);
+pub const KNOB_TICK_MAJOR: Color32 = Color32::from_rgb(0x55, 0x6C, 0x86);
+
+/// Number of ticks around the 270° sweep (24 intervals).
+pub const KNOB_TICK_COUNT: usize = 25;
+/// Every Nth tick is long and bright.
+pub const KNOB_TICK_MAJOR_EVERY: usize = 5;
+pub const KNOB_TICK_INSET: f32 = 3.5;
+pub const KNOB_TICK_LEN: f32 = 3.5;
+pub const KNOB_TICK_LEN_MAJOR: f32 = 6.0;
+
+/// Glass-disc mesh resolution.
+pub const KNOB_GLASS_SEGMENTS: u32 = 48;
+
+/// Arc: centre-line inset from the disc edge, stroke width, and the three halo alphas
+/// (tight → wide). The core stroke is drawn last at full accent opacity.
+pub const KNOB_ARC_INSET: f32 = 11.5;
+pub const KNOB_ARC_W: f32 = 3.0;
+pub const KNOB_ARC_GLOW_TIGHT: f32 = 0.30;
+pub const KNOB_ARC_GLOW_MID: f32 = 0.16;
+pub const KNOB_ARC_GLOW_WIDE: f32 = 0.07;
+/// Halo layers add this much width each.
+pub const KNOB_ARC_GLOW_STEP: f32 = 3.0;
+
+/// Indicator line: starts at this fraction of the radius, ends just inside the arc.
+pub const KNOB_INDICATOR_START: f32 = 0.20;
+pub const KNOB_INDICATOR_GAP: f32 = 3.5;
+pub const KNOB_INDICATOR_W: f32 = 2.0;
+/// Hover / drag brightens the halo alphas by this factor.
+pub const KNOB_HOT_GAIN: f32 = 1.7;
 
 // ── Frames ────────────────────────────────────────────────────────────────────
 
@@ -196,7 +233,6 @@ pub fn chevron(painter: &egui::Painter, center: egui::Pos2, size: f32, open: boo
 /// egui has no blur or additive blending, so bloom is faked by widening and fading
 /// copies. Two halo layers is the documented budget; keep dense paths (analyzer curves)
 /// to this limit for CPU.
-#[allow(dead_code)] // Phase 2: knobs first user
 pub fn glow_stroke(painter: &Painter, points: &[Pos2], color: Color32, width: f32) {
     if points.len() < 2 {
         return;
