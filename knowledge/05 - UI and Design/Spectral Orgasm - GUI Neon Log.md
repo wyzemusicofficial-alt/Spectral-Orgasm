@@ -52,3 +52,20 @@ New entries go at the bottom; never rewrite earlier entries.
   called; the default egui font stays in use. **Verified** by directory check.
 - **Verified:** `cargo clippy --all-targets -- -D warnings` clean; `cargo test`
   29 + 1 + 2 + 1 passing, 0 failed.
+
+## 2026-12-12 — Phase 2: neon knobs
+
+- Commit `e04450b feat(gui): neon glass knobs with tick ring and arc bloom`.
+- `draw_knob_body` rewritten; interaction (`knob()`, drag/reset/hit rect) untouched.
+- New theme tokens: knob face gradient, rim, track, tick colours, 25 ticks (5 majors),
+  arc inset/width, three arc-halo alphas, indicator geometry, `KNOB_HOT_GAIN`.
+- `KNOB_SIZE` 52 → 76; `KNOB_PILL_W` 64 → 72; `BAND_CARD_H` 146 → 168 so the taller
+  knob + value pill still fit. **Phase 3 must reclaim ≈22 px of vertical space** (title
+  area) or the page will scroll.
+- Disc is a 48-segment radial-gradient `Mesh`; ticks via `line_segment`; value arc =
+  track + 3 bloom layers + core; indicator uses `th::glow_stroke` (2 halos + core).
+  Hover/drag lights the rim in the band colour and scales halo alphas by `KNOB_HOT_GAIN`.
+- **Verified:** `cargo clippy --all-targets -- -D warnings` clean; `cargo test`
+  29+1+2+1 pass; standalone preview screenshotted at 100 % — knobs, tick rings, arcs
+  and pills render, no clipping. Hover state compared pixel-wise before/after.
+- **Hypothesis:** 200 % GUI scale sharpness not yet re-checked.
