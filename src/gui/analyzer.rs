@@ -270,18 +270,22 @@ fn draw_spectrum(
         return;
     }
 
-    // Closed, concave fill. `convex_polygon` cannot represent this shape and renders it
-    // as a solid blob; a closed `PathShape` is tessellated correctly.
-    let mut fill = points.clone();
-    fill.push(Pos2::new(points.last().unwrap().x, plot.bottom()));
-    fill.push(Pos2::new(points.first().unwrap().x, plot.bottom()));
-
-    painter.add(path(
-        fill,
-        true,
-        Color32::from_rgba_unmultiplied(0x38, 0xBD, 0xF8, 0x16),
-        egui::Stroke::NONE,
-    ));
+    // Convex quad strips. egui tessellates a filled PathShape as a triangle fan from the
+    // first point, which turns this concave skyline into fan-shaped wedges anchored at the
+    // left edge. One strip per segment is exact, orientation-independent and cheap.
+    let color = th::SPECTRUM_FILL;
+    let mut mesh = egui::Mesh::default();
+    for w in points.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let i = mesh.vertices.len() as u32;
+        mesh.colored_vertex(a, color);
+        mesh.colored_vertex(b, color);
+        mesh.colored_vertex(Pos2::new(b.x, plot.bottom()), color);
+        mesh.colored_vertex(Pos2::new(a.x, plot.bottom()), color);
+        mesh.add_triangle(i, i + 1, i + 2);
+        mesh.add_triangle(i, i + 2, i + 3);
+    }
+    painter.add(Shape::mesh(mesh));
     painter.add(path(
         points,
         false,

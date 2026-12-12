@@ -59,6 +59,9 @@ pub const HIGH_BAND: BandTheme = BandTheme {
 pub const ACCENT: Color32 = Color32::from_rgb(0x38, 0xBD, 0xF8);
 pub const ACCENT_WEB: Color32 = Color32::from_rgb(0x2D, 0xD4, 0xBF);
 
+/// Translucent wash under the spectrum trace: LOW cyan at ~9 % alpha (premultiplied).
+pub const SPECTRUM_FILL: Color32 = Color32::from_rgba_premultiplied(0x05, 0x10, 0x15, 0x16);
+
 pub const TEXT_PRIMARY: Color32 = Color32::from_rgb(0xF1, 0xF5, 0xF9);
 pub const TEXT_MUTED: Color32 = Color32::from_rgb(0x94, 0xA3, 0xB8);
 pub const TEXT_DIM: Color32 = Color32::from_rgb(0x47, 0x55, 0x69);
