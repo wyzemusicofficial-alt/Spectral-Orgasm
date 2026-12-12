@@ -133,3 +133,11 @@ New entries go at the bottom; never rewrite earlier entries.
 - Vault notes refreshed against source: [[UI Overview]], [[Theme and Widgets]],
   [[Preset System]], [[Analyzer Interaction]], [[Project Status]] (scale clamp corrected
   to 50–200 %).
+
+## 2026-12-12 — Phase 4 verification addendum
+
+- **150 % GUI scale** checked in the standalone preview: all sections, footer and the
+  corner grip fit, no scrollbar, and the vector-drawn chrome stays sharp (no baked
+  assets to resample). `ui.json` was removed afterwards, restoring the 100 % default.
+- The "settings popups" item in the Phase 4 candidate list has no separate surface: the
+  only popups are the preset dropdown (now a HUD surface) and the GUI-scale menu.
