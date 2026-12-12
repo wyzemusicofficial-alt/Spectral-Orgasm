@@ -131,7 +131,7 @@ impl NiceEguiApp for SpectralOrgasmEditor {
         // Drain the ring buffer and recompute the spectrum (GUI thread only).
         self.analyzer.process_fft();
 
-        ui.painter().rect_filled(ui.max_rect(), 0.0, th::BG_APP);
+        th::vertical_gradient(ui.painter(), ui.max_rect(), th::BG_TOP, th::BG_BOTTOM);
 
         // ~60 Hz updates keep the analyzer smooth without free-running the CPU.
         ui.ctx().request_repaint_after(Duration::from_millis(16));

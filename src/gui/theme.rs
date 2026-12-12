@@ -4,12 +4,10 @@
 // framing and text helpers. Every other GUI module builds on these so panels, cards and
 // widgets stay visually consistent instead of each one inventing its own margins.
 
-use egui::{Color32, CornerRadius, Frame, Margin, Stroke};
+use egui::{Color32, CornerRadius, Frame, Margin, Mesh, Painter, Pos2, Rect, Shape, Stroke};
 
 // ── Surfaces ──────────────────────────────────────────────────────────────────
 
-/// Deepest background, painted behind the whole editor.
-pub const BG_APP: Color32 = Color32::from_rgb(0x08, 0x0B, 0x11);
 /// Standard panel body (rack, accordion contents, cards use their band tint).
 pub const BG_PANEL: Color32 = Color32::from_rgb(0x0F, 0x13, 0x1D);
 /// Slightly raised surface used for accordion headers.
@@ -80,6 +78,36 @@ pub const GAP: f32 = 10.0;
 pub const SECTION_GAP: f32 = 10.0;
 /// Breathing room between the window edge and the interface.
 pub const ROOT_MARGIN: i8 = 14;
+
+// ── Neon HUD ──────────────────────────────────────────────────────────────────
+
+/// App background gradient: near-black at the top, faint navy at the bottom.
+pub const BG_TOP: Color32 = Color32::from_rgb(0x05, 0x07, 0x0C);
+pub const BG_BOTTOM: Color32 = Color32::from_rgb(0x0A, 0x0E, 0x17);
+
+/// Resting 1 px border of a HUD surface.
+#[allow(dead_code)] // Phase 3: panels, cards, accordions
+pub const NEON_BORDER: Color32 = Color32::from_rgb(0x1E, 0x3A, 0x4D);
+
+/// Fake bloom: each halo layer multiplies the accent's opacity by this much. Two halo
+/// layers plus the core stroke is the budget — dense paths must not stack more.
+#[allow(dead_code)] // Phase 2: knobs first user
+pub const GLOW_WIDE_ALPHA: f32 = 0.10;
+#[allow(dead_code)] // Phase 2: knobs first user
+pub const GLOW_TIGHT_ALPHA: f32 = 0.28;
+/// Extra width added to each halo layer, in points.
+#[allow(dead_code)] // Phase 2: knobs first user
+pub const GLOW_SPREAD: f32 = 4.0;
+
+/// HUD corner brackets: short L-shaped ticks drawn just inside a surface's edge.
+pub const BRACKET_LEN: f32 = 10.0;
+pub const BRACKET_WIDTH: f32 = 1.0;
+pub const BRACKET_INSET: f32 = 4.0;
+
+/// Procedural scanline tint: white at ≈2.4 % alpha, safely under the 4 % ceiling.
+#[allow(dead_code)] // Phase 3: optional chassis texture
+pub const SCANLINE_TINT: Color32 = Color32::from_rgba_premultiplied(0x06, 0x06, 0x06, 0x06);
+pub const SCANLINE_GAP: f32 = 4.0;
 
 // ── Frames ────────────────────────────────────────────────────────────────────
 
@@ -159,4 +187,75 @@ pub fn chevron(painter: &egui::Painter, center: egui::Pos2, size: f32, open: boo
         fill: color,
         stroke: egui::Stroke::NONE.into(),
     });
+}
+
+// ── Neon drawing helpers ─────────────────────────────────────────────────────
+
+/// Draw a polyline with two stacked low-alpha halo strokes under the solid core.
+///
+/// egui has no blur or additive blending, so bloom is faked by widening and fading
+/// copies. Two halo layers is the documented budget; keep dense paths (analyzer curves)
+/// to this limit for CPU.
+#[allow(dead_code)] // Phase 2: knobs first user
+pub fn glow_stroke(painter: &Painter, points: &[Pos2], color: Color32, width: f32) {
+    if points.len() < 2 {
+        return;
+    }
+    painter.add(Shape::line(
+        points.to_vec(),
+        Stroke::new(
+            width + GLOW_SPREAD * 2.0,
+            color.linear_multiply(GLOW_WIDE_ALPHA),
+        ),
+    ));
+    painter.add(Shape::line(
+        points.to_vec(),
+        Stroke::new(width + GLOW_SPREAD, color.linear_multiply(GLOW_TIGHT_ALPHA)),
+    ));
+    painter.add(Shape::line(points.to_vec(), Stroke::new(width, color)));
+}
+
+/// Fill `rect` with a vertical two-stop gradient as one quad mesh.
+///
+/// egui has no gradient brush; a four-vertex mesh with per-vertex colours is exact and
+/// costs one draw call.
+pub fn vertical_gradient(painter: &Painter, rect: Rect, top: Color32, bottom: Color32) {
+    let mut mesh = Mesh::default();
+    mesh.colored_vertex(rect.left_top(), top);
+    mesh.colored_vertex(rect.right_top(), top);
+    mesh.colored_vertex(rect.right_bottom(), bottom);
+    mesh.colored_vertex(rect.left_bottom(), bottom);
+    mesh.add_triangle(0, 1, 2);
+    mesh.add_triangle(0, 2, 3);
+    painter.add(Shape::mesh(mesh));
+}
+
+/// Four short L-shaped ticks just inside the corners of `rect`, in place of a heavy box.
+#[allow(dead_code)] // Phase 3: band cards and panels
+pub fn corner_brackets(painter: &Painter, rect: Rect, color: Color32) {
+    let r = rect.shrink(BRACKET_INSET);
+    let len = BRACKET_LEN.min(r.width() * 0.25).min(r.height() * 0.25);
+    let stroke = Stroke::new(BRACKET_WIDTH, color);
+    for (corner, dx, dy) in [
+        (r.left_top(), 1.0, 1.0),
+        (r.right_top(), -1.0, 1.0),
+        (r.left_bottom(), 1.0, -1.0),
+        (r.right_bottom(), -1.0, -1.0),
+    ] {
+        painter.line_segment([corner, Pos2::new(corner.x + dx * len, corner.y)], stroke);
+        painter.line_segment([corner, Pos2::new(corner.x, corner.y + dy * len)], stroke);
+    }
+}
+
+/// Faint procedural scanlines across `rect`. Optional chassis texture, kept sub-4 %.
+#[allow(dead_code)] // Phase 3: optional backdrop texture
+pub fn scanlines(painter: &Painter, rect: Rect) {
+    let mut y = rect.top();
+    while y < rect.bottom() {
+        painter.line_segment(
+            [Pos2::new(rect.left(), y), Pos2::new(rect.right(), y)],
+            Stroke::new(1.0, SCANLINE_TINT),
+        );
+        y += SCANLINE_GAP;
+    }
 }
