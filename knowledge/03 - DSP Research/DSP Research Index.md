@@ -21,7 +21,7 @@ Anything *not yet implemented* is marked `proposal` — see [[Vault Conventions]
 | [[Three-Band Crossover]] | band split | `dsp/crossover.rs`, `dsp/biquad.rs` | two LR4 (cascaded Butterworth) splits: low/rest then mid/high |
 | [[Transient Shaper]] | per-band shaping | `dsp/transientshaper.rs` | fast-vs-slow envelope difference → attack/sustain gain split |
 | [[Envelope Follower]] | detection core | `dsp/transientshaper.rs` (`EnvelopeFollower`) | one-pole peak follower with independent attack/release coefficients |
-| [[Web Mode Comb Filter]] | optional tone network | `dsp/combfilter.rs` | per-band feedback comb, fixed 10 000-sample buffer |
+| [[Web Mode Comb Filter]] | optional tone network | `dsp/combfilter.rs` | per-band feedback comb, 19 201-sample interpolated buffer, 20 ms delay glide |
 | [[DC Blocker and Safety Clip]] | protection stages | `dsp/chain.rs` | ~20 Hz one-pole DC blocker (input side) + optional ±1 fs clip (output side) |
 
 Plus the **analysis** chain (not in the audio path):
@@ -58,8 +58,9 @@ input → [×input_gain] → [DC blocker?] → LR4 3-band split
   for 4× is documented only as "slower detection for low frequencies" in comments
   (`params.rs`); no measurement notes exist yet.
 - No oversampling: comb feedback above ~5 kHz alias risk is unmeasured.
-- Comb delay changes jump in integer samples with no interpolation — click magnitude
-  unmeasured (see [[Known Bugs and Technical Debt]]).
+- ~~Comb delay changes jump in integer samples with no interpolation~~ — fixed
+  2026-12-12 (fractional interpolation + 20 ms glide; [[ADR-0008 Interpolated Smoothed Comb Delay]]).
+  Audibility of the old clicks remains unmeasured (manual test pending).
 - Crossover coefficient updates are instant (no morph smoothing) — zipper/click behaviour
   during automation unmeasured.
 

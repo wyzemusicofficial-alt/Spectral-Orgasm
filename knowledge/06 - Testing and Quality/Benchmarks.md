@@ -22,7 +22,21 @@ Criterion performance suite for the DSP hot path (verified against source 2026-1
 - Bench machine: Intel Core i9-10850K @ 3.60 GHz, Windows (10.0.26300), `rustc 1.99.1`
   (x86_64-pc-windows-msvc), benches configured at 44.1 kHz.
 
-## Current baseline — 2026-11-10 (corrected methodology)
+## Current baseline — 2026-12-12 (after B1 comb interpolation)
+
+Full numbers and deltas: `docs/bench_baseline.md` §"After B1". Summary on the same
+i9-10850K/44.1 kHz setup:
+
+| Bench | Time | Notes |
+|---|---|---|
+| `comb_filter_process_sample` | **2.69 ns** | fractional delay (5 ms = 220.5 samples) + glide check; was 2.15 ns with integer delay |
+| `full_process_stereo_sample` | **466 ns** | full chain, web off |
+| `full_process_stereo_sample_web` | **492 ns** | full chain, web on (6 interpolated combs); no measurable regression |
+
+The older 2026-11-10 numbers below are kept for history; they were taken in a different
+machine state and before the golden/RT safety nets.
+
+## Baseline — 2026-11-10 (corrected methodology)
 
 All dB arguments now pass through `black_box`, so `db_to_gain`'s `powf` can no longer be
 constant-folded (see "Methodology fix" below).

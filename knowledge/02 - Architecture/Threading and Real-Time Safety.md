@@ -30,9 +30,11 @@ shared with the audio thread.
   are read through `nice-plug`'s atomics (`FloatParam::value()`, `atomic_float::AtomicF32`).
 - **No heap allocation per block/sample.** `ProcessingValues` and `CombParams` are
   `Copy` stacks structs; all state lives in pre-allocated structs:
-  - `CombFilter.buffer`: `Vec<f32>` with fixed 10 000 elements, allocated **once** in
+  - `CombFilter.buffer`: `Vec<f32>` with fixed 19 201 elements (50 ms @ 384 kHz plus one
+    interpolator guard slot), allocated **once** in
     `CombFilter::new()` (called from plugin construction / `ChannelProcessor::new`), never
-    resized afterwards;
+    resized afterwards; delay is a fractional `f32` sample count read with linear
+    interpolation and a 20 ms one-pole glide ([[ADR-0008 Interpolated Smoothed Comb Delay]]);
   - crossover/transient/comb state: plain `f32` fields;
   - the FFT, window, and analyzer vectors live on the **GUI side** only.
 - **Cross-thread channel is lock-free and non-blocking**: `rtrb::RingBuffer` (SPSC).

@@ -12,7 +12,7 @@ Pre-hardening baseline: `4bd22ce` — tag `pre-hardening`
 | 0 — Recon + claim verification | done | build/test/bench/bundle recorded; claims in `READOUT_VERIFICATION.md` |
 | 1 — Safety net | done | golden DSP, RT-allocation, robustness; robustness exposed a pre-existing NaN leak, fixed in `fix(dsp)` |
 | 2 — Tier A | done | A1 refuted; A2–A6 implemented |
-| 3 — Tier B | not started | comb delay interpolation / capacity |
+| 3 — Tier B | done | B1 comb delay interpolation + 384 kHz capacity + 20 ms glide |
 | 4 — Tier C | not started | proposals only |
 | 5 — Verification gates | not started | |
 | 6 — Adversarial review | not started | |
@@ -47,6 +47,7 @@ The pre-correction branch is preserved as `backup/hardening-pre-correction`
 | `cargo clippy --all-targets` | clean |
 | fresh `git worktree add` of `pre-hardening` + `cargo build` | pass, 1m17s |
 | `cargo test` after A2–A6 | pass, 27 tests, golden hashes unchanged |
+| `cargo test` after B1 | pass, **33 tests**, 16 web hashes differ from `pre-hardening` |
 
 ## Phase 1 result
 
@@ -71,10 +72,28 @@ The pre-correction branch is preserved as `backup/hardening-pre-correction`
   `src/gui/mod.rs.bak` and the empty `Spectral_Orgasm` were removed during the earlier
   A6 pass (see `Logs.MD` for the caveat).
 
+## Phase 3 result (B1)
+
+- `MAX_DELAY_SAMPLES = 19_200` (50 ms @ 384 kHz); `BUFFER_LEN = 19_201` keeps the
+  interpolator's second tap in range at maximum delay.
+- Delay is stored as `f32` samples (`delay_target` / `delay_current`). `process()` reads
+  the line with linear interpolation between `floor(delay)` and the next older sample.
+- A 20 ms one-pole glide (`DELAY_SMOOTHING_MS`) moves `delay_current` towards the target
+  per sample; the first value after construction/reset snaps (`primed`), and the steady
+  state caches integer/fraction parts so the hot path has no f32→usize dependency chain.
+- `update_sample_rate` rescales current and target (delay time preserved); 0/NaN/inf rates
+  ignored. Six new unit tests cover interpolation, glide, 384 kHz max delay, rate change
+  and invalid input.
+- Golden: 32 web-on, non-silent hashes changed by design; all other 768 cases unchanged
+  (silence cases are bit-identical). `tests/golden/hashes.golden` regenerated with
+  `cargo test --test golden_dsp -- --ignored regenerate_golden`.
+- Docs: new `ADR-0008`, ADR-0006 marked superseded, Web Mode/Architecture/Testing/DSP-index
+  notes updated, `MANUAL_TESTS.md` added for DAW/UI checks.
+- Bench: comb micro 2.15 → 2.69 ns (fractional path always active); full stereo web-on
+  496.6 → 492.3 ns (−0.9 %, within noise). See `docs/bench_baseline.md`.
+
 ## Next
 
-- Phase 3 (B1): comb delay — fractional/interpolated delay and buffer capacity that
-  covers 50 ms at the maximum supported sample rate. This changes DSP output, so it must
-  regenerate the affected web-on golden hashes deliberately and re-run benches.
-- Phase 4: Tier C proposals.
+- Phase 4: Tier C proposals only.
 - Phases 5–8: verification gates, adversarial review, lessons, final report.
+- Run `MANUAL_TESTS.md` in a real DAW when available.

@@ -9,7 +9,7 @@ verified_on: 2026-11-10
 
 Decisions that shaped the codebase. Statuses: `accepted` (in force) · `superseded`
 (replaced — kept for history) · `proposed` (not decided). New ADRs go in this folder
-using [[Architecture Decision Record]] (next number = 0008).
+using [[Architecture Decision Record]] (next number = 0009).
 
 | ADR | Decision | Status | Date |
 |---|---|---|---|
@@ -18,8 +18,9 @@ using [[Architecture Decision Record]] (next number = 0008).
 | [[ADR-0003 Lock-Free rtrb Analyzer Bridge]] | Audio→GUI spectrum data via `rtrb` SPSC ring, FFT on GUI thread | accepted | pre-vault (inferred) |
 | [[ADR-0004 Explicit Rectangle GUI Layout]] | Fixed-rect manual layout instead of nested egui auto-layout | accepted | pre-vault (inferred from code comments) |
 | [[ADR-0005 Single cdylib for CLAP and VST3]] | One `spectral_orgasm.dll` exports both formats | accepted | pre-vault (inferred) |
-| [[ADR-0006 Preallocated Comb Delay Buffers]] | Fixed 10 000-sample comb buffers, integer delay, no interpolation | accepted | pre-vault (inferred) |
+| [[ADR-0006 Preallocated Comb Delay Buffers]] | Fixed 10 000-sample comb buffers, integer delay, no interpolation | superseded by ADR-0008 | pre-vault (inferred) |
 | [[ADR-0007 GUI Scale via Zoom Factor]] | GUI scaling via `egui` zoom factor + `ui.json` default, not window resize | accepted | 2026-11-12 |
+| [[ADR-0008 Interpolated Smoothed Comb Delay]] | 19 201-sample comb buffers, fractional interpolated delay, 20 ms glide | accepted | 2026-12-12 |
 
 > [!note] Provenance
 > These ADRs were written **retroactively** during the 2026-11-10 vault establishment,

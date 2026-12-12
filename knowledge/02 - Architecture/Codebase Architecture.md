@@ -40,7 +40,7 @@ spectral_orgasm/
 | `dsp::crossover` | `dsp/crossover.rs` | `ThreeBandCrossover` — two `LinkwitzRileyFilter` stages |
 | `dsp::biquad` | `dsp/biquad.rs` | `BiquadCoeffs` (RBJ LP/HP), `BiquadFilter` (TDF-II), `LinkwitzRileyFilter` (LR4 cascade) |
 | `dsp::transientshaper` | `dsp/transientshaper.rs` | `EnvelopeFollower` (one-pole), `TransientProcessor` (fast/slow envelope → attack/sustain gain) |
-| `dsp::combfilter` | `dsp/combfilter.rs` | `CombFilter` — fixed 10 000-sample feedback delay line |
+| `dsp::combfilter` | `dsp/combfilter.rs` | `CombFilter` — fixed 19 201-sample interpolated feedback delay line |
 | `spectrum` | `spectrum.rs` | `SpectrumAnalyzer` — GUI-thread FFT (realfft 2048, Hann) over the rtrb consumer |
 | `presets` | `presets.rs` | `Preset`/`PresetManager`/`SharedPresetManager` — JSON preset I/O, "Clean" seeding |
 | `gui` | `gui/mod.rs` | `SpectralOrgasmEditor` — section order, header, preset bar, rack, accordions, footer |

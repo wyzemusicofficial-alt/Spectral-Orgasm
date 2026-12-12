@@ -40,43 +40,42 @@ and `PROGRESS.md`.
 ## Open items
 
 ### 🟥 1. Editor reopen likely panics — `initial_editor.take().unwrap()`
-- **Confidence:** code-verified mechanism, *behaviour untested*.
-- `SpectralOrgasm::editor()` does `self.initial_editor.take().unwrap()`. The `Option` is
-  only populated once in `Default`. If a host closes and reopens the editor (second
-  `editor()` call), `take()` returns `None` → `unwrap()` panics.
-- **Check first:** whether `nice-plug` guards/re-creates the editor state before calling
-  this — verify in the crate before "fixing". Fix direction: rebuild the editor on
-  subsequent calls instead of unwrapping.
-- `src/lib.rs` (editor fn).
+- **Status 2026-12-10: REFUTED (no code change).** The `take().unwrap()` is real
+  (`src/lib.rs:109-117`) and stays a latent footgun, but no host path reaches a second
+  call: `Plugin::editor()` is queried once at instance construction, and each open calls
+  `Editor::spawn()` (see `README`-adjacent evidence in `READOUT_VERIFICATION.md` §A1,
+  `nice-plug-core-0.3.0/src/plugin.rs:170-180`, `editor.rs:208-244`). Reopen uses the
+  stored editor handle. Kept here only as a maintenance warning.
 
-### 🟨 2. Comb delay changes jump without interpolation
-- **Confidence:** code-verified (no interpolation exists), audibility **unmeasured**.
-- `set_delay_ms` recomputes integer `delay_samples`; `process()` reads at the new offset
-  immediately → discontinuity while a slider moves. Candidate for smoothed delay
-  (fractional delay or crossfade). See [[Web Mode Comb Filter]].
+### ✅ 2. Comb delay changes jump without interpolation — **fixed 2026-12-12**
+- **Was:** `set_delay_ms` recomputed an integer `delay_samples`; `process()` read at the
+  new offset immediately → discontinuity while a slider moved; 10 000-sample buffer could
+  not hold 50 ms above ~200 kHz.
+- **Now:** fractional `f32` delay with linear interpolation, `delay_current` glides to the
+  target with a 20 ms one-pole per sample, buffer is 19 201 samples (50 ms @ 384 kHz).
+  See [[ADR-0008 Interpolated Smoothed Comb Delay]] and [[Web Mode Comb Filter]].
+- **Verified:** unit tests (interpolation split, glide convergence, 384 kHz max delay,
+  rate change); golden web hashes regenerated deliberately. DAW click test still listed in
+  `MANUAL_TESTS.md` (no DAW in this environment), so audibility remains **unmeasured**.
 
-### 🟨 3. GUI caption wrong: "DC Blocker … applied at the output"
-- **Confidence:** verified mismatch caption-vs-code.
-- The DC blocker runs on the **input** side (before the crossover); only Safety Clip is
-  output-side. `advanced_body()` in `src/gui/mod.rs` says protection stages are "applied
-  at the output". Either move the caption or (bigger change) relocate the blocker —
-  DSP relocation is a behaviour change requiring owner sign-off.
-  See [[DC Blocker and Safety Clip]].
+### ✅ 3. GUI caption wrong: "DC Blocker … applied at the output" — **fixed**
+- Caption now reads "DC blocker at input • safety clip at output"
+  (`src/gui/mod.rs`, Tier A A2). See [[DC Blocker and Safety Clip]].
 
-### 🟨 4. Analyzer display curve is LR2-shaped, labelled LR4
-- **Confidence:** verified in code (`lr4_db` uses `1/(1+r²)`).
-- Visual-only: the plotted crossover slopes (12 dB/oct) don't match the real 24 dB/oct
-  cascade; −6 dB point matches. Fix: plot `1/(1+r⁴)`-family responses. Audio unaffected.
-  See [[Three-Band Crossover]].
+### ✅ 4. Analyzer display curve is LR2-shaped, labelled LR4 — **fixed**
+- The analyzer now evaluates the real LR4 `BiquadCoeffs` response instead of the
+  hand-written `1/(1+r²)` curve, with a test for the −6.02 dB point, ~24 dB/oct slope and
+  the three-band sum (`src/gui/analyzer.rs`, Tier A A3). See [[Three-Band Crossover]].
 
-### 🟨 5. No RT-safety enforcement
-- **Confidence:** verified absence. Older docs claim `assert_no_alloc`; not in
-  `Cargo.toml`. Nothing stops a future alloc/lock sneaking into `process()`.
+### 🟨 5. RT-safety enforcement is test-only
+- **Confidence:** verified. `assert_no_alloc` is not a dependency. `tests/rt_alloc.rs`
+  (thread-local counting allocator) proves the DSP chain is allocation-free after warm-up,
+  but it does not cover `SpectralOrgasm::process()` end-to-end and is not run in release.
   See [[Threading and Real-Time Safety]] (proposal section).
 
-### 🟨 6. No CI for tests
-- **Confidence:** verified — only `.github/workflows/build-macos.yml` (manual macOS CLAP
-  build). Nothing runs `cargo test` on any event.
+### ✅ 6. No CI for tests — **fixed**
+- `.github/workflows/ci.yml` (Windows) runs `cargo build`, `cargo test`,
+  `cargo bench --no-run` and `cargo clippy --all-targets -- -D warnings` (Tier A A5).
 
 ### 🟦 7. Stale root documentation (see the full log)
 - **Confidence:** verified. `README.md` (Slint/plotters, old window size, wrong installer
@@ -91,13 +90,12 @@ and `PROGRESS.md`.
   `target/release/` (`standalone_ui.exe`, `spectral_orgasm_{clap,vst3}.dll`).
   Harmless but confusing; deletion needs owner approval (this task does not delete).
 
-### 🟦 9. `spectrum.rs` front-removal drain — O(n) per sample
-- **Confidence:** verified (GUI thread only; audio unaffected). `sample_buffer.remove(0)`
-  per pushed sample + one-time Vec growth. Cheap fix: `VecDeque` or ring-index buffer.
+### ✅ 9. `spectrum.rs` front-removal drain — **fixed**
+- Now a fixed `[f32; 2048]` ring with `write_pos`/`filled`; no `Vec::remove(0)`, no
+  reallocation. Ring-order and not-yet-full tests added (Tier A A4).
 
-### 🟦 10. `.cargo/config.toml` comment is legacy
-- Comment still describes `spectral_orgasm_{clap,vst3}.dll` outputs; xtask now bundles
-  from `spectral_orgasm.dll` only. Update comment when convenient (config itself works).
+### ✅ 10. `.cargo/config.toml` comment is legacy — **fixed**
+- Comment now describes the single `spectral_orgasm.dll` → xtask bundling flow.
 
 ### 🟦 11. Benches still miss some DSP glue
 - 2026-11-10: added `comb_filter_process_sample` and full

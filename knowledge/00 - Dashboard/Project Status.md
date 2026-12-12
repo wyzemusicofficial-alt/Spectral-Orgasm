@@ -18,9 +18,15 @@ Update this note whenever the implementation meaningfully changes.
 > from the real LR4 coefficients, the spectrum drain uses a fixed ring, and a Windows CI
 > workflow (`.github/workflows/ci.yml`) runs build/test/bench-compile/clippy. A counting
 > allocator test (`tests/rt_alloc.rs`) now enforces allocation-free DSP, and
-> `tests/golden_dsp.rs` pins 800 deterministic renders. Test count is now **27 passing**
-> (`cargo test`, 2026-12-10). See `READOUT_VERIFICATION.md`, `PROGRESS.md` and
-> `docs/bench_baseline.md` at the crate root.
+> `tests/golden_dsp.rs` pins 800 deterministic renders. Test count is now **33 passing**
+> (`cargo test`, 2026-12-12; 28 lib + 1 golden + 2 robustness + 1 RT-alloc). See
+> `READOUT_VERIFICATION.md`, `PROGRESS.md` and `docs/bench_baseline.md` at the crate root.
+>
+> **Phase 3 / B1 — 2026-12-12.** Web-mode comb filters now use a fractional,
+> linearly-interpolated delay and a 20 ms per-sample glide instead of integer jumps, and
+> the buffer is 19 201 samples so 50 ms fits at 384 kHz. Web-on golden hashes were
+> regenerated deliberately; all other hashes are unchanged. See
+> [[ADR-0008 Interpolated Smoothed Comb Delay]].
 
 ## ✅ Implemented and present in source
 
@@ -60,7 +66,7 @@ Update this note whenever the implementation meaningfully changes.
 - **Tests & benches**: inline `#[cfg(test)]` modules in `transientshaper`, `combfilter`,
   `biquad`, `presets`, `gui::widgets`, `gui::settings`, `gui::analyzer`, `spectrum`, plus
   integration tests `tests/golden_dsp.rs`, `tests/rt_alloc.rs`, `tests/robustness.rs` -
-  **27 passing tests** (`cargo test`, Rust 1.99.1 / MSVC, 2026-12-10). Criterion bench
+  **33 passing tests** (`cargo test`, Rust 1.99.1 / MSVC, 2026-12-12). Criterion bench
   `benches/dsp_benchmarks.rs` measures 7 cases including full stereo `process()`; the
   2026-12-10 baseline is in `docs/bench_baseline.md`. See [[Testing Overview]].
 

@@ -2,14 +2,34 @@
 // Comb filter for spectral effects
 
 const MAX_DELAY_MS: f32 = 50.0;
-// Enough for 192 kHz (50 ms = 9600 samples) + headroom; also covers 44.1/48/88.2/96 kHz.
-const MAX_DELAY_SAMPLES: usize = 10_000;
+// 50 ms at 384 kHz = 19_200 samples. The extra slot keeps the interpolator's
+// second tap inside the buffer when the full integer delay is requested.
+const MAX_DELAY_SAMPLES: usize = 19_200;
+const BUFFER_LEN: usize = MAX_DELAY_SAMPLES + 1;
+// One-pole glide time constant for delay-time changes. Long enough to turn a
+// slider jump into a short sweep, short enough to feel immediate.
+const DELAY_SMOOTHING_MS: f32 = 20.0;
+/// Consider the glide finished when it is this close (samples) to the target.
+const DELAY_CONVERGED: f64 = 1e-4;
 
 pub struct CombFilter {
     buffer: Vec<f32>,
     write_pos: usize,
     sample_rate: f32,
-    delay_samples: usize,
+    /// Delay in (fractional) samples requested by the parameter.
+    delay_target: f64,
+    /// Delay actually used, gliding towards `delay_target`.
+    delay_current: f64,
+    /// Per-sample one-pole coefficient for `delay_current`.
+    delay_coeff: f64,
+    /// False until the first delay value is set; that value is applied directly
+    /// so startup and post-reset state do not ramp in from the default.
+    primed: bool,
+    /// True while `delay_current` is gliding towards `delay_target`.
+    gliding: bool,
+    /// Cached integer/fractional parts of `delay_current` for the steady-state path.
+    delay_samples_int: usize,
+    delay_frac: f32,
     feedback: f32,
     mix: f32,
 }
@@ -17,24 +37,55 @@ pub struct CombFilter {
 impl CombFilter {
     #[must_use]
     pub fn new(sample_rate: f32) -> Self {
+        let sample_rate = sanitize_sample_rate(sample_rate);
+        let delay = Self::ms_to_samples(5.0, sample_rate);
+        let delay_samples_int = delay as usize;
         Self {
-            buffer: vec![0.0; MAX_DELAY_SAMPLES],
+            buffer: vec![0.0; BUFFER_LEN],
             write_pos: 0,
             sample_rate,
-            delay_samples: Self::ms_to_samples(5.0, sample_rate),
+            delay_target: delay,
+            delay_current: delay,
+            delay_coeff: Self::smoothing_coeff(sample_rate),
+            primed: false,
+            gliding: false,
+            delay_samples_int,
+            delay_frac: (delay - delay_samples_int as f64) as f32,
             feedback: 0.5,
             mix: 0.5,
         }
     }
 
-    fn ms_to_samples(delay_ms: f32, sample_rate: f32) -> usize {
-        let samples = (delay_ms * 0.001 * sample_rate) as usize;
-        samples.clamp(1, MAX_DELAY_SAMPLES - 1)
+    fn ms_to_samples(delay_ms: f32, sample_rate: f32) -> f64 {
+        let samples = f64::from(delay_ms) * 0.001 * f64::from(sample_rate);
+        if samples.is_finite() {
+            samples.clamp(1.0, MAX_DELAY_SAMPLES as f64)
+        } else {
+            1.0
+        }
+    }
+
+    fn smoothing_coeff(sample_rate: f32) -> f64 {
+        let tau_samples = f64::from(DELAY_SMOOTHING_MS) * 0.001 * f64::from(sample_rate);
+        if tau_samples <= 1.0 {
+            1.0
+        } else {
+            1.0 - (-1.0 / tau_samples).exp()
+        }
     }
 
     pub fn set_delay_ms(&mut self, delay_ms: f32) {
+        if !delay_ms.is_finite() {
+            return;
+        }
         let delay_ms = delay_ms.clamp(0.1, MAX_DELAY_MS);
-        self.delay_samples = Self::ms_to_samples(delay_ms, self.sample_rate);
+        self.delay_target = Self::ms_to_samples(delay_ms, self.sample_rate);
+        if !self.primed {
+            self.delay_current = self.delay_target;
+            self.primed = true;
+        }
+        self.gliding = self.delay_current != self.delay_target;
+        self.refresh_cache();
     }
 
     pub fn set_feedback(&mut self, feedback: f32) {
@@ -47,25 +98,55 @@ impl CombFilter {
     }
 
     pub fn update_sample_rate(&mut self, sample_rate: f32) {
+        let sample_rate = sanitize_sample_rate(sample_rate);
         if (self.sample_rate - sample_rate).abs() > 0.1 {
-            // Preserve delay time in ms, not sample count.
-            let current_delay_ms = (self.delay_samples as f32 / self.sample_rate) * 1000.0;
+            // Preserve delay time in ms, not sample count: the sample count scales
+            // linearly with the rate.
+            let ratio = f64::from(sample_rate) / f64::from(self.sample_rate);
             self.sample_rate = sample_rate;
-            self.delay_samples = Self::ms_to_samples(current_delay_ms, sample_rate);
+            self.delay_current = (self.delay_current * ratio).clamp(1.0, MAX_DELAY_SAMPLES as f64);
+            self.delay_target = (self.delay_target * ratio).clamp(1.0, MAX_DELAY_SAMPLES as f64);
+            self.delay_coeff = Self::smoothing_coeff(sample_rate);
+            self.gliding = self.delay_current != self.delay_target;
+            self.refresh_cache();
         }
+    }
+
+    /// Cache the integer and fractional read offsets. The steady-state path runs
+    /// without touching `delay_current`, so the f32→usize conversion is not part
+    /// of the per-sample dependency chain when no glide is in progress.
+    #[inline]
+    fn refresh_cache(&mut self) {
+        let delay = self.delay_current;
+        self.delay_samples_int = delay as usize;
+        self.delay_frac = (delay - self.delay_samples_int as f64) as f32;
     }
 
     #[inline]
     pub fn process(&mut self, input: f32) -> f32 {
-        // Calculate read position
-        let read_pos = if self.write_pos >= self.delay_samples {
-            self.write_pos - self.delay_samples
-        } else {
-            self.buffer.len() + self.write_pos - self.delay_samples
-        };
+        // Glide the read position instead of jumping between integer offsets.
+        if self.gliding {
+            self.delay_current += (self.delay_target - self.delay_current) * self.delay_coeff;
+            if (self.delay_target - self.delay_current).abs() < DELAY_CONVERGED {
+                self.delay_current = self.delay_target;
+                self.gliding = false;
+            }
+            self.refresh_cache();
+        }
+        let delay_int = self.delay_samples_int;
+        let frac = self.delay_frac;
 
-        // Read delayed sample
-        let delayed = self.buffer[read_pos];
+        // Read the two neighbouring taps around the fractional delay.
+        let len = self.buffer.len();
+        let read0 = if self.write_pos >= delay_int {
+            self.write_pos - delay_int
+        } else {
+            len + self.write_pos - delay_int
+        };
+        let read1 = if read0 == 0 { len - 1 } else { read0 - 1 };
+        let s0 = self.buffer[read0];
+        let s1 = self.buffer[read1];
+        let delayed = s0 + frac * (s1 - s0);
 
         // Calculate output with feedback
         let output = input + delayed * self.feedback;
@@ -83,7 +164,7 @@ impl CombFilter {
         // Increment write position with wrap — branch instead of modulo with a
         // runtime divisor (integer division per sample per comb).
         self.write_pos += 1;
-        if self.write_pos >= self.buffer.len() {
+        if self.write_pos >= len {
             self.write_pos = 0;
         }
 
@@ -94,6 +175,18 @@ impl CombFilter {
     pub fn reset(&mut self) {
         self.buffer.fill(0.0);
         self.write_pos = 0;
+        self.delay_current = self.delay_target;
+        self.primed = false;
+        self.gliding = false;
+        self.refresh_cache();
+    }
+}
+
+fn sanitize_sample_rate(sample_rate: f32) -> f32 {
+    if sample_rate.is_finite() && sample_rate > 0.0 {
+        sample_rate
+    } else {
+        44_100.0
     }
 }
 
@@ -131,5 +224,103 @@ mod tests {
             let output = comb.process(1.0);
             assert!(output.abs() < 20.0);
         }
+    }
+
+    #[test]
+    fn fractional_delay_is_linearly_interpolated() {
+        // 1 kHz sample rate, 2.5 ms delay = 2.5 samples: the impulse is split
+        // equally between taps 2 and 3, scaled by the feedback gain.
+        let mut comb = CombFilter::new(1000.0);
+        comb.set_delay_ms(2.5);
+        comb.set_feedback(0.95);
+        comb.set_mix(1.0);
+
+        let mut out = Vec::new();
+        for i in 0..12 {
+            out.push(comb.process(if i == 0 { 1.0 } else { 0.0 }));
+        }
+
+        assert!((out[0] - 1.0).abs() < 1e-6, "direct path at n=0: {out:?}");
+        assert!(out[1].abs() < 1e-6, "n=1: {out:?}");
+        assert!((out[2] - 0.475).abs() < 1e-5, "n=2: {out:?}");
+        assert!((out[3] - 0.475).abs() < 1e-5, "n=3: {out:?}");
+    }
+
+    #[test]
+    fn delay_change_glides_instead_of_jumping() {
+        let mut comb = CombFilter::new(48_000.0);
+        comb.set_delay_ms(5.0);
+        let before = comb.delay_current;
+
+        comb.set_delay_ms(50.0);
+        assert_eq!(comb.delay_current, before, "target change must not jump");
+        assert!(comb.delay_target > before);
+
+        comb.process(0.0);
+        assert!(comb.delay_current > before);
+        assert!(comb.delay_current < comb.delay_target);
+
+        // ~20 ms time constant: after two seconds it has converged and the
+        // steady-state cache is back in use.
+        for _ in 0..96_000 {
+            comb.process(0.0);
+        }
+        assert_eq!(comb.delay_current, comb.delay_target);
+        assert!(!comb.gliding);
+    }
+
+    #[test]
+    fn long_delay_glide_terminates_at_384_khz() {
+        // f32 glide state would stall a few samples short of 19 200; the f64
+        // state must actually reach the target and clear `gliding`.
+        let mut comb = CombFilter::new(384_000.0);
+        comb.set_delay_ms(5.0);
+        comb.set_delay_ms(50.0);
+        for _ in 0..768_000 {
+            comb.process(0.0);
+        }
+        assert_eq!(comb.delay_current, comb.delay_target);
+        assert!(!comb.gliding);
+    }
+
+    #[test]
+    fn maximum_delay_fits_at_384_khz() {
+        let mut comb = CombFilter::new(384_000.0);
+        comb.set_delay_ms(50.0);
+        assert!((comb.delay_target - 19_200.0).abs() < 1e-3);
+        comb.set_feedback(0.95);
+        comb.set_mix(1.0);
+
+        let mut out = Vec::with_capacity(19_205);
+        for i in 0..19_205 {
+            out.push(comb.process(if i == 0 { 1.0 } else { 0.0 }));
+        }
+
+        assert!(out.iter().all(|s| s.is_finite()));
+        assert!(
+            (out[19_200] - 0.95).abs() < 1e-4,
+            "echo at 19200: {}",
+            out[19_200]
+        );
+        assert!(out[19_000].abs() < 1e-6);
+    }
+
+    #[test]
+    fn sample_rate_change_preserves_delay_time() {
+        let mut comb = CombFilter::new(44_100.0);
+        comb.set_delay_ms(5.0);
+        comb.update_sample_rate(96_000.0);
+        assert!((comb.delay_target - 480.0).abs() < 1e-3);
+    }
+
+    #[test]
+    fn invalid_delay_and_rate_are_ignored() {
+        let mut comb = CombFilter::new(44_100.0);
+        comb.set_delay_ms(5.0);
+        let target = comb.delay_target;
+        comb.set_delay_ms(f32::NAN);
+        assert_eq!(comb.delay_target, target);
+        comb.update_sample_rate(0.0);
+        assert_eq!(comb.sample_rate, 44_100.0);
     }
 }

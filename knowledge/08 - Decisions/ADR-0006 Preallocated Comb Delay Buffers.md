@@ -1,14 +1,19 @@
 ---
 title: ADR-0006 Preallocated Comb Delay Buffers
 type: adr
-status: accepted
+status: superseded
 date: inferred
+superseded_by: ADR-0008
 verification: verified
 verified_on: 2026-11-10
 sources: [src/dsp/combfilter.rs, src/dsp/chain.rs, src/params.rs]
 ---
 
 # ADR-0006: Fixed-capacity comb buffers with integer delay (no interpolation)
+
+> **Superseded 2026-12-12 by [[ADR-0008 Interpolated Smoothed Comb Delay]].**
+> The fixed-preallocation principle survives; the 10 000-sample capacity, the integer-only
+> delay and the "no interpolation" choice do not. Kept for history.
 
 ## Context
 

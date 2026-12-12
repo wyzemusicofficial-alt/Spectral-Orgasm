@@ -22,6 +22,11 @@ passed** (see "Test run record" at the bottom).
 | `dsp::transientshaper` | `test_transient_processor` | silence → 0 out; `process(1.0, 6 dB, 0)` stays ≥ 0.9 |
 | `dsp::combfilter` | `test_comb_filter_basic` | impulse through comb stays finite |
 | `dsp::combfilter` | `test_no_runaway` | 10 000 samples @ fb 0.9 → every output `|·| < 20` |
+| `dsp::combfilter` | `fractional_delay_is_linearly_interpolated` | 2.5-sample delay splits the impulse 0.5 / 0.5 across taps 2 and 3 (× feedback) |
+| `dsp::combfilter` | `delay_change_glides_instead_of_jumping` | target change leaves `delay_current` untouched, then converges monotonically |
+| `dsp::combfilter` | `maximum_delay_fits_at_384_khz` | 50 ms @ 384 kHz → echo at sample 19 200 |
+| `dsp::combfilter` | `sample_rate_change_preserves_delay_time` | 5 ms @ 44.1 kHz → 480 samples @ 96 kHz |
+| `dsp::combfilter` | `invalid_delay_and_rate_are_ignored` | NaN delay / 0 Hz rate are no-ops |
 | `dsp::biquad` | `test_linkwitz_riley_flat_response` | `|low + high − input| < 0.5` at 1 kHz (LR all-pass intent) |
 | `dsp::biquad` | `test_biquad_stability` | 10 000 samples through LP → all finite |
 | `presets` | `test_preset_roundtrip` | JSON contains name/param IDs/version; deserializes equal |

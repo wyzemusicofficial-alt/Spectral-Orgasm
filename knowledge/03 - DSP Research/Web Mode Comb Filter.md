@@ -18,12 +18,15 @@ colour each band. Toggled by the `web_mode` bool param (GUI: WEB toggle + collap
 ## Topology (verified, `process()`)
 
 ```
-read_pos  = write_pos − delay_samples   (mod buffer_len)
-delayed   = buffer[read_pos]
-out       = input + delayed × feedback          ← feedback comb (feed-forward sum not used)
-out       = is_finite(out) ? clamp(out, −10, 10) : 0
+delay     += (delay_target − delay) × coeff      ← one-pole glide, 20 ms τ (2026-12-12)
+i          = floor(delay);  f = delay − i
+s0         = buffer[write_pos − i]              (mod buffer_len)
+s1         = buffer[write_pos − i − 1]
+delayed    = s0 + f × (s1 − s0)                  ← linear fractional-delay interpolation
+out        = input + delayed × feedback          ← feedback comb (feed-forward sum not used)
+out        = is_finite(out) ? clamp(out, −10, 10) : 0
 buffer[write_pos] = out
-write_pos = wrap(write_pos + 1, buffer_len)     ← increment + compare (2026-11-10; was % modulo)
+write_pos  = wrap(write_pos + 1, buffer_len)     ← increment + compare (2026-11-10; was % modulo)
 return input × (1 − mix) + out × mix            ← wet/dry blend
 ```
 
@@ -36,20 +39,29 @@ gives the classic resonator/flanger/short-delay colouring depending on delay/fee
 
 | Setting | Range | Default (low/mid/high) | Enforcement |
 |---|---|---|---|
-| delay | 0.1–50 ms (`MAX_DELAY_MS`) | 5.0 / 3.0 / 1.5 ms | `set_delay_ms` clamps; sample count `clamp(1, MAX_DELAY−1)` |
+| delay | 0.1–50 ms (`MAX_DELAY_MS`) | 5.0 / 3.0 / 1.5 ms | `set_delay_ms` clamps, sanitises non-finite; fractional sample target `1.0…MAX_DELAY_SAMPLES` |
 | feedback | −0.95…+0.95 | 0.5 (all bands) | `set_feedback` clamps — prevents runaway |
 | mix | 0–100 % | 50 % (all bands) | `set_mix` clamps 0..1 |
 
-- `MAX_DELAY_SAMPLES = 10_000` — comment: enough for 50 ms @ 192 kHz (9600) + headroom;
-  also covers 44.1/48/88.2/96 kHz. Buffer is `vec![0.0; 10_000]` **allocated once in
-  `new()`** — never resized; the RT path only indexes it ([[Threading and Real-Time Safety]]).
+- `MAX_DELAY_SAMPLES = 19_200` (50 ms @ 384 kHz); the buffer holds `BUFFER_LEN = 19_201`
+  samples so the interpolator's second tap stays in range at full delay. Buffer is
+  `vec![0.0; 19_201]` **allocated once in `new()`** — never resized; the RT path only
+  indexes it ([[Threading and Real-Time Safety]]). Twelve instances ≈ 900 KB per plugin
+  instance.
+- **Fractional delay since 2026-12-12:** `delay_target`/`delay_current` are `f32` sample
+  counts; `process()` linearly interpolates between the two neighbouring taps.
+- **Click-free changes:** `delay_current` glides to `delay_target` with a one-pole,
+  20 ms time constant (`DELAY_SMOOTHING_MS`) evaluated per sample — no division, no
+  allocation. The first delay value after construction/reset is applied directly
+  (`primed` flag) so startup does not ramp.
 - Output safety: ±10 clamp + non-finite → 0 (same defensive pattern as the transient stage).
 - Since 2026-11-10 the write pointer wraps with `write_pos += 1; if write_pos >= len { 0 }`
-  instead of `% buffer_len` — same result, avoids an integer division per sample per comb
-  (output-identical change). Measured cost 2026-11-10: **1.80 ns per sample** ([[Benchmarks]]).
-- `update_sample_rate` preserves the delay **time** (recomputes samples from stored ms),
-  only when the rate moves > 0.1 Hz.
-- `reset()` fills the buffer with zeros and rewinds `write_pos`.
+  instead of `% buffer_len` — same result, avoids an integer division per sample per comb.
+  The fractional read also uses branch-based wrap, not `%`.
+- `update_sample_rate` preserves the delay **time** (rescales both current and target from
+  stored samples), only when the rate moves > 0.1 Hz; invalid rates (0, NaN, inf) are
+  ignored.
+- `reset()` fills the buffer with zeros, rewinds `write_pos` and re-primes the delay.
 
 ## Integration (verified, `chain.rs`)
 
@@ -69,12 +81,14 @@ gives the classic resonator/flanger/short-delay colouring depending on delay/fee
 
 ## Known concerns (see [[Known Bugs and Technical Debt]])
 
-- **Delay changes jump in integer samples with no interpolation or crossfade** — dragging
-  the Delay slider while audio plays reads from a suddenly-shifted position; click
-  magnitude **unmeasured** (experiment candidate: [[DSP Experiment]]).
-- Feedback is not smoothed-interpolated either (param smoother exists — Linear 5 ms —
-  applied to the *value*, but `delay_samples` itself is recomputed as an integer each
-  block when it changes > 1 sample).
+- **Resolved 2026-12-12:** delay changes used to jump in integer samples with no
+  interpolation (slider-drag clicks) and the 10 000-sample buffer could not hold 50 ms
+  above ~200 kHz. Both fixed: fractional interpolated delay + 20 ms glide, 19 201-sample
+  buffers covering 384 kHz. Audibility of the old clicks was never measured; the new
+  behaviour is verified numerically (unit tests for interpolation, glide convergence and
+  the 384 kHz maximum delay), not in a DAW.
+- Feedback is still not separately smoothed (the param smoother feeds a value, and
+  `set_feedback` clamps per block); no known click mechanism reported.
 
 ## Related
 

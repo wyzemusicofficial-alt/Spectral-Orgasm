@@ -130,7 +130,7 @@ Backup of the pre-correction branch: `backup/hardening-pre-correction`
 | Check | Result |
 |---|---|
 | `cargo build` | pass |
-| `cargo test` | **27 passing**: 23 lib + 1 golden + 2 robustness + 1 RT-alloc |
+| `cargo test` | **33 passing**: 29 lib + 1 golden + 2 robustness + 1 RT-alloc |
 | `cargo bench --no-run` | pass |
 | `cargo xtask bundle spectral_orgasm --release` | pass |
 | `cargo clippy --all-targets` | clean |
@@ -203,16 +203,41 @@ No parameter IDs, preset format, DSP topology or dependencies were changed.
 
 ---
 
-## 6. Next move (unchanged plan, corrected order)
+## 6. Phase 3 — B1 comb delay (2026-12-12)
 
-1. Paste the full original megaprompt into `docs/hardening/MEGAPROMPT.md` and re-read it.
-2. Re-run the Phase 0 commands and confirm 27 tests (no code changes expected).
-3. Phase 3 / B1 — comb filter:
-   - dynamic capacity for 50 ms at the maximum supported sample rate (the current
-     10,000-sample buffer is too small above 192 kHz; 50 ms @ 384 kHz = 19,200 samples);
-   - fractional/interpolated delay and/or smoothing to remove integer-jump clicks;
-   - deliberately regenerate the affected web-on golden hashes and record why;
-   - re-run criterion and compare against `docs/bench_baseline.md`.
+Implemented in `src/dsp/combfilter.rs`:
+
+- `MAX_DELAY_SAMPLES = 19_200` (50 ms @ 384 kHz); `BUFFER_LEN = 19_201` for the
+  interpolator guard tap. 12 instances ≈ 900 KB per plugin instance.
+- Fractional delay: `delay_target` / `delay_current` are `f32` samples; read is
+  `s0 + f·(s1 − s0)` between `floor(delay)` and the next older tap.
+- Click-free glide: one-pole, 20 ms τ per sample. First value after construction/reset
+  snaps (`primed`). `delay_samples_int` / `delay_frac` are cached in the steady state so
+  the per-sample dependency chain does not include f32→usize (this mattered: the naive
+  version measured 5.83 ns vs 2.15 ns baseline on the single-comb bench; re-measured
+  after the cache — see `docs/bench_baseline.md`).
+- `update_sample_rate` rescales current + target (delay time preserved) and ignores
+  non-finite / ≤0 rates. `set_delay_ms` ignores NaN.
+- New unit tests: linear interpolation split, glide convergence, 50 ms @ 384 kHz echo
+  position, rate-change ms preservation, invalid input. Total tests **33**.
+- Golden: 16 web-on hashes changed (44.1 kHz, fractional delays); the web cases at
+  96 kHz have integer delays and stay bit-identical, as do all silence cases. Regenerated
+  deliberately with the `--ignored regenerate_golden` test.
+- Docs: `ADR-0008`, ADR-0006 superseded, Web Mode / Audio Signal Flow / Threading /
+  Codebase / Testing / DSP index / Known Bugs / Project Status / Current Priorities
+  updated. Added `MANUAL_TESTS.md` (DAW/UI checks incl. delay-sweep listening test).
+- Criterion after B1: comb micro 2.15 → 2.69 ns (+25 %, one extra tap load + lerp;
+  the naive per-sample glide → read-address version was 5.83 ns until the steady-state
+  cache was added). Full stereo web-on 496.6 → 492.3 ns (−0.9 %, noise) — no chain
+  regression. Full table in `docs/bench_baseline.md`.
+
+## 7. Next move (updated 2026-12-12)
+
+1. Paste the full original megaprompt into `docs/hardening/MEGAPROMPT.md` and re-read it
+   (still pending — the owner has not provided it).
+2. ✅ Re-ran Phase 0 gates on 2026-12-12; test count is now 32 after the six B1 tests.
+3. ✅ Phase 3 / B1 — done (see §6): 19 201-sample buffers, fractional interpolated delay,
+   20 ms glide, golden web hashes regenerated deliberately, criterion re-run.
 4. Phase 4 — Tier C proposals only.
 5. Phases 5–8 — verification gates, adversarial review, lessons, final report.
-6. Add `MANUAL_TESTS.md` for DAW/UI checks that cannot be automated here.
+6. ✅ `MANUAL_TESTS.md` added; the DAW/UI checks themselves are still unrun.

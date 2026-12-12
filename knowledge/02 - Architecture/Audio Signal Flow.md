@@ -92,15 +92,17 @@ portion of each band's envelope — see [[Transient Shaper]] and [[Envelope Foll
 ## Comb stage (`CombFilter::process`, only when `web_mode`)
 
 ```
-read_pos  = (write_pos − delay_samples) mod 10000
-delayed   = buffer[read_pos]
-out       = clamp(input + delayed × feedback, −10, 10)   (non-finite → 0)
-buffer[write_pos] = out;  write_pos = (write_pos + 1) mod 10000
+delay      = delay + (delay_target − delay) × coeff      (20 ms one-pole glide)
+i = floor(delay);  f = delay − i
+delayed    = buffer[write_pos − i] + f × (buffer[write_pos − i − 1] − buffer[write_pos − i])
+out        = clamp(input + delayed × feedback, −10, 10)   (non-finite → 0)
+buffer[write_pos] = out;  write_pos = (write_pos + 1) mod 19201
 return input × (1 − mix) + out × mix
 ```
 
-Fixed-capacity buffer (10 000 samples ≙ 50 ms headroom at 192 kHz) allocated **once at
-construction** — see [[Web Mode Comb Filter]].
+Fixed-capacity buffer (19 201 samples ≙ 50 ms at 384 kHz) allocated **once at
+construction** — see [[Web Mode Comb Filter]] and
+[[ADR-0008 Interpolated Smoothed Comb Delay]].
 
 ## Sample-rate handling
 

@@ -8,11 +8,13 @@ sources: [PROMPT_FOR_NEXT_AGENT.md, gui_redesign2.md, target/, installer_output/
 
 # Current Priorities
 
-> **Hardening pass — 2026-12-10 (branch `hardening`).** Priorities 1, 3, 4 (editor and
-> analyzer parts), 5 and 7 below are done: README/MEMORY refreshed, Windows CI added,
-> editor-reopen claim refuted, analyzer curves corrected, RT-allocation test added and
-> `mod.rs.bak`/empty-file junk removed. Comb-delay interpolation (priority 4 remainder) is
-> still open. See crate-root `PROGRESS.md` and `READOUT_VERIFICATION.md`.
+> **Hardening pass — 2026-12-10 (branch `hardening`).** Priorities 1, 3, 4, 5 and 7 below
+> are done: README/MEMORY refreshed, Windows CI added, editor-reopen claim refuted,
+> analyzer curves corrected, RT-allocation test added and `mod.rs.bak`/empty-file junk
+> removed. **2026-12-12:** comb delay is now fractional, interpolated and glided, with a
+> 19 201-sample buffer covering 50 ms @ 384 kHz ([[ADR-0008 Interpolated Smoothed Comb
+> Delay]]); priority 4 is closed. DAW/UI checks live in `MANUAL_TESTS.md`. See crate-root
+> `PROGRESS.md` and `READOUT_VERIFICATION.md`.
 
 **How this list was derived:** repo evidence (pending task files, built artifacts,
 recent prompt documents, missing infrastructure). It is `derived`, not an owner-authored
@@ -39,7 +41,7 @@ the owner confirms or changes direction.
 | 1 | Fix/annotate stale root docs (README Slint sections, MEMORY) | actively misleads agents/humans; duplicated effort risk | [[Documentation Discrepancy Log]] |
 | 2 | ✅ **DONE 2026-11-10** — clean `cargo test` + `cargo bench` baseline on record (15/15 tests; 7 bench cases) | results in [[Benchmarks]] | [[Testing Overview]], [[Benchmarks]] |
 | 3 | Add CI running `cargo test` (Windows) on push/PR | only manual macOS CLAP workflow exists | [[Testing Overview]] |
-| 4 | Investigate suspects in the tech-debt list (editor-reopen panic risk, comb delay clicks, O(n) analyzer drain) | small, concrete, verified-in-code observations | [[Known Bugs and Technical Debt]] |
+| 4 | ✅ **DONE 2026-12-12** — editor-reopen claim refuted (A1), comb delay interpolated/glided (B1), analyzer drain fixed (A4) | small, concrete, verified-in-code observations | [[Known Bugs and Technical Debt]] |
 | 5 | Decide on RT-safety enforcement (`assert_no_alloc` or equivalent) | documented enforcement gap; constraint is core to the project | [[Threading and Real-Time Safety]] |
 | 6 | GUI: expose the 12 per-band envelope multipliers (advanced panel) or document them as host-only | currently automation-only, undiscoverable in UI | [[Parameter Architecture]] |
 | 7 | Clean repo hygiene: `mod.rs.bak`, empty `Spectral_Orgasm` file, legacy target DLLs | verified leftovers | [[Known Bugs and Technical Debt]] |
