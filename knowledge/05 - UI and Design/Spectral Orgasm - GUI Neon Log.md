@@ -69,3 +69,35 @@ New entries go at the bottom; never rewrite earlier entries.
   29+1+2+1 pass; standalone preview screenshotted at 100 % — knobs, tick rings, arcs
   and pills render, no clipping. Hover state compared pixel-wise before/after.
 - **Hypothesis:** 200 % GUI scale sharpness not yet re-checked.
+
+## 2026-12-12 — Phase 3: HUD panels, scanline chassis, compact title row
+
+- Commit `fa3134e feat(gui): HUD panels, scanline chassis and compact title row`.
+- `src/gui/theme.rs`:
+  - New `hud_surface(painter, rect, border, accent, bracket)` — 1 px neutral border +
+    3 px inner glow wash (`HUD_GLOW_WASH`, inset `HUD_GLOW_INSET`) + 1 px accent lip
+    (`HUD_GLOW_LIP`) + `corner_brackets`. `HUD_RADIUS = 4` (sharper than legacy `RADIUS`).
+  - New `glow_text(...)` — wordmark bloom: four offset low-alpha copies
+    (`TITLE_GLOW_ALPHA`, `TITLE_GLOW_RADIUS`) then the text.
+  - Removed the Phase-1/2 `allow(dead_code)` markers from `NEON_BORDER`, `SCANLINE_TINT`,
+    `corner_brackets`, `scanlines` — all now live.
+- `src/gui/mod.rs`:
+  - Background: `th::scanlines` over the vertical gradient (panels paint over it, so the
+    texture only shows in the gutters).
+  - `item_spacing.y` is now 0; vertical rhythm is explicit `add_space` calls, with a
+    documented layout budget: at 100 % the content viewport ends at y = 806 and the
+    footer bottom must stay at or above it (no scrollbar).
+  - `header` 100 → **48 px**: left-aligned brand block (`glow_text` wordmark + chevron,
+    subtitle at 9.5 px) and the **preset strip shares the same row**.
+  - `preset_bar` now takes an explicit `rect` from `header` — the old magic
+    `cursor − (100 − 58)` offset (tech-debt #12) is gone.
+  - Utility `rack` uses `hud_surface` (accent `ACCENT × 0.4` brackets).
+- `src/gui/widgets.rs`: `band_card` uses `hud_surface` (accent × 0.55 brackets); title
+  text now `TEXT_PRIMARY`.
+- **Verified:** `cargo clippy --all-targets -- -D warnings` clean; `cargo test`
+  29 + 1 + 2 + 1 = **33 passing**; standalone preview screenshotted at 100 % —
+  compact header + preset strip render, cards/rack show brackets and glow lip, the
+  spectrum fill follows the skyline (no triangle-fan artifact), and **no scrollbar**
+  appears, so the ≈22 px reclaim in the compact title row was sufficient.
+- Still legacy (Phase 4 candidates): preset bar surface itself, spectrum panel frame,
+  Web-mode/Advanced accordions, footer, GUI-scale menu and settings popups.
