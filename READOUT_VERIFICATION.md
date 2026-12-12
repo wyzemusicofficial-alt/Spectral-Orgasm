@@ -44,8 +44,15 @@ Claim: `SpectralOrgasm::editor()` consumes a one-shot `initial_editor` with
 `take().unwrap()`, so a host close/reopen would panic on the second call.
 
 - The `take().unwrap()` is real: `src/lib.rs:109-117`, specifically line 116.
-- But **nice-plug 0.3 calls `Plugin::editor()` exactly once, during plugin construction**,
-  not on every editor open:
+- The trait contract says it is called once. `nice-plug-core-0.3.0/src/plugin.rs:170-180`
+  documents: *"Later the host may call `Editor::spawn()` to create an editor instance"* and
+  *"Queried only once immediately after the plugin instance is created. This function takes
+  `&mut self` to make it easier to move data into the `Editor` implementation."*
+- `Editor::spawn()` is the per-open entry point: `nice-plug-core-0.3.0/src/editor.rs:208-244`
+  says the returned handle *"will be dropped when the editor gets closed"* and *"The wrapper
+  guarantees that a previous handle has been dropped before this function is called again."*
+  `nice-plug-egui` implements that by spawning the egui window in `create_egui_editor`.
+- The concrete call sites confirm construction-time use:
   - CLAP: `nice-plug-0.3/src/wrapper/clap/wrapper.rs:766-770` (`.plugin.lock().editor(...)`)
     inside wrapper construction.
   - VST3: `nice-plug-0.3/src/wrapper/vst3/inner.rs:381` (same construction-time call).
@@ -57,7 +64,7 @@ Claim: `SpectralOrgasm::editor()` consumes a one-shot `initial_editor` with
 - Therefore the host lifecycle described in the readout cannot reach a second `editor()`
   call. The `unwrap()` remains a latent footgun if a future maintainer calls `editor()`
   twice, but it is **not** a host-facing panic in this stack. Per the mission, refuted
-  claims are dropped; no code change was made for A1.
+  claims are dropped; no behaviour change was made for A1.
 
 ### A2. DC-blocker caption — **CONFIRMED**
 
