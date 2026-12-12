@@ -29,7 +29,8 @@ use std::time::Duration;
 use atomic_float::AtomicF32;
 use egui::{CornerRadius, Pos2, Rect, Sense, Vec2};
 use nice_plug::context::gui::{GuiContext, ParamSetter};
-use nice_plug::prelude::FloatParam;use nice_plug_egui::baseview::HandlerError;
+use nice_plug::prelude::FloatParam;
+use nice_plug_egui::baseview::HandlerError;
 use nice_plug_egui::{Frame, NiceEguiApp};
 
 use self::analyzer::CrossoverHandle;
@@ -87,7 +88,10 @@ impl SpectralOrgasmEditor {
     ) -> Self {
         // Initialize preset manager (fail silently if unavailable)
         let preset_manager = SharedPresetManager::new().ok();
-        let preset_list = preset_manager.as_ref().and_then(|m| m.list_presets().ok()).unwrap_or_default();
+        let preset_list = preset_manager
+            .as_ref()
+            .and_then(|m| m.list_presets().ok())
+            .unwrap_or_default();
 
         Self {
             params,
@@ -130,8 +134,7 @@ impl NiceEguiApp for SpectralOrgasmEditor {
         ui.painter().rect_filled(ui.max_rect(), 0.0, th::BG_APP);
 
         // ~60 Hz updates keep the analyzer smooth without free-running the CPU.
-        ui.ctx()
-            .request_repaint_after(Duration::from_millis(16));
+        ui.ctx().request_repaint_after(Duration::from_millis(16));
 
         ui.spacing_mut().item_spacing = Vec2::new(th::GAP, th::GAP);
 
@@ -139,75 +142,79 @@ impl NiceEguiApp for SpectralOrgasmEditor {
         // individual fields freely.
         let gui = self.gui_ctx.clone();
 
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.add_space(6.0);
-            header(ui, self);
-            preset_bar(ui, self);
+        egui::Frame::new()
+            .inner_margin(egui::Margin::same(th::ROOT_MARGIN))
+            .show(ui, |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    ui.add_space(6.0);
+                    header(ui, self);
+                    preset_bar(ui, self);
 
-            let Some(gui) = gui else { return };
-            let setter = gui.param_setter();
+                    let Some(gui) = gui else { return };
+                    let setter = gui.param_setter();
 
-            let low_freq = self.params.low_freq.value();
-            let high_freq = self.params.high_freq.value();
+                    let low_freq = self.params.low_freq.value();
+                    let high_freq = self.params.high_freq.value();
 
-            // 1. Band cards.
-            ui.add_space(th::SECTION_GAP);
-            band_cards(ui, &self.params, &setter, low_freq, high_freq);
+                    // 1. Band cards.
+                    ui.add_space(th::SECTION_GAP);
+                    band_cards(ui, &self.params, &setter, low_freq, high_freq);
 
-            // 2. Integrated spectrum & crossover.
-            ui.add_space(th::SECTION_GAP);
-            let salt = ui.id().with("analyzer");
-            analyzer::show(
-                ui,
-                salt,
-                &mut self.dragging_crossover,
-                analyzer::AnalyzerInput {
-                    db_bins: &self.analyzer.db_bins,
-                    sample_rate: self.sample_rate.load(Ordering::Relaxed),
-                    setter: &setter,
-                    low: &self.params.low_freq,
-                    high: &self.params.high_freq,
-                    low_freq,
-                    high_freq,
-                },
-            );
+                    // 2. Integrated spectrum & crossover.
+                    ui.add_space(th::SECTION_GAP);
+                    let salt = ui.id().with("analyzer");
+                    analyzer::show(
+                        ui,
+                        salt,
+                        &mut self.dragging_crossover,
+                        analyzer::AnalyzerInput {
+                            db_bins: &self.analyzer.db_bins,
+                            sample_rate: self.sample_rate.load(Ordering::Relaxed),
+                            setter: &setter,
+                            low: &self.params.low_freq,
+                            high: &self.params.high_freq,
+                            low_freq,
+                            high_freq,
+                        },
+                    );
 
-            // 3. Utility rack.
-            ui.add_space(th::SECTION_GAP);
-            rack(ui, &self.params, &setter);
+                    // 3. Utility rack.
+                    ui.add_space(th::SECTION_GAP);
+                    rack(ui, &self.params, &setter);
 
-            // 4. Web-mode comb controls.
-            ui.add_space(th::SECTION_GAP);
-            let salt = ui.id().with("acc_web");
-            w::accordion_header(
-                ui,
-                salt,
-                "WEB MODE CONTROLS",
-                self.web_open,
-                th::ACCENT_WEB,
-                &mut self.web_open,
-            );
-            if self.web_open {
-                web_body(ui, &self.params, &setter);
-            }
+                    // 4. Web-mode comb controls.
+                    ui.add_space(th::SECTION_GAP);
+                    let salt = ui.id().with("acc_web");
+                    w::accordion_header(
+                        ui,
+                        salt,
+                        "WEB MODE CONTROLS",
+                        self.web_open,
+                        th::ACCENT_WEB,
+                        &mut self.web_open,
+                    );
+                    if self.web_open {
+                        web_body(ui, &self.params, &setter);
+                    }
 
-            // 5. Advanced.
-            let salt = ui.id().with("acc_advanced");
-            w::accordion_header(
-                ui,
-                salt,
-                "ADVANCED",
-                self.advanced_open,
-                th::ACCENT,
-                &mut self.advanced_open,
-            );
-            if self.advanced_open {
-                advanced_body(ui, &self.params, &setter);
-            }
+                    // 5. Advanced.
+                    let salt = ui.id().with("acc_advanced");
+                    w::accordion_header(
+                        ui,
+                        salt,
+                        "ADVANCED",
+                        self.advanced_open,
+                        th::ACCENT,
+                        &mut self.advanced_open,
+                    );
+                    if self.advanced_open {
+                        advanced_body(ui, &self.params, &setter);
+                    }
 
-            ui.add_space(th::SECTION_GAP);
-            footer(ui);
-        });
+                    ui.add_space(th::SECTION_GAP);
+                    footer(ui);
+                });
+            });
 
         // The grip lives outside the scroll area so it stays pinned to the window corner.
         ui_scale_grip(ui);
@@ -220,7 +227,8 @@ impl NiceEguiApp for SpectralOrgasmEditor {
 
 fn header(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor) {
     const H: f32 = 100.0;
-    let (rect, _response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), H), Sense::hover());
+    let (rect, _response) =
+        ui.allocate_exact_size(Vec2::new(ui.available_width(), H), Sense::hover());
     let painter = ui.painter_at(rect);
     let cx = rect.center().x;
 
@@ -269,7 +277,7 @@ fn header(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor) {
         &painter,
         Pos2::new(cx, rect.top() + 38.0),
         egui::Align2::CENTER_CENTER,
-        egui::RichText::new("3-Band Transient Shaper • by Wyz3Music")
+        egui::RichText::new("3-Band Transient Shaper • by J-HYE")
             .size(11.0)
             .color(th::TEXT_DIM),
     );
@@ -536,7 +544,9 @@ fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor) {
         &painter,
         dropdown_rect.center(),
         egui::Align2::CENTER_CENTER,
-        egui::RichText::new(&selected_name).size(10.0).color(th::TEXT_PRIMARY),
+        egui::RichText::new(&selected_name)
+            .size(10.0)
+            .color(th::TEXT_PRIMARY),
     );
 
     // The list hangs below the field. Its height is trimmed to whatever room is left
@@ -546,7 +556,10 @@ fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor) {
     let max_list_h = (ui.clip_rect().bottom() - list_top - 8.0).max(item_h);
     let list_rect = Rect::from_min_size(
         Pos2::new(dropdown_rect.left(), list_top),
-        Vec2::new(dropdown_w, (editor.preset_list.len() as f32 * item_h).min(max_list_h)),
+        Vec2::new(
+            dropdown_w,
+            (editor.preset_list.len() as f32 * item_h).min(max_list_h),
+        ),
     );
 
     // A press outside the bar and its open list dismisses the dropdown.
@@ -561,8 +574,10 @@ fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor) {
 
     // Dropdown list (painted on a popup layer so it renders above later sections).
     if editor.preset_dropdown_open && manager.is_some() {
-        let layer_id =
-            egui::LayerId::new(egui::Order::Foreground, ui.id().with("preset_dropdown_list"));
+        let layer_id = egui::LayerId::new(
+            egui::Order::Foreground,
+            ui.id().with("preset_dropdown_list"),
+        );
         let list_painter = ui.ctx().layer_painter(layer_id);
         list_painter.rect_filled(list_rect, th::RADIUS_SM, th::BG_PANEL);
         list_painter.rect_stroke(
@@ -580,11 +595,8 @@ fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor) {
             if !list_rect.contains_rect(item_rect) {
                 break; // no visible room left for this entry
             }
-            let item_resp = ui.interact(
-                item_rect,
-                ui.id().with(("preset_item", i)),
-                Sense::click(),
-            );
+            let item_resp =
+                ui.interact(item_rect, ui.id().with(("preset_item", i)), Sense::click());
             let item_bg = if item_resp.hovered() {
                 th::ACCENT.linear_multiply(0.15)
             } else {
@@ -608,7 +620,9 @@ fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor) {
                 &list_painter,
                 Pos2::new(item_rect.left() + 6.0, item_rect.center().y),
                 egui::Align2::LEFT_CENTER,
-                egui::RichText::new(&info.name).size(9.5).color(th::TEXT_PRIMARY),
+                egui::RichText::new(&info.name)
+                    .size(9.5)
+                    .color(th::TEXT_PRIMARY),
             );
         }
     }
@@ -702,7 +716,11 @@ fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor) {
     } else {
         th::BG_INSET
     };
-    let del_border = if del_enabled { th::BORDER } else { th::TEXT_DIM };
+    let del_border = if del_enabled {
+        th::BORDER
+    } else {
+        th::TEXT_DIM
+    };
     painter.rect_filled(del_rect, th::RADIUS_SM, del_bg);
     painter.rect_stroke(
         del_rect,
@@ -718,13 +736,18 @@ fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor) {
         egui::RichText::new("DELETE")
             .size(10.0)
             .strong()
-            .color(if del_enabled { th::TEXT_PRIMARY } else { th::TEXT_DIM }),
+            .color(if del_enabled {
+                th::TEXT_PRIMARY
+            } else {
+                th::TEXT_DIM
+            }),
     );
 
     if del_enabled && del_resp.clicked() {
-        if let (Some(m), Some(filename)) =
-            (editor.preset_manager.as_ref(), editor.preset_selected.as_ref())
-        {
+        if let (Some(m), Some(filename)) = (
+            editor.preset_manager.as_ref(),
+            editor.preset_selected.as_ref(),
+        ) {
             if m.delete_preset(filename).is_ok() {
                 editor.preset_selected = None;
                 if let Ok(list) = m.list_presets() {
@@ -749,7 +772,11 @@ fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor) {
     } else {
         th::BG_INSET
     };
-    let import_border = if manager.is_some() { th::BORDER } else { th::TEXT_DIM };
+    let import_border = if manager.is_some() {
+        th::BORDER
+    } else {
+        th::TEXT_DIM
+    };
     painter.rect_filled(import_rect, th::RADIUS_SM, import_bg);
     painter.rect_stroke(
         import_rect,
@@ -765,7 +792,11 @@ fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor) {
         egui::RichText::new("IMPORT")
             .size(10.0)
             .strong()
-            .color(if manager.is_some() { th::TEXT_PRIMARY } else { th::TEXT_DIM }),
+            .color(if manager.is_some() {
+                th::TEXT_PRIMARY
+            } else {
+                th::TEXT_DIM
+            }),
     );
 
     if import_hot && import_resp.clicked() {
@@ -783,7 +814,6 @@ fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor) {
         }
     }
 }
-
 
 fn band_cards(
     ui: &mut egui::Ui,
@@ -876,7 +906,10 @@ fn rack(ui: &mut egui::Ui, params: &SpectralOrgasmParams, setter: &ParamSetter) 
 
     let columns = [0usize, 1, 2].map(|i| {
         Rect::from_min_size(
-            Pos2::new(rect.left() + margin + i as f32 * (col_w + w::COLUMN_GAP), inner_top),
+            Pos2::new(
+                rect.left() + margin + i as f32 * (col_w + w::COLUMN_GAP),
+                inner_top,
+            ),
             Vec2::new(col_w, col_h),
         )
     });
@@ -1153,4 +1186,3 @@ fn heading(text: &str) -> egui::RichText {
 fn heading_colored(text: &str, color: egui::Color32) -> egui::RichText {
     egui::RichText::new(text).size(10.0).strong().color(color)
 }
-

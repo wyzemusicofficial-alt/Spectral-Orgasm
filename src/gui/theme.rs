@@ -75,6 +75,8 @@ pub const MARGIN: i8 = 12;
 pub const GAP: f32 = 10.0;
 /// Vertical gap between major sections.
 pub const SECTION_GAP: f32 = 10.0;
+/// Breathing room between the window edge and the interface.
+pub const ROOT_MARGIN: i8 = 14;
 
 // ── Frames ────────────────────────────────────────────────────────────────────
 
