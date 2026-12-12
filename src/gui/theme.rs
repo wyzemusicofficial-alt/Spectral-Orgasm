@@ -14,6 +14,8 @@ pub const BG_PANEL: Color32 = Color32::from_rgb(0x0F, 0x13, 0x1D);
 pub const BG_HEADER: Color32 = Color32::from_rgb(0x0D, 0x10, 0x18);
 /// Recessed surface: readout pills, value badges, graph canvas.
 pub const BG_INSET: Color32 = Color32::from_rgb(0x0A, 0x0E, 0x16);
+/// Hover fill for inset controls that sit on `BG_INSET` (preset dropdown, menu rows).
+pub const BG_INSET_HOT: Color32 = Color32::from_rgb(0x1A, 0x1E, 0x2A);
 /// Graph plotting area, darker still so the spectrum reads clearly.
 pub const BG_GRAPH: Color32 = Color32::from_rgb(0x06, 0x09, 0x0F);
 
@@ -66,8 +68,6 @@ pub const TEXT_DIM: Color32 = Color32::from_rgb(0x47, 0x55, 0x69);
 
 // ── Metrics ───────────────────────────────────────────────────────────────────
 
-/// Corner radius shared by every panel, card and accordion body.
-pub const RADIUS: u8 = 8;
 /// Corner radius for small controls (buttons, pills, badges).
 pub const RADIUS_SM: u8 = 5;
 /// Inner padding of a standard panel.
@@ -115,6 +115,25 @@ pub const BRACKET_INSET: f32 = 4.0;
 pub const SCANLINE_TINT: Color32 = Color32::from_rgba_premultiplied(0x06, 0x06, 0x06, 0x06);
 pub const SCANLINE_GAP: f32 = 4.0;
 
+/// Footer: length of the accent tick overlaid on the hairline rule.
+pub const FOOTER_TICK_LEN: f32 = 96.0;
+
+// ── Analyzer plot ─────────────────────────────────────────────────────────────
+
+/// Faint dB/frequency grid lines across the spectrum plot canvas.
+pub const PLOT_GRID: Color32 = Color32::from_rgba_premultiplied(0x18, 0x1F, 0x30, 0x60);
+/// The 0 dB reference line, tinted cyan so the eye can anchor on it.
+pub const PLOT_ZERO: Color32 = Color32::from_rgba_premultiplied(0x2A, 0x60, 0x80, 0x90);
+/// Translucent backing behind the crossover frequency readout pills.
+/// Premultiplied form of sRGBA `(0x08, 0x0B, 0x14)` at 80 % — `from_rgba_unmultiplied`
+/// is not `const`, so the product is written out here.
+pub const FREQ_LABEL_BG: Color32 = Color32::from_rgba_premultiplied(0x06, 0x09, 0x10, 0xCC);
+
+/// Crossover handle bloom: a faint, wider disc under the handle's halo disc, in the
+/// band colour — the circle equivalent of the knob's stacked arc halos.
+pub const HANDLE_BLOOM_R: f32 = 17.0;
+pub const HANDLE_BLOOM_ALPHA: f32 = 0.04;
+
 // ── Knobs ─────────────────────────────────────────────────────────────────────
 
 /// Glass disc: slightly lighter at the centre, falling off to the chassis black.
@@ -158,15 +177,18 @@ pub const KNOB_HOT_GAIN: f32 = 1.7;
 // ── Frames ────────────────────────────────────────────────────────────────────
 
 /// Frame whose bottom corners are squared off: the body of an opened accordion.
+///
+/// Uses the HUD border (`NEON_BORDER`, `HUD_RADIUS`) so it joins the header bar above
+/// it: both square off the seam and share the same edge colour.
 pub fn attached_bottom() -> Frame {
     Frame::new()
         .fill(BG_PANEL)
-        .stroke(Stroke::new(1.0, BORDER))
+        .stroke(Stroke::new(1.0, NEON_BORDER))
         .corner_radius(CornerRadius {
             nw: 0,
             ne: 0,
-            sw: RADIUS,
-            se: RADIUS,
+            sw: HUD_RADIUS,
+            se: HUD_RADIUS,
         })
         .inner_margin(Margin::same(MARGIN))
 }
@@ -303,28 +325,42 @@ pub fn scanlines(painter: &Painter, rect: Rect) {
     }
 }
 
-/// 1 px HUD border, faint inner glow and corner brackets around an already-filled surface.
-///
-/// `border` is the neutral edge; `accent` tints the glow and (via `bracket`) the ticks.
-pub fn hud_surface(painter: &Painter, rect: Rect, border: Color32, accent: Color32, bracket: Color32) {
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same(HUD_RADIUS),
-        Stroke::new(1.0, border),
-        egui::StrokeKind::Middle,
-    );
+/// 1 px HUD border, faint inner glow and accent lip around an already-filled surface,
+/// with an explicit corner radius, for surfaces that butt against another one (an open
+/// accordion header squares its bottom corners off against the body below).
+pub fn hud_surface_with_radius(
+    painter: &Painter,
+    rect: Rect,
+    radius: CornerRadius,
+    border: Color32,
+    accent: Color32,
+) {
+    let wash_radius = CornerRadius {
+        nw: radius.nw.saturating_sub(1),
+        ne: radius.ne.saturating_sub(1),
+        sw: radius.sw.saturating_sub(1),
+        se: radius.se.saturating_sub(1),
+    };
+    painter.rect_stroke(rect, radius, Stroke::new(1.0, border), egui::StrokeKind::Middle);
     painter.rect_stroke(
         rect.shrink(HUD_GLOW_INSET),
-        CornerRadius::same(HUD_RADIUS.saturating_sub(1)),
+        wash_radius,
         Stroke::new(3.0, accent.linear_multiply(HUD_GLOW_WASH)),
         egui::StrokeKind::Inside,
     );
     painter.rect_stroke(
         rect.shrink(1.5),
-        CornerRadius::same(HUD_RADIUS),
+        radius,
         Stroke::new(1.0, accent.linear_multiply(HUD_GLOW_LIP)),
         egui::StrokeKind::Inside,
     );
+}
+
+/// [`hud_surface_with_radius`] at the standard `HUD_RADIUS`, plus corner brackets.
+///
+/// `border` is the neutral edge; `accent` tints the glow and (via `bracket`) the ticks.
+pub fn hud_surface(painter: &Painter, rect: Rect, border: Color32, accent: Color32, bracket: Color32) {
+    hud_surface_with_radius(painter, rect, CornerRadius::same(HUD_RADIUS), border, accent);
     corner_brackets(painter, rect, bracket);
 }
 

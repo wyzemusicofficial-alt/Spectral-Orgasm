@@ -598,13 +598,13 @@ pub fn accordion_header(
     let painter = ui.painter_at(rect);
     let rounding = if open {
         CornerRadius {
-            nw: th::RADIUS,
-            ne: th::RADIUS,
+            nw: th::HUD_RADIUS,
+            ne: th::HUD_RADIUS,
             sw: 0,
             se: 0,
         }
     } else {
-        CornerRadius::same(th::RADIUS)
+        CornerRadius::same(th::HUD_RADIUS)
     };
 
     let fill = if response.hovered() {
@@ -613,12 +613,7 @@ pub fn accordion_header(
         th::BG_HEADER
     };
     painter.rect_filled(rect, rounding, fill);
-    painter.rect_stroke(
-        rect,
-        rounding,
-        egui::Stroke::new(1.0, th::BORDER),
-        egui::StrokeKind::Middle,
-    );
+    th::hud_surface_with_radius(&painter, rect, rounding, th::NEON_BORDER, accent);
 
     let cy = rect.center().y;
     let text_color = if open { accent } else { th::TEXT_MUTED };

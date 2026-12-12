@@ -309,18 +309,26 @@ fn gui_scale_menu(ui: &mut egui::Ui, anchor: &Rect, editor: &mut SpectralOrgasmE
         .show(ui.ctx(), |ui| {
             egui::Frame::new()
                 .fill(th::BG_PANEL)
-                .stroke(egui::Stroke::new(1.0, th::ACCENT.linear_multiply(0.45)))
-                .corner_radius(th::RADIUS_SM)
+                .stroke(egui::Stroke::new(1.0, th::NEON_BORDER))
+                .corner_radius(th::HUD_RADIUS)
                 .inner_margin(egui::Margin::same(8))
                 .show(ui, |ui| {
                     ui.set_width(168.0);
                     ui.spacing_mut().item_spacing.y = 2.0;
 
-                    ui.label(
+                    let heading = ui.label(
                         egui::RichText::new("GUI SCALE")
                             .size(9.0)
                             .strong()
                             .color(th::TEXT_DIM),
+                    );
+                    // Short accent tick under the heading, echoing the footer rule.
+                    ui.painter().line_segment(
+                        [
+                            Pos2::new(heading.rect.left(), heading.rect.bottom() + 1.0),
+                            Pos2::new(heading.rect.left() + 28.0, heading.rect.bottom() + 1.0),
+                        ],
+                        egui::Stroke::new(1.0, th::ACCENT.linear_multiply(0.6)),
                     );
                     ui.add_space(2.0);
 
@@ -329,18 +337,23 @@ fn gui_scale_menu(ui: &mut egui::Ui, anchor: &Rect, editor: &mut SpectralOrgasmE
                         let text = egui::RichText::new(format!("{:.0}%", step * 100.0))
                             .size(10.5)
                             .color(if selected {
-                                th::TEXT_PRIMARY
+                                th::ACCENT
                             } else {
                                 th::TEXT_MUTED
                             });
                         let fill = if selected {
-                            th::ACCENT.linear_multiply(0.1)
+                            th::ACCENT.linear_multiply(0.12)
                         } else {
                             th::BG_INSET
                         };
+                        let border = if selected {
+                            egui::Stroke::new(1.0, th::ACCENT.linear_multiply(0.45))
+                        } else {
+                            egui::Stroke::NONE
+                        };
                         let button = egui::Button::new(text)
                             .fill(fill)
-                            .stroke(egui::Stroke::NONE)
+                            .stroke(border)
                             .selected(selected)
                             .min_size(Vec2::new(ui.available_width(), 20.0));
 
@@ -452,15 +465,17 @@ fn ui_scale_grip(ui: &mut egui::Ui) {
 /// The dropdown list is painted on an egui popup layer so it renders above the band
 /// cards and analyzer that follow later in the UI pass.
 fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor, rect: Rect) {
-    const RADIUS: f32 = 4.0;
-
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, RADIUS, th::BG_PANEL);
-    painter.rect_stroke(
+    painter.rect_filled(rect, CornerRadius::same(th::HUD_RADIUS), th::BG_PANEL);
+    // Brackets are skipped here: the strip is only 36 px tall and the dropdown starts at
+    // an 8 px margin, so corner ticks would collide with the controls. The neutral edge
+    // plus the accent lip is enough to tie it to the other HUD surfaces.
+    th::hud_surface_with_radius(
+        &painter,
         rect,
-        RADIUS,
-        egui::Stroke::new(1.0, th::BORDER),
-        egui::StrokeKind::Middle,
+        CornerRadius::same(th::HUD_RADIUS),
+        th::NEON_BORDER,
+        th::ACCENT,
     );
 
     let bar_resp = ui.interact(rect, ui.id().with("preset_bar"), Sense::click());
@@ -506,15 +521,24 @@ fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor, rect: Rect) 
     } else if editor.preset_dropdown_open {
         th::ACCENT.linear_multiply(0.2)
     } else if dropdown_resp.hovered() {
-        egui::Color32::from_rgb(0x1A, 0x1E, 0x2A)
+        th::BG_INSET_HOT
     } else {
         th::BG_INSET
     };
-    painter.rect_filled(dropdown_rect, th::RADIUS_SM, dropdown_bg);
+    let dropdown_border = if editor.preset_dropdown_open {
+        th::ACCENT.linear_multiply(0.6)
+    } else {
+        th::NEON_BORDER
+    };
+    painter.rect_filled(
+        dropdown_rect,
+        CornerRadius::same(th::HUD_RADIUS),
+        dropdown_bg,
+    );
     painter.rect_stroke(
         dropdown_rect,
-        th::RADIUS_SM,
-        egui::Stroke::new(1.0, th::BORDER),
+        CornerRadius::same(th::HUD_RADIUS),
+        egui::Stroke::new(1.0, dropdown_border),
         egui::StrokeKind::Middle,
     );
     th::paint_text(
@@ -557,11 +581,15 @@ fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor, rect: Rect) 
             ui.id().with("preset_dropdown_list"),
         );
         let list_painter = ui.ctx().layer_painter(layer_id);
-        list_painter.rect_filled(list_rect, th::RADIUS_SM, th::BG_PANEL);
+        list_painter.rect_filled(
+            list_rect,
+            CornerRadius::same(th::HUD_RADIUS),
+            th::BG_PANEL,
+        );
         list_painter.rect_stroke(
             list_rect,
-            th::RADIUS_SM,
-            egui::Stroke::new(1.0, th::BORDER),
+            CornerRadius::same(th::HUD_RADIUS),
+            egui::Stroke::new(1.0, th::ACCENT.linear_multiply(0.45)),
             egui::StrokeKind::Middle,
         );
 
@@ -622,7 +650,7 @@ fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor, rect: Rect) 
     let input_border = if input_resp.has_focus() {
         th::ACCENT
     } else {
-        th::BORDER
+        th::NEON_BORDER
     };
     painter.rect_stroke(
         input_rect,
@@ -644,11 +672,16 @@ fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor, rect: Rect) 
     } else {
         th::BG_INSET
     };
-    painter.rect_filled(save_rect, th::RADIUS_SM, save_bg);
+    let save_border = if manager.is_some() {
+        th::ACCENT
+    } else {
+        th::TEXT_DIM
+    };
+    painter.rect_filled(save_rect, CornerRadius::same(th::HUD_RADIUS), save_bg);
     painter.rect_stroke(
         save_rect,
-        th::RADIUS_SM,
-        egui::Stroke::new(1.0, th::ACCENT),
+        CornerRadius::same(th::HUD_RADIUS),
+        egui::Stroke::new(1.0, save_border),
         egui::StrokeKind::Middle,
     );
     th::paint_text(
@@ -695,14 +728,14 @@ fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor, rect: Rect) 
         th::BG_INSET
     };
     let del_border = if del_enabled {
-        th::BORDER
+        th::NEON_BORDER
     } else {
         th::TEXT_DIM
     };
-    painter.rect_filled(del_rect, th::RADIUS_SM, del_bg);
+    painter.rect_filled(del_rect, CornerRadius::same(th::HUD_RADIUS), del_bg);
     painter.rect_stroke(
         del_rect,
-        th::RADIUS_SM,
+        CornerRadius::same(th::HUD_RADIUS),
         egui::Stroke::new(1.0, del_border),
         egui::StrokeKind::Middle,
     );
@@ -751,14 +784,14 @@ fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor, rect: Rect) 
         th::BG_INSET
     };
     let import_border = if manager.is_some() {
-        th::BORDER
+        th::NEON_BORDER
     } else {
         th::TEXT_DIM
     };
-    painter.rect_filled(import_rect, th::RADIUS_SM, import_bg);
+    painter.rect_filled(import_rect, CornerRadius::same(th::HUD_RADIUS), import_bg);
     painter.rect_stroke(
         import_rect,
-        th::RADIUS_SM,
+        CornerRadius::same(th::HUD_RADIUS),
         egui::Stroke::new(1.0, import_border),
         egui::StrokeKind::Middle,
     );
@@ -1128,6 +1161,20 @@ fn advanced_body(ui: &mut egui::Ui, params: &SpectralOrgasmParams, setter: &Para
 fn footer(ui: &mut egui::Ui) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 20.0), Sense::hover());
     let painter = ui.painter_at(rect);
+
+    // Neon finish: a hairline rule along the top edge, with a short accent tick at the
+    // start. Both live inside the footer's own 20 px band; the text is untouched.
+    painter.line_segment(
+        [Pos2::new(rect.left(), rect.top()), Pos2::new(rect.right(), rect.top())],
+        egui::Stroke::new(1.0, th::NEON_BORDER),
+    );
+    painter.line_segment(
+        [
+            Pos2::new(rect.left(), rect.top()),
+            Pos2::new(rect.left() + th::FOOTER_TICK_LEN, rect.top()),
+        ],
+        egui::Stroke::new(1.0, th::ACCENT.linear_multiply(0.4)),
+    );
 
     th::paint_text(
         ui,

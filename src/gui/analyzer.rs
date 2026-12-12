@@ -95,12 +95,13 @@ pub fn show(
     let (panel, _) = ui.allocate_exact_size(Vec2::new(width, PANEL_H), egui::Sense::hover());
 
     let painter = ui.painter_at(panel);
-    painter.rect_filled(panel, CornerRadius::same(th::RADIUS), th::BG_PANEL);
-    painter.rect_stroke(
+    painter.rect_filled(panel, CornerRadius::same(th::HUD_RADIUS), th::BG_PANEL);
+    th::hud_surface(
+        &painter,
         panel,
-        CornerRadius::same(th::RADIUS),
-        egui::Stroke::new(1.0, th::BORDER),
-        egui::StrokeKind::Middle,
+        th::NEON_BORDER,
+        th::ACCENT,
+        th::ACCENT.linear_multiply(0.4),
     );
 
     draw_header(ui, &painter, panel, &input);
@@ -110,11 +111,11 @@ pub fn show(
         Pos2::new(panel.left() + 10.0, panel.top() + 30.0),
         Pos2::new(panel.right() - 10.0, panel.bottom() - 10.0),
     );
-    painter.rect_filled(graph, 6.0, th::BG_GRAPH);
+    painter.rect_filled(graph, CornerRadius::same(th::HUD_RADIUS), th::BG_GRAPH);
     painter.rect_stroke(
         graph,
-        6.0,
-        egui::Stroke::new(1.0, th::BORDER),
+        CornerRadius::same(th::HUD_RADIUS),
+        egui::Stroke::new(1.0, th::NEON_BORDER),
         egui::StrokeKind::Middle,
     );
 
@@ -125,7 +126,7 @@ pub fn show(
     );
     let axis = Axis::new(plot);
 
-    draw_grid(&painter, graph, plot, &axis);
+    draw_grid(ui, &painter, graph, plot, &axis);
     draw_spectrum(&painter, plot, &axis, input.db_bins, input.sample_rate);
     draw_crossover_curves(
         &painter,
@@ -173,12 +174,12 @@ fn draw_header(ui: &Ui, painter: &egui::Painter, panel: Rect, input: &AnalyzerIn
     let mut x = panel.right() - 12.0;
     for (text, color) in readouts.iter().rev() {
         let w = painter.layout_no_wrap(text.clone(), font.clone(), *color).size().x;
-        painter.text(
+        th::paint_text(
+            ui,
+            painter,
             Pos2::new(x - w, y),
             egui::Align2::LEFT_CENTER,
-            text,
-            font.clone(),
-            *color,
+            egui::RichText::new(text.as_str()).size(9.5).color(*color),
         );
         x -= w + 18.0;
     }
@@ -186,8 +187,8 @@ fn draw_header(ui: &Ui, painter: &egui::Painter, panel: Rect, input: &AnalyzerIn
 
 // ── Grid ──────────────────────────────────────────────────────────────────────
 
-fn draw_grid(painter: &egui::Painter, graph: Rect, plot: Rect, axis: &Axis) {
-    let grid = egui::Stroke::new(0.4, Color32::from_rgba_premultiplied(0x18, 0x1F, 0x30, 0x60));
+fn draw_grid(ui: &Ui, painter: &egui::Painter, graph: Rect, plot: Rect, axis: &Axis) {
+    let grid = egui::Stroke::new(0.4, th::PLOT_GRID);
 
     for db in [6.0, 0.0, -12.0, -24.0, -36.0, -48.0, -60.0] {
         let y = axis.y_of(db);
@@ -195,7 +196,7 @@ fn draw_grid(painter: &egui::Painter, graph: Rect, plot: Rect, axis: &Axis) {
         painter.line_segment(
             [Pos2::new(plot.left(), y), Pos2::new(plot.right(), y)],
             if zero {
-                egui::Stroke::new(0.8, Color32::from_rgba_premultiplied(0x2A, 0x60, 0x80, 0x90))
+                egui::Stroke::new(0.8, th::PLOT_ZERO)
             } else {
                 grid
             },
@@ -206,16 +207,16 @@ fn draw_grid(painter: &egui::Painter, graph: Rect, plot: Rect, axis: &Axis) {
         } else {
             format!("{db:.0}")
         };
-        painter.text(
+        th::paint_text(
+            ui,
+            painter,
             Pos2::new(graph.right() - 30.0, y),
             egui::Align2::LEFT_CENTER,
-            label,
-            egui::FontId::proportional(8.5),
-            if zero {
+            egui::RichText::new(label).size(8.5).color(if zero {
                 th::TEXT_PRIMARY
             } else {
                 th::TEXT_DIM
-            },
+            }),
         );
     }
 
@@ -228,12 +229,12 @@ fn draw_grid(painter: &egui::Painter, graph: Rect, plot: Rect, axis: &Axis) {
     }
 
     for (freq, label) in [(20.0, "20"), (100.0, "100"), (1_000.0, "1k"), (10_000.0, "10k")] {
-        painter.text(
+        th::paint_text(
+            ui,
+            painter,
             Pos2::new(axis.x_of(freq), graph.bottom() - 4.0),
             egui::Align2::CENTER_BOTTOM,
-            label,
-            egui::FontId::proportional(8.5),
-            th::TEXT_DIM,
+            egui::RichText::new(label).size(8.5).color(th::TEXT_DIM),
         );
     }
 }
@@ -286,22 +287,7 @@ fn draw_spectrum(
         mesh.add_triangle(i, i + 2, i + 3);
     }
     painter.add(Shape::mesh(mesh));
-    painter.add(path(
-        points,
-        false,
-        Color32::TRANSPARENT,
-        egui::Stroke::new(1.2, th::ACCENT.linear_multiply(0.5)),
-    ));
-}
-
-/// Build a stroked/filled path shape.
-fn path(points: Vec<Pos2>, closed: bool, fill: Color32, stroke: egui::Stroke) -> Shape {
-    Shape::Path(egui::epaint::PathShape {
-        points,
-        closed,
-        fill,
-        stroke: stroke.into(),
-    })
+    th::glow_stroke(painter, &points, th::ACCENT.linear_multiply(0.5), 1.2);
 }
 
 // ── Crossover response curves ─────────────────────────────────────────────────
@@ -371,18 +357,7 @@ fn draw_crossover_curves(
     }
 
     for (points, color) in curves {
-        painter.add(path(
-            points.clone(),
-            false,
-            Color32::TRANSPARENT,
-            egui::Stroke::new(5.0, color.linear_multiply(0.10)),
-        ));
-        painter.add(path(
-            points,
-            false,
-            Color32::TRANSPARENT,
-            egui::Stroke::new(1.8, color),
-        ));
+        th::glow_stroke(painter, &points, color, 1.8);
     }
 }
 
@@ -433,18 +408,23 @@ fn draw_handles(
             th::HIGH_BAND.accent,
         ),
     ] {
-        painter.text(
+        th::paint_text(
+            ui,
+            painter,
             Pos2::new(x, plot.top() + 40.0),
             egui::Align2::CENTER_CENTER,
-            text,
-            egui::FontId::proportional(10.0),
-            color.linear_multiply(0.45),
+            egui::RichText::new(text).size(10.0).color(color.linear_multiply(0.45)),
         );
     }
 
     // Handles.
     for (x, color) in [(x_low, th::LOW_BAND.accent), (x_high, th::HIGH_BAND.accent)] {
         let center = Pos2::new(x, y_cross);
+        painter.circle_filled(
+            center,
+            th::HANDLE_BLOOM_R,
+            color.linear_multiply(th::HANDLE_BLOOM_ALPHA),
+        );
         painter.circle_filled(center, 12.0, color.linear_multiply(0.06));
         painter.circle_filled(center, 8.0, th::BG_GRAPH);
         painter.circle_stroke(center, 8.0, egui::Stroke::new(2.5, color));
@@ -517,7 +497,7 @@ fn draw_freq_label(painter: &egui::Painter, center: Pos2, text: &str, color: Col
     let size = Vec2::new(galley.size().x + 8.0, galley.size().y + 4.0);
 
     let rect = Rect::from_center_size(center, size);
-    painter.rect_filled(rect, 3.0, Color32::from_rgba_unmultiplied(0x08, 0x0B, 0x14, 0xCC));
+    painter.rect_filled(rect, 3.0, th::FREQ_LABEL_BG);
     painter.galley(rect.left_top() + Vec2::new(4.0, 2.0), galley, color);
 }
 
