@@ -109,6 +109,7 @@ The three prompt files are **on disk but untracked/excluded**, not committed.
 ## 2. Current commit graph
 
 ```
+34dc7b1 fix(dsp): interpolate and glide web-mode comb delay
 a1c9e47 docs: refresh stale Slint-era documentation
 270d80e ci: run build, tests, benches and clippy on Windows
 c090e98 perf(spectrum): replace O(n) front-drain with a fixed ring
@@ -133,6 +134,7 @@ Backup of the pre-correction branch: `backup/hardening-pre-correction`
 | `cargo test` | **33 passing**: 29 lib + 1 golden + 2 robustness + 1 RT-alloc |
 | `cargo bench --no-run` | pass |
 | `cargo xtask bundle spectral_orgasm --release` | pass |
+| `cargo xtask bundle` after B1 | pass; CLAP + VST3 refreshed in `target/bundled/` |
 | `cargo clippy --all-targets` | clean |
 | `cargo fmt --check` | **not clean** — pre-existing formatting diffs in `src/bin/preview.rs`, `src/dsp/chain.rs`, `src/dsp/transientshaper.rs`. Not changed; fmt is not in CI yet. |
 | Fresh worktree at `pre-hardening` | `cargo build` pass |

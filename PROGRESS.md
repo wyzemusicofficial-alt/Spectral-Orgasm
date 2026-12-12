@@ -31,6 +31,7 @@ Pre-hardening baseline: `4bd22ce` — tag `pre-hardening`
 | `c090e98` | `perf(spectrum): replace O(n) front-drain with a fixed ring` |
 | `270d80e` | `ci: run build, tests, benches and clippy on Windows` |
 | `a1c9e47` | `docs: refresh stale Slint-era documentation` |
+| `34dc7b1` | `fix(dsp): interpolate and glide web-mode comb delay` (B1) |
 
 The pre-correction branch is preserved as `backup/hardening-pre-correction`
 (tag `backup/pre-correction-hardening`) if anything needs to be recovered.
