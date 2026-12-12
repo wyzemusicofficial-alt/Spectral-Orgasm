@@ -4,7 +4,7 @@
 // framing and text helpers. Every other GUI module builds on these so panels, cards and
 // widgets stay visually consistent instead of each one inventing its own margins.
 
-use egui::{Color32, CornerRadius, Frame, Margin, Mesh, Painter, Pos2, Rect, Shape, Stroke};
+use egui::{Color32, CornerRadius, Frame, Margin, Mesh, Painter, Pos2, Rect, Shape, Stroke, Ui, Vec2};
 
 // ── Surfaces ──────────────────────────────────────────────────────────────────
 
@@ -86,8 +86,18 @@ pub const BG_TOP: Color32 = Color32::from_rgb(0x05, 0x07, 0x0C);
 pub const BG_BOTTOM: Color32 = Color32::from_rgb(0x0A, 0x0E, 0x17);
 
 /// Resting 1 px border of a HUD surface.
-#[allow(dead_code)] // Phase 3: panels, cards, accordions
 pub const NEON_BORDER: Color32 = Color32::from_rgb(0x1E, 0x3A, 0x4D);
+
+/// HUD panels use sharper corners than the legacy cards.
+pub const HUD_RADIUS: u8 = 4;
+/// Inner-glow wash and lip, as multipliers of the surface accent.
+pub const HUD_GLOW_WASH: f32 = 0.05;
+pub const HUD_GLOW_LIP: f32 = 0.16;
+pub const HUD_GLOW_INSET: f32 = 3.0;
+
+/// Title bloom: offset copies of the wordmark at this alpha.
+pub const TITLE_GLOW_ALPHA: f32 = 0.22;
+pub const TITLE_GLOW_RADIUS: f32 = 1.5;
 
 /// Fake bloom: each halo layer multiplies the accent's opacity by this much. Two halo
 /// layers plus the core stroke is the budget — dense paths must not stack more.
@@ -102,7 +112,6 @@ pub const BRACKET_WIDTH: f32 = 1.0;
 pub const BRACKET_INSET: f32 = 4.0;
 
 /// Procedural scanline tint: white at ≈2.4 % alpha, safely under the 4 % ceiling.
-#[allow(dead_code)] // Phase 3: optional chassis texture
 pub const SCANLINE_TINT: Color32 = Color32::from_rgba_premultiplied(0x06, 0x06, 0x06, 0x06);
 pub const SCANLINE_GAP: f32 = 4.0;
 
@@ -267,7 +276,6 @@ pub fn vertical_gradient(painter: &Painter, rect: Rect, top: Color32, bottom: Co
 }
 
 /// Four short L-shaped ticks just inside the corners of `rect`, in place of a heavy box.
-#[allow(dead_code)] // Phase 3: band cards and panels
 pub fn corner_brackets(painter: &Painter, rect: Rect, color: Color32) {
     let r = rect.shrink(BRACKET_INSET);
     let len = BRACKET_LEN.min(r.width() * 0.25).min(r.height() * 0.25);
@@ -284,7 +292,6 @@ pub fn corner_brackets(painter: &Painter, rect: Rect, color: Color32) {
 }
 
 /// Faint procedural scanlines across `rect`. Optional chassis texture, kept sub-4 %.
-#[allow(dead_code)] // Phase 3: optional backdrop texture
 pub fn scanlines(painter: &Painter, rect: Rect) {
     let mut y = rect.top();
     while y < rect.bottom() {
@@ -294,4 +301,49 @@ pub fn scanlines(painter: &Painter, rect: Rect) {
         );
         y += SCANLINE_GAP;
     }
+}
+
+/// 1 px HUD border, faint inner glow and corner brackets around an already-filled surface.
+///
+/// `border` is the neutral edge; `accent` tints the glow and (via `bracket`) the ticks.
+pub fn hud_surface(painter: &Painter, rect: Rect, border: Color32, accent: Color32, bracket: Color32) {
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(HUD_RADIUS),
+        Stroke::new(1.0, border),
+        egui::StrokeKind::Middle,
+    );
+    painter.rect_stroke(
+        rect.shrink(HUD_GLOW_INSET),
+        CornerRadius::same(HUD_RADIUS.saturating_sub(1)),
+        Stroke::new(3.0, accent.linear_multiply(HUD_GLOW_WASH)),
+        egui::StrokeKind::Inside,
+    );
+    painter.rect_stroke(
+        rect.shrink(1.5),
+        CornerRadius::same(HUD_RADIUS),
+        Stroke::new(1.0, accent.linear_multiply(HUD_GLOW_LIP)),
+        egui::StrokeKind::Inside,
+    );
+    corner_brackets(painter, rect, bracket);
+}
+
+/// Paint a wordmark with a soft bloom: four low-alpha offset copies, then the text.
+pub fn glow_text(
+    ui: &Ui,
+    painter: &Painter,
+    pos: Pos2,
+    align: egui::Align2,
+    text: egui::RichText,
+    glow: Color32,
+) -> Rect {
+    for offset in [
+        Vec2::new(-TITLE_GLOW_RADIUS, 0.0),
+        Vec2::new(TITLE_GLOW_RADIUS, 0.0),
+        Vec2::new(0.0, -TITLE_GLOW_RADIUS),
+        Vec2::new(0.0, TITLE_GLOW_RADIUS),
+    ] {
+        paint_text(ui, painter, pos + offset, align, text.clone().color(glow));
+    }
+    paint_text(ui, painter, pos, align, text)
 }

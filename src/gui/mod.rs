@@ -132,11 +132,17 @@ impl NiceEguiApp for SpectralOrgasmEditor {
         self.analyzer.process_fft();
 
         th::vertical_gradient(ui.painter(), ui.max_rect(), th::BG_TOP, th::BG_BOTTOM);
+        // Very faint chassis texture. Panels paint over it, so it only shows in the gutters.
+        th::scanlines(ui.painter(), ui.max_rect());
 
         // ~60 Hz updates keep the analyzer smooth without free-running the CPU.
         ui.ctx().request_repaint_after(Duration::from_millis(16));
 
-        ui.spacing_mut().item_spacing = Vec2::new(th::GAP, th::GAP);
+        ui.spacing_mut().item_spacing = Vec2::new(th::GAP, 0.0);
+        // Layout budget: the page must fit the default window without a scrollbar.
+        // At 100 % the content viewport ends at y = 806 (BASE_HEIGHT minus window chrome
+        // and ROOT_MARGIN), so the footer bottom must stay at or above that. Vertical
+        // rhythm comes from explicit `add_space` calls because item_spacing.y is 0.
 
         // Clone so the parameter setter no longer borrows `self`; widgets then borrow
         // individual fields freely.
@@ -146,9 +152,7 @@ impl NiceEguiApp for SpectralOrgasmEditor {
             .inner_margin(egui::Margin::same(th::ROOT_MARGIN))
             .show(ui, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
-                    ui.add_space(6.0);
                     header(ui, self);
-                    preset_bar(ui, self);
 
                     let Some(gui) = gui else { return };
                     let setter = gui.param_setter();
@@ -198,6 +202,7 @@ impl NiceEguiApp for SpectralOrgasmEditor {
                     }
 
                     // 5. Advanced.
+                    ui.add_space(6.0);
                     let salt = ui.id().with("acc_advanced");
                     w::accordion_header(
                         ui,
@@ -226,34 +231,36 @@ impl NiceEguiApp for SpectralOrgasmEditor {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 fn header(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor) {
-    const H: f32 = 100.0;
+    const H: f32 = 48.0;
     let (rect, _response) =
         ui.allocate_exact_size(Vec2::new(ui.available_width(), H), Sense::hover());
     let painter = ui.painter_at(rect);
-    let cx = rect.center().x;
 
-    // The title doubles as the GUI-scale menu button (Serum's logo menu equivalent).
-    // The text is laid out first so the ▾ and the click target hug it instead of a
-    // fixed-width guess.
-    let text_rect = th::paint_text(
+    // Brand block, left aligned. The wordmark doubles as the GUI-scale menu button
+    // (Serum's logo menu equivalent), so the click target hugs the drawn text.
+    let text_rect = th::glow_text(
         ui,
         &painter,
-        Pos2::new(cx, rect.top() + 17.0),
-        egui::Align2::CENTER_CENTER,
+        Pos2::new(rect.left() + 2.0, rect.center().y - 7.0),
+        egui::Align2::LEFT_CENTER,
         egui::RichText::new("SPECTRAL ORGASM")
-            .size(26.0)
+            .size(21.0)
             .strong()
             .color(th::ACCENT),
+        th::ACCENT.linear_multiply(th::TITLE_GLOW_ALPHA),
     );
-    let title_rect = text_rect.expand2(Vec2::new(14.0, 8.0));
+    let title_rect = text_rect.expand2(Vec2::new(10.0, 7.0));
     let title_resp = ui.interact(title_rect, ui.id().with("gui_scale_button"), Sense::click());
     if title_resp.clicked() {
         editor.gui_menu_open = !editor.gui_menu_open;
     }
+    if title_resp.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
 
     th::chevron(
         &painter,
-        Pos2::new(text_rect.right() + 11.0, text_rect.center().y),
+        Pos2::new(text_rect.right() + 10.0, text_rect.center().y),
         4.5,
         editor.gui_menu_open,
         if title_resp.hovered() {
@@ -262,45 +269,26 @@ fn header(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor) {
             th::TEXT_DIM
         },
     );
-    if title_resp.hovered() {
-        painter.rect_filled(
-            Rect::from_min_size(
-                Pos2::new(text_rect.left(), text_rect.bottom() + 3.0),
-                Vec2::new(text_rect.width(), 1.0),
-            ),
-            0.0,
-            th::ACCENT.linear_multiply(0.5),
-        );
-    }
     th::paint_text(
         ui,
         &painter,
-        Pos2::new(cx, rect.top() + 38.0),
-        egui::Align2::CENTER_CENTER,
+        Pos2::new(rect.left() + 2.0, rect.center().y + 12.0),
+        egui::Align2::LEFT_CENTER,
         egui::RichText::new("3-Band Transient Shaper • by J-HYE")
-            .size(11.0)
-            .color(th::TEXT_DIM),
-    );
-    painter.rect_filled(
-        Rect::from_center_size(Pos2::new(cx, rect.top() + 53.0), Vec2::new(280.0, 1.0)),
-        0.0,
-        th::ACCENT.linear_multiply(0.22),
+            .size(9.5)
+            .color(th::TEXT_MUTED),
     );
 
-    // Preset bar below the title line
-    let preset_y = rect.top() + 58.0;
-    let preset_w = rect.width() * 0.9;
-    let preset_left = rect.center().x - preset_w * 0.5;
-
-    // We need access to the editor state for preset operations.
-    // Since header is a standalone function, we'll use a different approach:
-    // The preset UI will be drawn in the main ui() loop after header.
-    // This function just reserves space.
-    ui.painter_at(rect).rect_filled(
-        Rect::from_min_size(Pos2::new(preset_left, preset_y), Vec2::new(preset_w, 36.0)),
-        4.0,
-        th::BG_PANEL,
+    // The preset strip shares the row with the brand, so the header costs one 48 px band
+    // instead of a title band plus a separate bar.
+    let preset_left = (text_rect.right() + 26.0)
+        .max(rect.left() + 250.0)
+        .min(rect.right() - 360.0);
+    let preset_rect = Rect::from_min_max(
+        Pos2::new(preset_left, rect.top() + (H - 36.0) * 0.5),
+        Pos2::new(rect.right(), rect.top() + (H + 36.0) * 0.5),
     );
+    preset_bar(ui, editor, preset_rect);
 
     if editor.gui_menu_open {
         gui_scale_menu(ui, &title_rect, editor);
@@ -463,18 +451,8 @@ fn ui_scale_grip(ui: &mut egui::Ui) {
 /// Layout (left to right): preset dropdown → save name input → SAVE → DELETE → IMPORT.
 /// The dropdown list is painted on an egui popup layer so it renders above the band
 /// cards and analyzer that follow later in the UI pass.
-fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor) {
-    const H: f32 = 36.0;
+fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor, rect: Rect) {
     const RADIUS: f32 = 4.0;
-
-    // Must match the preset bar rect reserved in `header`.
-    let width = ui.available_width();
-    let bar_w = width * 0.9;
-    let bar_left = width * 0.5 - bar_w * 0.5;
-    // Header is 100 px tall and paints the preset bar 58 px below its top. The cursor
-    // now sits just below the header, so back up to that location.
-    let bar_top = ui.cursor().min.y - (100.0 - 58.0);
-    let rect = Rect::from_min_size(Pos2::new(bar_left, bar_top), Vec2::new(bar_w, H));
 
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, RADIUS, th::BG_PANEL);
@@ -890,12 +868,13 @@ fn rack(ui: &mut egui::Ui, params: &SpectralOrgasmParams, setter: &ParamSetter) 
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width, RACK_H), Sense::hover());
 
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, CornerRadius::same(th::RADIUS), th::BG_PANEL);
-    painter.rect_stroke(
+    painter.rect_filled(rect, CornerRadius::same(th::HUD_RADIUS), th::BG_PANEL);
+    th::hud_surface(
+        &painter,
         rect,
-        CornerRadius::same(th::RADIUS),
-        egui::Stroke::new(1.0, th::BORDER),
-        egui::StrokeKind::Middle,
+        th::NEON_BORDER,
+        th::ACCENT,
+        th::ACCENT.linear_multiply(0.4),
     );
 
     let margin = th::MARGIN as f32;

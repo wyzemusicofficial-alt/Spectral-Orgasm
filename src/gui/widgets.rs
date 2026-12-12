@@ -659,12 +659,13 @@ pub fn band_card(
     knobs: [(&str, &FloatParam); 3],
 ) {
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, CornerRadius::same(th::RADIUS), theme.card_bg);
-    painter.rect_stroke(
+    painter.rect_filled(rect, CornerRadius::same(th::HUD_RADIUS), theme.card_bg);
+    th::hud_surface(
+        &painter,
         rect,
-        CornerRadius::same(th::RADIUS),
-        egui::Stroke::new(1.5, theme.card_border),
-        egui::StrokeKind::Middle,
+        theme.card_border,
+        theme.accent,
+        theme.accent.linear_multiply(0.55),
     );
 
     let cx = rect.center().x;
@@ -677,7 +678,7 @@ pub fn band_card(
         egui::RichText::new(theme.name)
             .size(14.0)
             .strong()
-            .color(Color32::WHITE),
+            .color(th::TEXT_PRIMARY),
     );
     th::paint_text(
         ui,
