@@ -12,3 +12,6 @@ Cargo.lock.old
 *.dll
 *.so
 *.dylib
+
+# Obsidian per-machine state (vault content is tracked, workspace layout is not)
+knowledge/.obsidian/workspace*.json
