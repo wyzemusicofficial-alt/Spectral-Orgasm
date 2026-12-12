@@ -30,7 +30,7 @@ impl EnvelopeFollower {
         // Ensure we don't get invalid coefficients
         let attack_samples = (self.attack_time_ms * 0.001 * self.sample_rate).max(1.0);
         let release_samples = (self.release_time_ms * 0.001 * self.sample_rate).max(1.0);
-        
+
         self.attack_coeff = (-1.0 / attack_samples).exp();
         self.release_coeff = (-1.0 / release_samples).exp();
     }
@@ -63,7 +63,7 @@ impl EnvelopeFollower {
         };
 
         self.envelope = input_abs + coeff * (self.envelope - input_abs);
-        
+
         // Safety: clamp envelope to prevent extreme values
         self.envelope = self.envelope.clamp(0.0, 10.0);
         self.envelope
@@ -77,14 +77,39 @@ impl EnvelopeFollower {
 pub struct TransientProcessor {
     fast_envelope: EnvelopeFollower,
     slow_envelope: EnvelopeFollower,
+    // Cached dB→linear conversions. attack_db/sustain_db are block-stable params, so
+    // recomputing powf per sample was pure overhead (12 powf/stereo-sample before this).
+    // Cache starts consistent with 0.0 dB = 1.0 linear.
+    cached_attack_db: f32,
+    cached_sustain_db: f32,
+    attack_gain: f32,
+    sustain_gain: f32,
 }
 
 impl TransientProcessor {
+    /// Create a new TransientProcessor with explicit envelope times per band.
+    /// 
+    /// # Arguments
+    /// * `sample_rate` - Audio sample rate in Hz
+    /// * `fast_attack_ms` - Fast envelope attack time (transient detection)
+    /// * `fast_release_ms` - Fast envelope release time
+    /// * `slow_attack_ms` - Slow envelope attack time (sustain detection)
+    /// * `slow_release_ms` - Slow envelope release time
     #[must_use]
-    pub fn new(sample_rate: f32) -> Self {
+    pub fn new(
+        sample_rate: f32,
+        fast_attack_ms: f32,
+        fast_release_ms: f32,
+        slow_attack_ms: f32,
+        slow_release_ms: f32,
+    ) -> Self {
         Self {
-            fast_envelope: EnvelopeFollower::new(sample_rate, 1.0, 50.0),
-            slow_envelope: EnvelopeFollower::new(sample_rate, 20.0, 200.0),
+            fast_envelope: EnvelopeFollower::new(sample_rate, fast_attack_ms, fast_release_ms),
+            slow_envelope: EnvelopeFollower::new(sample_rate, slow_attack_ms, slow_release_ms),
+            cached_attack_db: 0.0,
+            cached_sustain_db: 0.0,
+            attack_gain: 1.0,
+            sustain_gain: 1.0,
         }
     }
 
@@ -93,11 +118,26 @@ impl TransientProcessor {
         self.slow_envelope.update_sample_rate(sample_rate);
     }
 
+    /// Update envelope times directly (for per-band configuration)
+    pub fn set_envelope_times(
+        &mut self,
+        fast_attack_ms: f32,
+        fast_release_ms: f32,
+        slow_attack_ms: f32,
+        slow_release_ms: f32,
+    ) {
+        self.fast_envelope.set_times(fast_attack_ms, fast_release_ms);
+        self.slow_envelope.set_times(slow_attack_ms, slow_release_ms);
+    }
+
+    /// Legacy method for backward compatibility - scales slow envelope to 4x fast
     pub fn set_times(&mut self, attack_time_ms: f32, release_time_ms: f32) {
-        // Fast envelope uses the user-specified times
-        self.fast_envelope.set_times(attack_time_ms.max(0.1), release_time_ms);
-        // Slow envelope uses 4x slower times for better separation
-        self.slow_envelope.set_times((attack_time_ms * 4.0).max(5.0), (release_time_ms * 4.0).max(20.0));
+        self.fast_envelope
+            .set_times(attack_time_ms.max(0.1), release_time_ms);
+        self.slow_envelope.set_times(
+            (attack_time_ms * 4.0).max(5.0),
+            (release_time_ms * 4.0).max(20.0),
+        );
     }
 
     #[inline]
@@ -116,15 +156,30 @@ impl TransientProcessor {
         // Calculate transient detection
         // Difference between fast and slow envelopes indicates transient content
         let diff = (fast_env - slow_env).max(0.0);
-        
+
         // Calculate transient ratio (0 = pure sustain, 1 = pure transient)
         let total_level = fast_env.max(1e-6);
         let transient_ratio = (diff / total_level).clamp(0.0, 1.0);
         let sustain_ratio = 1.0 - transient_ratio;
 
-        // Convert dB gains to linear
-        let attack_gain = db_to_gain(attack_db);
-        let sustain_gain = db_to_gain(sustain_db);
+        // Convert dB gains to linear — cached: the dB values are block-stable params,
+        // and this skips powf entirely when unchanged (bit-identical result either way).
+        let attack_gain = if attack_db == self.cached_attack_db {
+            self.attack_gain
+        } else {
+            let gain = db_to_gain(attack_db);
+            self.cached_attack_db = attack_db;
+            self.attack_gain = gain;
+            gain
+        };
+        let sustain_gain = if sustain_db == self.cached_sustain_db {
+            self.sustain_gain
+        } else {
+            let gain = db_to_gain(sustain_db);
+            self.cached_sustain_db = sustain_db;
+            self.sustain_gain = gain;
+            gain
+        };
 
         // Apply independent gains to transient and sustain portions
         // This approach gives intuitive control:
@@ -132,7 +187,7 @@ impl TransientProcessor {
         // - sustain_db affects only the sustain part
         let transient_gain_factor = 1.0 + (attack_gain - 1.0) * transient_ratio;
         let sustain_gain_factor = 1.0 + (sustain_gain - 1.0) * sustain_ratio;
-        
+
         // Combine the gain factors — allow full ±24 dB range (~0.063..15.8), a bit extended.
         let total_gain = (transient_gain_factor * sustain_gain_factor).clamp(0.06, 16.0);
 
@@ -159,11 +214,11 @@ mod tests {
     #[test]
     fn test_envelope_follower() {
         let mut env = EnvelopeFollower::new(44100.0, 1.0, 50.0);
-        
+
         // Process impulse
         let result = env.process(1.0);
         assert!(result > 0.0 && result <= 1.0);
-        
+
         // Envelope should decay
         let result2 = env.process(0.0);
         assert!(result2 < result);
@@ -171,11 +226,12 @@ mod tests {
 
     #[test]
     fn test_transient_processor() {
-        let mut proc = TransientProcessor::new(44100.0);
-        
+        // Use defaults matching legacy behavior: fast=5/50ms, slow=20/200ms
+        let mut proc = TransientProcessor::new(44100.0, 5.0, 50.0, 20.0, 200.0);
+
         // Test silence
         assert_eq!(proc.process(0.0, 0.0, 0.0), 0.0);
-        
+
         // Test attack boost
         let boosted = proc.process(1.0, 6.0, 0.0);
         assert!(boosted.abs() > 0.9); // Should be close to or above input

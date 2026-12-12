@@ -1,0 +1,37 @@
+---
+title: ADR Index
+role: decisions
+verification: verified
+verified_on: 2026-11-10
+---
+
+# Architecture Decision Record Index
+
+Decisions that shaped the codebase. Statuses: `accepted` (in force) · `superseded`
+(replaced — kept for history) · `proposed` (not decided). New ADRs go in this folder
+using [[Architecture Decision Record]] (next number = 0008).
+
+| ADR | Decision | Status | Date |
+|---|---|---|---|
+| [[ADR-0001 nice-plug Framework]] | Build on `nice-plug` (nih-plug derivative) instead of upstream nih-plug | accepted | pre-vault (inferred) |
+| [[ADR-0002 egui Editor Replacing Slint]] | Editor stack is `egui` via `nice-plug-egui`; Slint removed | accepted | 2025 (inferred from artifacts/docs) |
+| [[ADR-0003 Lock-Free rtrb Analyzer Bridge]] | Audio→GUI spectrum data via `rtrb` SPSC ring, FFT on GUI thread | accepted | pre-vault (inferred) |
+| [[ADR-0004 Explicit Rectangle GUI Layout]] | Fixed-rect manual layout instead of nested egui auto-layout | accepted | pre-vault (inferred from code comments) |
+| [[ADR-0005 Single cdylib for CLAP and VST3]] | One `spectral_orgasm.dll` exports both formats | accepted | pre-vault (inferred) |
+| [[ADR-0006 Preallocated Comb Delay Buffers]] | Fixed 10 000-sample comb buffers, integer delay, no interpolation | accepted | pre-vault (inferred) |
+| [[ADR-0007 GUI Scale via Zoom Factor]] | GUI scaling via `egui` zoom factor + `ui.json` default, not window resize | accepted | 2026-11-12 |
+
+> [!note] Provenance
+> These ADRs were written **retroactively** during the 2026-11-10 vault establishment,
+> from code and repo evidence — dates marked "inferred" were not recorded by the original
+> decision-makers. The *facts* cited are source-verified; the "why" beyond what code
+> comments state is marked `derived` in each ADR.
+
+## When to write a new ADR
+
+- Changing/adding a dependency with architectural weight (framework, GUI stack, FFT, IPC).
+- Changing RT-safety strategy, threading model, or parameter/preset format.
+- Changing build/bundle/export pipeline or supported formats.
+- Any decision a future agent could reasonably undo and break the project.
+
+Not ADR material: routine bug fixes, visual tweaks, doc updates (just edit the notes).

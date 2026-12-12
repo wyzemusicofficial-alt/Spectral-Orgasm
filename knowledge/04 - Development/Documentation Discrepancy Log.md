@@ -1,0 +1,43 @@
+---
+title: Documentation Discrepancy Log
+role: development
+verification: verified
+verified_on: 2026-11-10
+sources: [README.md, Spectral_Orgasm_MEMORY.md, PROMPT_FOR_NEXT_AGENT.md, gui_redesign2.md, src/spectral-orgasm-redesign-prompt.md, nih-plug-build-inspired-export-instructions.md, .cargo/config.toml, installer.iss, src/gui/mod.rs]
+---
+
+# Documentation Discrepancy Log
+
+Places where **repo Markdown/comments contradict the actual code**. Verified 2026-11-10.
+Source code is always right; this log explains why older docs must not be trusted blindly.
+When you fix a doc, move its row to ✅ Resolved.
+
+| # | File | Claims | Reality (verified) | Severity |
+|---|---|---|---|---|
+| 1 | `README.md` (top, GUI, DSP sections) | Built with `Slint 1.16.1` + `slint-baseview 0.1` + `plotters` spectrum; window `1280×1080`, canvas `1216×220`; palette `ui/palette.slint`; refs `src/gui.rs` | Stack is **`nice-plug-egui` 0.4 + `egui` 0.36**; window **1180×820**; analyzer panel **330 px**; theme lives in `src/gui/theme.rs`; no `ui/` dir, no `src/gui.rs`, no `build.rs`, no slint/plotters deps | 🟥 high (misleads every new reader) |
+| 2 | `Spectral_Orgasm_MEMORY.md` | Slint `=1.16.1` pinned, `slint-build` in `build.rs`, `assert_no_alloc` in dev-deps, `ringbuf 0.3`, `plotters` RGB buffer, criterion 0.7, `.cargo/config.toml` "xtask alias removed" | No slint/build.rs/assert_no_alloc/ringbuf/plotters anywhere; ring buffer is **`rtrb 0.3.5`**, criterion **0.8.2**, xtask alias **exists** (`cargo xtask = run --manifest-path xtask/Cargo.toml`) | 🟥 high (claims to be auto-loaded core context!) |
+| 3 | `PROMPT_FOR_NEXT_AGENT.md` | Task: "add `preset_bar` … needs `rfd` if not present" | `preset_bar` **implemented and wired**; `rfd 0.14` present in Cargo.toml | 🟨 finished task still presented as pending |
+| 4 | `gui_redesign2.md` | Redesign to perform: custom knobs, integrated spectrum panel, dark frames; colors Low `#00B4D8`, Mid `#9D4EDD`, High `#FF4D6D`; mentions nih_plug_egui | All delivered in `src/gui/` (actual accents: `#38BDF8`/`#C084FC`/`#F87171`) | 🟦 historical; keep as record, don't re-execute |
+| 5 | `src/spectral-orgasm-redesign-prompt.md` | Slint restyle instructions (`.slint` files, `nice-plug-slint`, femtovg) | Entirely obsolete: no `.slint` files exist; UI is egui | 🟦 historical |
+| 6 | `nih-plug-build-inspired-export-instructions.md` | Written as forward-looking caution re: nih-plug vs nice-plug | **Still valid and authoritative** for build discipline; but §2's facts (no build.rs, egui GUI) are correct — this file is the *accurate* one | ✅ keep (it anticipated the egui stack) |
+| 7 | `.cargo/config.toml` comment | "CLAP: target/release/spectral_orgasm_clap.dll → install as .clap; VST3: …_vst3.dll" | Current pipeline bundles from **`spectral_orgasm.dll`** (xtask explicitly calls the `*_clap/_vst3.dll` names "legacy, ignored") | 🟦 comment-only |
+| 8 | `installer.iss` header comment | "Prerequisites: cargo build --release (produces *_clap.dll / *_vst3.dll)" | `[Files]` sources are **`target\release\spectral_orgasm.dll`** — works; comment stale | 🟦 comment-only |
+| 9 | `README.md` (Installer section) | "It expects `target\bundled\` artifacts" | `installer.iss` reads **`target\release\spectral_orgasm.dll`**, not `target\bundled/` | 🟨 wrong instructions |
+| 10 | `README.md` (GUI) | "Slint TouchArea vertical drag = egui drag equivalent" | Pure egui drag handling in `widgets.rs` | 🟦 stale |
+| 11 | `src/gui/mod.rs` `advanced_body` caption | "Protection stages, applied at the output." | DC blocker runs **before** the crossover (input side); only Safety Clip is output-side | 🟨 wrong in-product text → [[Known Bugs and Technical Debt]] #3 |
+| 12 | `Spectral_Orgasm_MEMORY.md` (workspace layout) | Describes sibling folders (`nih_plug template/`, ResoVoid) as part of this context | Those are **sibling projects** outside this repo — irrelevant/misleading inside it | 🟦 scope drift |
+
+## ✅ Resolved
+
+*(nothing yet — fixes require owner approval; this documentation task does not edit
+README/MEMORY per its constraints.)*
+
+## Policy (see [[Vault Conventions]])
+
+- Never copy a claim from files 1–5, 7–11 into new docs without checking `src/` first.
+- The vault (this `knowledge/` folder) is maintained as the corrected source of truth.
+- If a stale file gets fixed, tick the row here and set its `verified_on`.
+
+## Related
+
+[[Documentation Workflow]] · [[Known Bugs and Technical Debt]] #7 · [[Agent Guide]]

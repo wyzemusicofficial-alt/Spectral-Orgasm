@@ -18,6 +18,11 @@ realfft = "3.5"
 atomic_float = "1.1"
 rtrb = "0.3.3"
 num-complex = "0.4"
+directories = "5.0"
+rfd = "0.14"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+anyhow = "1.0"
 
 [profile.release]
 lto = "thin"
@@ -27,3 +32,10 @@ strip = "symbols"
 inherits = "release"
 debug = true
 strip = "none"
+
+[[bench]]
+name = "dsp_benchmarks"
+harness = false
+
+[dev-dependencies]
+criterion = "0.8.2"

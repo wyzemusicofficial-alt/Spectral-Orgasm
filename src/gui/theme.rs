@@ -99,13 +99,15 @@ pub fn attached_bottom() -> Frame {
 /// `Painter::text` only accepts plain `ToString` values, so styled text has to be laid out
 /// into a galley first. The galley is then positioned manually, which gives the same
 /// control as a `Label` but at an exact rectangle.
+/// Returns the rectangle the text actually occupies, so callers can align adjacent
+/// glyphs (chevrons, badges) to the text instead of to a guessed box.
 pub fn paint_text(
     ui: &egui::Ui,
     painter: &egui::Painter,
     pos: egui::Pos2,
     align: egui::Align2,
     text: impl Into<egui::WidgetText>,
-) {
+) -> egui::Rect {
     let galley = text
         .into()
         .into_galley(ui, None, f32::INFINITY, egui::FontSelection::Default);
@@ -124,6 +126,7 @@ pub fn paint_text(
     };
 
     painter.galley(egui::Pos2::new(x, y), galley, TEXT_MUTED);
+    egui::Rect::from_min_size(egui::Pos2::new(x, y), size)
 }
 
 /// Painted chevron for accordion headers.

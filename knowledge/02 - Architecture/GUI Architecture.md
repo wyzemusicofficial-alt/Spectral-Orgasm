@@ -1,0 +1,112 @@
+---
+title: GUI Architecture
+role: architecture
+verification: verified
+verified_on: 2026-11-10
+sources: [src/lib.rs, src/gui/mod.rs, src/gui/theme.rs, src/gui/widgets.rs, src/gui/analyzer.rs, src/bin/preview.rs]
+---
+
+# GUI Architecture
+
+How the editor is built and hosted. **Stack: `egui` 0.36 via `nice-plug-egui` 0.4 on a
+`baseview` window** — there is no Slint in this repository (older docs claiming so are
+stale; see [[Documentation Discrepancy Log]]).
+
+## Host integration (verified from `src/lib.rs`)
+
+- `type Editor = EguiEditor<gui::SpectralOrgasmEditor>` — the editor type is provided by
+  `nice-plug-egui`.
+- `SpectralOrgasm::default()` builds `EguiEditorState::from_size(1180×820, 1.0)` and a
+  fully-initialized `SpectralOrgasmEditor`, stored in `initial_editor: Option<…>`.
+- `editor()` calls `create_egui_editor(editor_state, repaint_notifier, settings, …)` with
+  `EguiNiceSettings::new().with_tile("Spectral Orgasm").with_resize_hint(resizable, min = 1180×820)`.
+  The editor struct is `take()`n — it exists **once**, moved into the window on first open.
+- `RepaintNotifier` + `EguiEditorState` are the bridges nice-plug-egui uses between the
+  host's editor open/close events and the egui repaint loop.
+
+## The four-layer structure (verified from `src/gui/mod.rs` header comment)
+
+| Layer | File | Role |
+|---|---|---|
+| Theme | `gui/theme.rs` | palette, band identities, spacing constants, panel frames, text/chevron helpers — **single source of truth for visuals** |
+| Widgets | `gui/widgets.rs` | reusable primitives: rotary knob, horizontal slider, value badge/pill, toggle, accordion header, band card, three-column layout |
+| Analyzer | `gui/analyzer.rs` | spectrum plot + LR curve overlay + draggable crossover handles |
+| Page | `gui/mod.rs` | `SpectralOrgasmEditor` + section order and page-level layout |
+
+**Design rule (documented in code, verified):** sections allocate *fixed rectangles* and
+paint into them (`ui.allocate_exact_size`, `ui.put(rect, …)`, `painter.rect_filled`) —
+deliberately **not** nested auto-layout, because a previous auto-layout implementation
+squeezed band cards and the output section off-screen. This rule is preserved in
+[[ADR-0004 Explicit Rectangle GUI Layout]].
+
+## Editor state (`SpectralOrgasmEditor` fields, verified)
+
+`params: Arc<SpectralOrgasmParams>`, `analyzer: SpectrumAnalyzer` (owns the rtrb consumer),
+`sample_rate: Arc<AtomicF32>`, `gui_ctx: Option<GuiContext>` (captured in `build()`,
+cleared in `editor_closed()`), preset state (`preset_manager`, `preset_list`,
+`preset_dropdown_open`, `preset_selected`, `preset_save_name`), disclosure state
+(`web_open`, `advanced_open`), and `dragging_crossover: Option<CrossoverHandle>`.
+
+## Frame lifecycle (`NiceEguiApp` impl)
+
+```
+build(egui_ctx, gui_ctx, frame)  → store GuiContext (param writes become possible)
+editor_closed()                  → drop GuiContext
+ui(ui, frame) per repaint:
+   1. analyzer.process_fft()          — drain ring buffer, recompute dB spectrum (GUI thread)
+   2. paint background (BG_APP)
+   3. request_repaint_after(16 ms)    — ~60 Hz refresh
+   4. ScrollArea::vertical {
+        header            — title, subtitle, rule, preset-bar backdrop
+        preset_bar        — dropdown / SAVE / DELETE / IMPORT   (needs editor state)
+        band_cards        — LOW | MID | HIGH knobs (needs ParamSetter)
+        analyzer::show    — spectrum + curves + crossover drag
+        rack              — ENVELOPE | OUTPUT | MODES (WEB, Δ)
+        accordion "WEB MODE CONTROLS"   → web_body (3 comb columns)
+        accordion "ADVANCED"            → advanced_body (Safety Clip, DC Blocker)
+        footer            — interaction hints + version
+      }
+```
+
+Parameter edits always go through `gui_ctx.param_setter()` (`ParamSetter`), cloned once per
+frame so widgets can borrow individual `FloatParam`s freely.
+
+## Widget interaction conventions (verified in `widgets.rs`)
+
+- Knobs: vertical drag adjusts; dragging is **frame-rate independent** (anchored at drag
+  start, uses total pointer travel, not per-frame `drag_delta()`); **Shift = quarter
+  sensitivity**; right-click or double-click resets to default.
+- Sliders: click track to jump, drag to follow.
+- Value pills below knobs are themselves draggable/resettable.
+- Crossover handles in the analyzer: drag starts within 36 px of a handle line;
+  low is clamped to `[20, high−100]`, high to `[low+100, 16000]`; cursor switches to
+  `ResizeHorizontal` on proximity.
+- Accordion chevrons are drawn as **vector triangles** because `▸`/`▾` glyphs are missing
+  from egui's default fonts (code comment in `theme.rs`).
+
+## Rendering & theming facts (verified)
+
+- Dark palette in `theme.rs`: app bg `#080B11`, panels `#0F131D`, graph `#06090F`,
+  border `#1C2233`; band accents LOW `#38BDF8` (cyan), MID `#C084FC` (purple),
+  HIGH `#F87171` (red); main accent `#38BDF8`, WEB accent `#2DD4BF` (teal).
+- The window is scrollable (`ScrollArea::vertical`) — content taller than the 820 px
+  window scrolls rather than overflowing.
+- Custom text painting via `theme::paint_text` (galley layout at exact positions) because
+  `Painter::text` can't style text.
+- Spectrum fill uses a closed `PathShape` (a `convex_polygon` renders concave shapes wrong
+  — code comment in `analyzer.rs`).
+
+## Standalone development harness
+
+`src/bin/preview.rs` (`cargo run --release --bin preview`) instantiates the *real*
+`SpectralOrgasmEditor` in an `EguiWindow` (1180×820) with:
+- a fake `GuiContext` writing param changes straight into the param atomics, and
+- a background thread feeding a deterministic synthetic signal (6 partials + LCG noise)
+  into the ring buffer at ~44.1 kHz real-time rate, so the analyzer renders live.
+This is the fastest way to iterate on UI without a DAW. Note: it does **not** run the
+audio DSP chain — the spectrum shows the *input* test signal, not processed output.
+
+## Related
+
+[[Theme and Widgets]] · [[Analyzer Interaction]] · [[Preset System]] ·
+[[ADR-0002 egui Editor Replacing Slint]] · [[ADR-0004 Explicit Rectangle GUI Layout]]

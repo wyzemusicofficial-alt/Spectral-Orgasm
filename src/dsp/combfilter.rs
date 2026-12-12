@@ -49,8 +49,7 @@ impl CombFilter {
     pub fn update_sample_rate(&mut self, sample_rate: f32) {
         if (self.sample_rate - sample_rate).abs() > 0.1 {
             // Preserve delay time in ms, not sample count.
-            let current_delay_ms =
-                (self.delay_samples as f32 / self.sample_rate) * 1000.0;
+            let current_delay_ms = (self.delay_samples as f32 / self.sample_rate) * 1000.0;
             self.sample_rate = sample_rate;
             self.delay_samples = Self::ms_to_samples(current_delay_ms, sample_rate);
         }
@@ -81,8 +80,12 @@ impl CombFilter {
         // Write to buffer
         self.buffer[self.write_pos] = output;
 
-        // Increment write position with wrap
-        self.write_pos = (self.write_pos + 1) % self.buffer.len();
+        // Increment write position with wrap — branch instead of modulo with a
+        // runtime divisor (integer division per sample per comb).
+        self.write_pos += 1;
+        if self.write_pos >= self.buffer.len() {
+            self.write_pos = 0;
+        }
 
         // Mix dry and wet
         input * (1.0 - self.mix) + output * self.mix

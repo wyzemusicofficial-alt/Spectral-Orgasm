@@ -40,12 +40,43 @@ pub struct SpectralOrgasmParams {
     #[id = "high_gain"]
     pub high_gain: FloatParam,
 
-    // Envelope follower settings
+    // Envelope follower settings (shared base times)
     #[id = "attack_time"]
     pub attack_time: FloatParam,
 
     #[id = "release_time"]
     pub release_time: FloatParam,
+
+    // Per-band envelope follower overrides (multiply base times)
+    // Low band
+    #[id = "low_fast_attack_mult"]
+    pub low_fast_attack_mult: FloatParam,
+    #[id = "low_fast_release_mult"]
+    pub low_fast_release_mult: FloatParam,
+    #[id = "low_slow_attack_mult"]
+    pub low_slow_attack_mult: FloatParam,
+    #[id = "low_slow_release_mult"]
+    pub low_slow_release_mult: FloatParam,
+
+    // Mid band
+    #[id = "mid_fast_attack_mult"]
+    pub mid_fast_attack_mult: FloatParam,
+    #[id = "mid_fast_release_mult"]
+    pub mid_fast_release_mult: FloatParam,
+    #[id = "mid_slow_attack_mult"]
+    pub mid_slow_attack_mult: FloatParam,
+    #[id = "mid_slow_release_mult"]
+    pub mid_slow_release_mult: FloatParam,
+
+    // High band
+    #[id = "high_fast_attack_mult"]
+    pub high_fast_attack_mult: FloatParam,
+    #[id = "high_fast_release_mult"]
+    pub high_fast_release_mult: FloatParam,
+    #[id = "high_slow_attack_mult"]
+    pub high_slow_attack_mult: FloatParam,
+    #[id = "high_slow_release_mult"]
+    pub high_slow_release_mult: FloatParam,
 
     // Output controls
     #[id = "input_gain"]
@@ -158,11 +189,34 @@ impl Default for SpectralOrgasmParams {
             )
             .with_smoother(SmoothingStyle::Logarithmic(5.0))
             .with_unit(" ms"),
+            // Per-band envelope multipliers (default 1.0 = use base times)
+            // Low band: slower detection for low frequencies
+            low_fast_attack_mult: envelope_mult_param("Low Fast Attack Mult", 1.0),
+            low_fast_release_mult: envelope_mult_param("Low Fast Release Mult", 1.0),
+            low_slow_attack_mult: envelope_mult_param("Low Slow Attack Mult", 4.0),
+            low_slow_release_mult: envelope_mult_param("Low Slow Release Mult", 4.0),
+            // Mid band: medium detection
+            mid_fast_attack_mult: envelope_mult_param("Mid Fast Attack Mult", 1.0),
+            mid_fast_release_mult: envelope_mult_param("Mid Fast Release Mult", 1.0),
+            mid_slow_attack_mult: envelope_mult_param("Mid Slow Attack Mult", 4.0),
+            mid_slow_release_mult: envelope_mult_param("Mid Slow Release Mult", 4.0),
+            // High band: faster detection for high frequencies
+            high_fast_attack_mult: envelope_mult_param("High Fast Attack Mult", 1.0),
+            high_fast_release_mult: envelope_mult_param("High Fast Release Mult", 1.0),
+            high_slow_attack_mult: envelope_mult_param("High Slow Attack Mult", 4.0),
+            high_slow_release_mult: envelope_mult_param("High Slow Release Mult", 4.0),
             input_gain: db_param("Input Gain", 0.0, 5.0),
             output_gain: db_param("Output Gain", 0.0, 5.0),
-            mix: FloatParam::new("Mix", 100.0, FloatRange::Linear { min: 0.0, max: 100.0 })
-                .with_smoother(SmoothingStyle::Linear(20.0))
-                .with_unit(" %"),
+            mix: FloatParam::new(
+                "Mix",
+                100.0,
+                FloatRange::Linear {
+                    min: 0.0,
+                    max: 100.0,
+                },
+            )
+            .with_smoother(SmoothingStyle::Linear(20.0))
+            .with_unit(" %"),
             web_mode: BoolParam::new("Web Mode", false),
             delta: BoolParam::new("Delta", false),
             web_low_delay: delay_param("Web Low Delay", 5.0),
@@ -182,9 +236,16 @@ impl Default for SpectralOrgasmParams {
 
 /// A decibel parameter ranging from -24 dB to +24 dB.
 fn db_param(name: &str, default: f32, smooth_ms: f32) -> FloatParam {
-    FloatParam::new(name, default, FloatRange::Linear { min: -24.0, max: 24.0 })
-        .with_smoother(SmoothingStyle::Linear(smooth_ms))
-        .with_unit(" dB")
+    FloatParam::new(
+        name,
+        default,
+        FloatRange::Linear {
+            min: -24.0,
+            max: 24.0,
+        },
+    )
+    .with_smoother(SmoothingStyle::Linear(smooth_ms))
+    .with_unit(" dB")
 }
 
 /// A delay time parameter in milliseconds (strictly positive, so it can be
@@ -205,13 +266,42 @@ fn delay_param(name: &str, default: f32) -> FloatParam {
 
 /// A comb filter feedback parameter ranging from -0.95 to +0.95.
 fn feedback_param(name: &str, default: f32) -> FloatParam {
-    FloatParam::new(name, default, FloatRange::Linear { min: -0.95, max: 0.95 })
-        .with_smoother(SmoothingStyle::Linear(5.0))
+    FloatParam::new(
+        name,
+        default,
+        FloatRange::Linear {
+            min: -0.95,
+            max: 0.95,
+        },
+    )
+    .with_smoother(SmoothingStyle::Linear(5.0))
 }
 
 /// A wet/dry percentage parameter.
 fn mix_percent_param(name: &str, default: f32) -> FloatParam {
-    FloatParam::new(name, default, FloatRange::Linear { min: 0.0, max: 100.0 })
-        .with_smoother(SmoothingStyle::Linear(20.0))
-        .with_unit(" %")
+    FloatParam::new(
+        name,
+        default,
+        FloatRange::Linear {
+            min: 0.0,
+            max: 100.0,
+        },
+    )
+    .with_smoother(SmoothingStyle::Linear(20.0))
+    .with_unit(" %")
+}
+
+/// An envelope time multiplier parameter (0.1x to 10x).
+fn envelope_mult_param(name: &str, default: f32) -> FloatParam {
+    FloatParam::new(
+        name,
+        default,
+        FloatRange::Skewed {
+            min: 0.1,
+            max: 10.0,
+            factor: FloatRange::skew_factor(0.5),
+        },
+    )
+    .with_smoother(SmoothingStyle::Logarithmic(5.0))
+    .with_unit(" x")
 }

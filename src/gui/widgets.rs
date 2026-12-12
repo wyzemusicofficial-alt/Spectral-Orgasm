@@ -9,7 +9,7 @@
 
 use std::f32::consts::PI;
 
-use egui::{Color32, CornerRadius, Id, Pos2, Rect, Response, Sense, Ui, Vec2};
+use egui::{Color32, CornerRadius, Id, PointerButton, Pos2, Rect, Response, Sense, Ui, Vec2};
 
 use nice_plug::context::gui::ParamSetter;
 use nice_plug::prelude::{BoolParam, FloatParam, Param};
@@ -47,11 +47,19 @@ fn reset_to_default(setter: &ParamSetter, param: &FloatParam) {
     setter.end_set_parameter(param);
 }
 
+/// Format a FloatParam value for display with 2 decimal places.
+fn format_param_value(param: &FloatParam) -> String {
+    format!("{:.2}", param.value())
+}
+
 // ── Frame-rate independent dragging ──────────────────────────────────────────
 
 #[derive(Clone, Copy)]
 struct DragStart {
     norm: f32,
+    /// Pointer travel already spent when egui decided this gesture was a drag rather
+    /// than a click.
+    spent: Vec2,
 }
 
 /// Value shown while dragging a knob.
@@ -62,20 +70,26 @@ struct DragStart {
 /// Holding Shift quarters the sensitivity for fine adjustments.
 fn drag_norm(ui: &Ui, response: &Response, current: f32) -> f32 {
     if response.drag_started() {
-        ui.data_mut(|d| d.insert_temp(response.id, DragStart { norm: current }));
+        let spent = response.total_drag_delta().unwrap_or(Vec2::ZERO);
+        ui.data_mut(|d| d.insert_temp(response.id, DragStart { norm: current, spent }));
     }
 
     if !response.dragged() {
         return current;
     }
 
-    let start = ui
+    let (start_norm, start_spent) = ui
         .data(|d| d.get_temp::<DragStart>(response.id))
-        .map(|s| s.norm)
-        .unwrap_or(current);
+        .map(|s| (s.norm, s.spent))
+        .unwrap_or((current, Vec2::ZERO));
 
-    let total = response.total_drag_delta().unwrap_or(Vec2::ZERO);
-    let travel_px = -total.y;
+    // Controls that also sense clicks only commit to "this is a drag" once the pointer
+    // has moved a few pixels, so the travel already spent reaching that threshold is
+    // subtracted. Without it the knob would jump the moment the drag engages.
+    let Some(total) = response.total_drag_delta() else {
+        return current;
+    };
+    let travel_px = -(total - start_spent).y;
 
     let fine = ui.input(|i| i.modifiers.shift);
     let span = if fine {
@@ -84,7 +98,7 @@ fn drag_norm(ui: &Ui, response: &Response, current: f32) -> f32 {
         KNOB_SPAN_PX
     };
 
-    (start + travel_px / span).clamp(0.0, 1.0)
+    (start_norm + travel_px / span).clamp(0.0, 1.0)
 }
 
 // ── Arc helper ────────────────────────────────────────────────────────────────
@@ -110,17 +124,21 @@ fn draw_arc(
 
 // ── Rotary knob ───────────────────────────────────────────────────────────────
 
-/// Draw a rotary knob inside `rect`: drag to change, double-click to reset.
+/// Draw a rotary knob inside `rect`: drag to change, right-click or double-click to
+/// reset to the parameter's default value.
+///
+/// Only the primary button drags — the secondary button is reserved for resetting, so a
+/// right-drag leaves the parameter untouched.
 pub fn knob(ui: &Ui, rect: Rect, id: Id, param: &FloatParam, setter: &ParamSetter, accent: Color32) {
-    let response = ui.interact(rect, id, Sense::drag());
+    let response = ui.interact(rect, id, Sense::click_and_drag());
     let mut norm = param.range().normalize(param.value());
 
-    if response.double_clicked() {
+    if response.secondary_clicked() || response.double_clicked() {
         reset_to_default(setter, param);
         norm = param.range().normalize(param.value());
     }
 
-    if response.dragged() {
+    if response.dragged_by(PointerButton::Primary) {
         let next = drag_norm(ui, &response, norm);
         set_normalized(setter, param, next);
         // Draw the anchored value immediately, even if the host round-trips the write.
@@ -208,7 +226,7 @@ pub fn paint_badge(ui: &Ui, rect: Rect, text: &str, border: Color32) {
     );
 }
 
-/// Value badge below a knob: also draggable and double-clickable, like the knob above it.
+/// Value badge below a knob: also draggable and resettable, like the knob above it.
 pub fn value_pill(
     ui: &Ui,
     rect: Rect,
@@ -220,10 +238,10 @@ pub fn value_pill(
 ) {
     let response = ui.interact(rect, id, Sense::click_and_drag());
 
-    if response.double_clicked() {
+    if response.secondary_clicked() || response.double_clicked() {
         reset_to_default(setter, param);
     }
-    if response.dragged() {
+    if response.dragged_by(PointerButton::Primary) {
         let current = param.range().normalize(param.value());
         set_normalized(setter, param, drag_norm(ui, &response, current));
     }
@@ -238,6 +256,15 @@ pub fn value_pill(
 
 // ── Horizontal slider ─────────────────────────────────────────────────────────
 
+/// Configuration for a slider row.
+pub struct SliderConfig<'a> {
+    pub label: &'a str,
+    pub label_w: f32,
+    pub param: &'a FloatParam,
+    pub track_w: f32,
+    pub badge_w: f32,
+}
+
 /// Slider row laid out inside `row`: `[label][track][badge]`.
 ///
 /// Clicking the track jumps to that position and dragging follows the pointer, which is
@@ -246,48 +273,44 @@ pub fn slider(
     ui: &Ui,
     row: Rect,
     id: Id,
-    label: &str,
-    label_w: f32,
-    param: &FloatParam,
+    config: &SliderConfig<'_>,
     setter: &ParamSetter,
     accent: Color32,
-    track_w: f32,
-    badge_w: f32,
 ) {
     let painter = ui.painter_at(row);
     let cy = row.center().y;
 
-    let label_right = row.left() + label_w;
+    let label_right = row.left() + config.label_w;
     th::paint_text(
         ui,
         &painter,
         Pos2::new(row.left(), cy),
         egui::Align2::LEFT_CENTER,
-        egui::RichText::new(label).size(10.0).color(th::TEXT_MUTED),
+        egui::RichText::new(config.label).size(10.0).color(th::TEXT_MUTED),
     );
 
     let track = Rect::from_min_max(
         Pos2::new(label_right + 8.0, cy - 9.0),
-        Pos2::new(label_right + 8.0 + track_w, cy + 9.0),
+        Pos2::new(label_right + 8.0 + config.track_w, cy + 9.0),
     );
     let badge = Rect::from_min_max(
-        Pos2::new(row.right() - badge_w, cy - PILL_H * 0.5),
+        Pos2::new(row.right() - config.badge_w, cy - PILL_H * 0.5),
         Pos2::new(row.right(), cy + PILL_H * 0.5),
     );
 
     let response = ui.interact(track, id, Sense::click_and_drag());
 
     if response.double_clicked() {
-        reset_to_default(setter, param);
+        reset_to_default(setter, config.param);
     }
     if response.dragged() {
         if let Some(pos) = response.interact_pointer_pos() {
             let t = ((pos.x - track.left()) / track.width()).clamp(0.0, 1.0);
-            set_normalized(setter, param, t);
+            set_normalized(setter, config.param, t);
         }
     }
 
-    let norm = param.range().normalize(param.value());
+    let norm = config.param.range().normalize(config.param.value());
 
     // Track bed.
     painter.rect_filled(
@@ -325,7 +348,7 @@ pub fn slider(
     );
     painter.circle_filled(handle, 2.0, egui::Color32::from_rgb(0x8A, 0x90, 0x9E));
 
-    paint_badge(ui, badge, &param.to_string(), th::BORDER);
+    paint_badge(ui, badge, &format_param_value(config.param), th::BORDER);
 }
 
 // ── Toggle button ─────────────────────────────────────────────────────────────
@@ -471,17 +494,20 @@ pub fn slider_column(
         );
         // The track claims everything the label and badge leave unused.
         let track_w = (col.width() - row.label_w - row.badge_w - 16.0).max(40.0);
+        let config = SliderConfig {
+            label: row.label,
+            label_w: row.label_w,
+            param: row.param,
+            track_w,
+            badge_w: row.badge_w,
+        };
         slider(
             ui,
             rect,
             salt.with(i),
-            row.label,
-            row.label_w,
-            row.param,
+            &config,
             setter,
             accent,
-            track_w,
-            row.badge_w,
         );
     }
 }
@@ -646,10 +672,296 @@ pub fn band_card(
             ui,
             pill_rect,
             id.with(("pill", i)),
-            &param.to_string(),
+            &format_param_value(param),
             param,
             setter,
             theme.accent,
+        );
+    }
+}
+
+// ── Interaction tests ────────────────────────────────────────────────────────
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+
+    use egui::{Color32, Event, Id, Modifiers, Pos2, RawInput, Rect, Vec2};
+    use nice_plug::context::PluginApi;
+    use nice_plug::context::gui::{GuiContext, GuiContextInner};
+    use nice_plug::params::internals::ParamPtr;
+    use nice_plug::plugin::PluginState;
+    use nice_plug::prelude::{FloatParam, FloatRange};
+
+    use super::{KNOB_SIZE, KNOB_SPAN_PX, knob, set_normalized};
+
+    /// Stand-in host that writes parameter edits straight into the parameter's own
+    /// storage, exactly like the `preview` harness does.
+    struct TestHost;
+
+    impl GuiContextInner for TestHost {
+        fn plugin_api(&self) -> PluginApi {
+            PluginApi::Standalone
+        }
+
+        unsafe fn raw_begin_set_parameter(&self, _param: ParamPtr) {}
+
+        unsafe fn raw_set_parameter_normalized(&self, param: ParamPtr, normalized: f32) {
+            unsafe {
+                param._internal_set_normalized_value(normalized);
+            }
+        }
+
+        unsafe fn raw_end_set_parameter(&self, _param: ParamPtr) {}
+
+        fn get_state(&self) -> PluginState {
+            PluginState {
+                version: String::new(),
+                params: BTreeMap::new(),
+                fields: BTreeMap::new(),
+            }
+        }
+
+        fn set_state(&self, _state: PluginState) {}
+    }
+
+    /// The knob rect never moves: egui hit-tests the rects of the *previous* frame, so a
+    /// rect that drifted between frames would break the simulated clicks.
+    fn knob_rect() -> Rect {
+        Rect::from_min_size(Pos2::new(74.0, 174.0), Vec2::splat(KNOB_SIZE))
+    }
+
+    /// Run one frame of a 400×400 window containing nothing but the knob under test.
+    fn run_frame(
+        ctx: &egui::Context,
+        host: &GuiContext,
+        param: &FloatParam,
+        events: Vec<Event>,
+        time: f64,
+    ) {
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::splat(400.0))),
+            time: Some(time),
+            events,
+            ..Default::default()
+        };
+
+        // egui hands the caller font/atlas textures to upload; nothing to upload here, so
+        // drop them explicitly (dropping a non-empty delta panics).
+        let mut output = ctx.run_ui(input, |ui| {
+            let setter = host.param_setter();
+            knob(
+                ui,
+                knob_rect(),
+                Id::new("test-knob"),
+                param,
+                &setter,
+                Color32::WHITE,
+            );
+        });
+        output.textures_delta.clear();
+    }
+
+    fn setup() -> (egui::Context, GuiContext, FloatParam) {
+        let ctx = egui::Context::default();
+        let host = GuiContext::new(Arc::new(TestHost));
+        let param = FloatParam::new(
+            "Test",
+            0.5,
+            FloatRange::Linear {
+                min: 0.0,
+                max: 1.0,
+            },
+        );
+
+        // First frame registers the knob with egui's hit tester. Time starts well above
+        // zero so the initial click isn't mistaken for the second half of a double-click.
+        run_frame(&ctx, &host, &param, vec![], 10.0);
+        set_normalized(&host.param_setter(), &param, 0.9);
+        assert!((param.value() - 0.9).abs() < 1e-4, "setup: move off default");
+
+        (ctx, host, param)
+    }
+
+    fn button_event(pos: Pos2, button: egui::PointerButton, pressed: bool) -> Event {
+        Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers: Modifiers::NONE,
+        }
+    }
+
+    #[test]
+    fn right_click_resets_knob_to_default() {
+        let (ctx, host, param) = setup();
+        let center = knob_rect().center();
+
+        // Press the right button over the knob …
+        run_frame(
+            &ctx,
+            &host,
+            &param,
+            vec![
+                Event::PointerMoved(center),
+                button_event(center, egui::PointerButton::Secondary, true),
+            ],
+            10.016,
+        );
+
+        // … and release it without moving: egui reports the secondary click here.
+        run_frame(
+            &ctx,
+            &host,
+            &param,
+            vec![button_event(center, egui::PointerButton::Secondary, false)],
+            10.032,
+        );
+
+        assert!(
+            (param.value() - 0.5).abs() < 1e-4,
+            "right-click should reset the knob to its default, got {}",
+            param.value()
+        );
+    }
+
+    #[test]
+    fn right_drag_does_not_move_the_knob() {
+        let (ctx, host, param) = setup();
+        let center = knob_rect().center();
+
+        run_frame(
+            &ctx,
+            &host,
+            &param,
+            vec![
+                Event::PointerMoved(center),
+                button_event(center, egui::PointerButton::Secondary, true),
+            ],
+            10.016,
+        );
+
+        // Far more travel than egui's click/drag threshold.
+        for (i, dy) in [-16.0_f32, -32.0].into_iter().enumerate() {
+            run_frame(
+                &ctx,
+                &host,
+                &param,
+                vec![Event::PointerMoved(Pos2::new(center.x, center.y + dy))],
+                10.032 + 0.016 * (i + 1) as f64,
+            );
+        }
+
+        run_frame(
+            &ctx,
+            &host,
+            &param,
+            vec![button_event(center, egui::PointerButton::Secondary, false)],
+            10.1,
+        );
+
+        assert!(
+            (param.value() - 0.9).abs() < 1e-4,
+            "the secondary button is reserved for resetting, got {}",
+            param.value()
+        );
+    }
+
+    #[test]
+    fn primary_drag_still_changes_the_knob() {
+        let (ctx, host, param) = setup();
+        let center = knob_rect().center();
+
+        // Press the primary button on the knob.
+        run_frame(
+            &ctx,
+            &host,
+            &param,
+            vec![
+                Event::PointerMoved(center),
+                button_event(center, egui::PointerButton::Primary, true),
+            ],
+            10.016,
+        );
+
+        // 10 px of travel is past egui's 6 px click/drag threshold, so this frame starts
+        // the drag. The travel spent crossing that threshold is discounted: no jump.
+        run_frame(
+            &ctx,
+            &host,
+            &param,
+            vec![Event::PointerMoved(Pos2::new(center.x, center.y - 10.0))],
+            10.032,
+        );
+        assert!(
+            (param.value() - 0.9).abs() < 1e-4,
+            "the drag should not jump when it engages, got {}",
+            param.value()
+        );
+
+        // Another 10 px of travel moves the knob up by 10/KNOB_SPAN_PX of its range.
+        run_frame(
+            &ctx,
+            &host,
+            &param,
+            vec![Event::PointerMoved(Pos2::new(center.x, center.y - 20.0))],
+            10.048,
+        );
+
+        let expected = 0.9 + 10.0 / KNOB_SPAN_PX;
+        assert!(
+            (param.value() - expected).abs() < 1e-3,
+            "expected {}, got {}",
+            expected,
+            param.value()
+        );
+    }
+
+    #[test]
+    fn double_click_resets_knob_to_default() {
+        let (ctx, host, param) = setup();
+        let center = knob_rect().center();
+
+        // First press/release …
+        run_frame(
+            &ctx,
+            &host,
+            &param,
+            vec![
+                Event::PointerMoved(center),
+                button_event(center, egui::PointerButton::Primary, true),
+            ],
+            10.016,
+        );
+        run_frame(
+            &ctx,
+            &host,
+            &param,
+            vec![button_event(center, egui::PointerButton::Primary, false)],
+            10.032,
+        );
+
+        // … then the second one, well inside egui's double-click delay.
+        run_frame(
+            &ctx,
+            &host,
+            &param,
+            vec![button_event(center, egui::PointerButton::Primary, true)],
+            10.1,
+        );
+        run_frame(
+            &ctx,
+            &host,
+            &param,
+            vec![button_event(center, egui::PointerButton::Primary, false)],
+            10.12,
+        );
+
+        assert!(
+            (param.value() - 0.5).abs() < 1e-4,
+            "double-click should reset the knob to its default, got {}",
+            param.value()
         );
     }
 }

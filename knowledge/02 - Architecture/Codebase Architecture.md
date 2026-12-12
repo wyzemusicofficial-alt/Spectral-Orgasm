@@ -1,0 +1,93 @@
+---
+title: Codebase Architecture
+role: architecture
+verification: verified
+verified_on: 2026-11-10
+sources: [Cargo.toml, src/lib.rs, src/dsp/mod.rs, src/gui/mod.rs, xtask/src/main.rs]
+---
+
+# Codebase Architecture
+
+Module map of the `spectral_orgasm` crate, verified against source 2026-11-10.
+Single crate (no workspace); `xtask/` is a separate helper crate with its own lockfile.
+
+## Top-level layout
+
+```
+spectral_orgasm/
+├── Cargo.toml            # crate: cdylib + rlib, deps, profiles, bench registration
+├── Cargo.lock
+├── .cargo/config.toml    # alias: cargo xtask → run xtask/Cargo.toml
+├── installer.iss         # Inno Setup (Windows installer)
+├── installer_output/     # built Setup.exe artifacts
+├── benches/dsp_benchmarks.rs   # criterion (harness = false)
+├── src/                  # the plugin (see below)
+├── xtask/                # bundler CLI: `cargo xtask bundle|bundle-macos`
+├── target/               # build artifacts, bundled/, criterion/, mac_exports/
+├── knowledge/            # this vault
+├── AGENTS.md             # agent instructions
+└── *.md                  # legacy notes (some stale — see Documentation Discrepancy Log)
+```
+
+## `src/` module tree
+
+| Module | File(s) | Responsibility |
+|---|---|---|
+| crate root | `lib.rs` | `SpectralOrgasm` plugin impl: plugin metadata, I/O layouts, editor lifecycle, `process()` block loop, CLAP/VST3 export macros |
+| `params` | `params.rs` | `SpectralOrgasmParams` (`#[derive(Params)]`) — all 41 host parameters + range/smoother helpers |
+| `dsp` | `dsp/mod.rs` | re-exports the five DSP modules below |
+| `dsp::chain` | `dsp/chain.rs` | `SpectralProcessor` (L/R owner), `ChannelProcessor` (per-channel chain), `ProcessingValues`/`CombParams` (per-block value snapshot) |
+| `dsp::crossover` | `dsp/crossover.rs` | `ThreeBandCrossover` — two `LinkwitzRileyFilter` stages |
+| `dsp::biquad` | `dsp/biquad.rs` | `BiquadCoeffs` (RBJ LP/HP), `BiquadFilter` (TDF-II), `LinkwitzRileyFilter` (LR4 cascade) |
+| `dsp::transientshaper` | `dsp/transientshaper.rs` | `EnvelopeFollower` (one-pole), `TransientProcessor` (fast/slow envelope → attack/sustain gain) |
+| `dsp::combfilter` | `dsp/combfilter.rs` | `CombFilter` — fixed 10 000-sample feedback delay line |
+| `spectrum` | `spectrum.rs` | `SpectrumAnalyzer` — GUI-thread FFT (realfft 2048, Hann) over the rtrb consumer |
+| `presets` | `presets.rs` | `Preset`/`PresetManager`/`SharedPresetManager` — JSON preset I/O, "Clean" seeding |
+| `gui` | `gui/mod.rs` | `SpectralOrgasmEditor` — section order, header, preset bar, rack, accordions, footer |
+| `gui::theme` | `gui/theme.rs` | palette, band identities, spacing constants, frames, text helpers |
+| `gui::widgets` | `gui/widgets.rs` | knobs, sliders, toggles, value badges, accordion header, band card, column layout |
+| `gui::analyzer` | `gui/analyzer.rs` | spectrum plot, LR curve overlay, draggable crossover handles |
+| bin `preview` | `bin/preview.rs` | standalone editor window with synthetic signal (dev harness) |
+
+(Backups like `gui/mod.rs.bak` and the empty root file `Spectral_Orgasm` are leftovers — see [[Known Bugs and Technical Debt]].)
+
+## Ownership & object graph (verified from `lib.rs`)
+
+```
+SpectralOrgasm (plugin instance)
+├── Arc<SpectralOrgasmParams>          → shared with host + editor (atomics inside)
+├── SpectralProcessor                  → owned by plugin, used only on audio thread
+│     ├── left:  ChannelProcessor       (crossover, 3× transient, 3× comb, dc_state)
+│     └── right: ChannelProcessor
+├── EguiEditorState + RepaintNotifier  → editor window state (nice-plug-egui)
+├── rtrb::Producer<f32>                → audio→GUI sample stream (8192 slots)
+├── Arc<AtomicF32>                     → sample rate for GUI frequency axis
+└── Option<SpectralOrgasmEditor>       → taken once on first editor() call
+      ├── Arc<SpectralOrgasmParams>
+      ├── SpectrumAnalyzer (holds rtrb::Consumer + FFT state)
+      ├── Option<GuiContext>           → captured in build(), dropped in editor_closed()
+      └── SharedPresetManager (Arc<Mutex<PresetManager>>, GUI thread only)
+```
+
+Key lifecycle facts (verified):
+- The editor struct is created **once** in `Default::default()` and `take()`n by the first
+  `editor()` call — `create_egui_editor(..., self.initial_editor.take().unwrap(), ...)`.
+- `activate()` stores host sample rate (shared `AtomicF32` + processor re-coefficients all
+  DSP blocks); `reset()` clears all filter/delay/envelope state.
+- Plugin framework: `nice-plug` 0.3.0 — an **nih-plug derivative**; API details should be
+  confirmed in the crate, not assumed from upstream nih-plug (per repo instructions).
+
+## Build-time artifacts (verified)
+
+- Crate types `["cdylib", "rlib"]` — rlib so `benches/` and `bin/preview` can link the DSP.
+- `nice_export_clap!(SpectralOrgasm)` + `nice_export_vst3!(SpectralOrgasm)` → one DLL
+  registers as both formats (see [[Plugin Formats and Bundling]]).
+- **No `build.rs`, no `.slint`/asset files** — pure Rust sources; cargo's default
+  file-watching is sufficient (confirmed by `nih-plug-build-inspired-export-instructions.md`
+  §2 and absence in repo).
+
+## Related
+
+[[Audio Signal Flow]] for how samples move through the DSP modules ·
+[[GUI Architecture]] for the editor internals · [[Dependencies and Compatibility]]
+for the crate graph.

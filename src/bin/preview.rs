@@ -118,10 +118,13 @@ fn main() {
 
     spawn_test_signal(producer);
 
+    let ui_scale = spectral_orgasm::gui::settings::UiSettings::load().scale;
+
     let editor = SpectralOrgasmEditor::new(
         params,
         SpectrumAnalyzer::new(consumer),
         sample_rate,
+        ui_scale,
     );
 
     let app = PreviewApp {
@@ -133,9 +136,11 @@ fn main() {
         EguiWindowSettings::new()
             .with_title("Spectral Orgasm - GUI Preview")
             .with_size(LogicalSize {
-                width: 1180.0,
-                height: 820.0,
-            }),
+                width: spectral_orgasm::gui::BASE_WIDTH,
+                height: spectral_orgasm::gui::BASE_HEIGHT,
+            })
+            .with_zoom_factor(ui_scale)
+            .with_resizable(true),
         app,
     )
     .expect("failed to open preview window")

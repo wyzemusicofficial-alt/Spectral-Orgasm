@@ -1,0 +1,51 @@
+---
+title: Current Priorities
+role: development
+verification: derived
+verified_on: 2026-11-10
+sources: [PROMPT_FOR_NEXT_AGENT.md, gui_redesign2.md, target/, installer_output/, src/, benches/dsp_benchmarks.rs]
+---
+
+# Current Priorities
+
+**How this list was derived:** repo evidence (pending task files, built artifacts,
+recent prompt documents, missing infrastructure). It is `derived`, not an owner-authored
+roadmap — the owner has not stated priorities in-repo beyond these signals. Update when
+the owner confirms or changes direction.
+
+## Evidence-based reading (2026-11-10)
+
+1. **Preset UI — DONE (stale task).** `PROMPT_FOR_NEXT_AGENT.md` asks for a `preset_bar`
+   function; `preset_bar` **already exists and is wired into the UI loop**
+   (`src/gui/mod.rs`). The prompt file can be archived. → See [[Preset System]].
+2. **GUI polish — largely landed.** `gui_redesign2.md`'s redesign instructions (custom
+   knobs, integrated spectrum panel, dark framing) match the current `src/gui/` code.
+   Remaining gaps vs. that document: ✗ no separate Bypass control (footer/rack has none —
+   `mix` 0 % serves that role). Consider it superseded.
+3. **Shipping pipeline — exercised.** `installer_output/Spectral Orgasm Setup.exe`,
+   `target/bundled/` and a "Previous Working build" folder exist → release engineering
+   has been used recently and matters.
+
+## Candidate priorities (proposal — confirm with owner before treating as committed)
+
+| # | Priority | Rationale (evidence) | Links |
+|---|---|---|---|
+| 1 | Fix/annotate stale root docs (README Slint sections, MEMORY) | actively misleads agents/humans; duplicated effort risk | [[Documentation Discrepancy Log]] |
+| 2 | ✅ **DONE 2026-11-10** — clean `cargo test` + `cargo bench` baseline on record (15/15 tests; 7 bench cases) | results in [[Benchmarks]] | [[Testing Overview]], [[Benchmarks]] |
+| 3 | Add CI running `cargo test` (Windows) on push/PR | only manual macOS CLAP workflow exists | [[Testing Overview]] |
+| 4 | Investigate suspects in the tech-debt list (editor-reopen panic risk, comb delay clicks, O(n) analyzer drain) | small, concrete, verified-in-code observations | [[Known Bugs and Technical Debt]] |
+| 5 | Decide on RT-safety enforcement (`assert_no_alloc` or equivalent) | documented enforcement gap; constraint is core to the project | [[Threading and Real-Time Safety]] |
+| 6 | GUI: expose the 12 per-band envelope multipliers (advanced panel) or document them as host-only | currently automation-only, undiscoverable in UI | [[Parameter Architecture]] |
+| 7 | Clean repo hygiene: `mod.rs.bak`, empty `Spectral_Orgasm` file, legacy target DLLs | verified leftovers | [[Known Bugs and Technical Debt]] |
+| 8 | ✅ **DONE 2026-11-10** — bench methodology fixed (`black_box` dB args) + comb/full-`process()` benches added and re-baselined | production-path cost now measurable: 463 ns/stereo sample ≈ 2 % of a core @ 44.1 kHz | [[Benchmarks]], tech-debt #13 |
+
+## Explicitly NOT priorities (verified absences, no evidence of intent)
+
+- Slint migration back — the move to egui is complete and deliberate
+  ([[ADR-0002 egui Editor Replacing Slint]]).
+- New plugin formats (LV2 metadata in `target/lv2-meta/` is a build artifact of the
+  framework, not a shipped format decision).
+
+## Related
+
+[[Project Status]] · [[Development Workflow]] · [[Documentation Workflow]]

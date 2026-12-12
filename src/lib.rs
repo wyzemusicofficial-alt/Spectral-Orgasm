@@ -3,6 +3,7 @@
 pub mod dsp;
 pub mod gui;
 pub mod params;
+pub mod presets;
 pub mod spectrum;
 
 use params::SpectralOrgasmParams;
@@ -21,8 +22,15 @@ use rtrb::RingBuffer;
 
 use dsp::chain::{CombParams, ProcessingValues, SpectralProcessor};
 
-/// Initial logical window size for the editor.
-const WINDOW_SIZE: LogicalSize<f32> = LogicalSize::new(1180.0, 820.0);
+/// Initial logical window size for the editor (layout is designed for this at 100 %).
+const WINDOW_SIZE: LogicalSize<f32> = LogicalSize::new(gui::BASE_WIDTH, gui::BASE_HEIGHT);
+
+/// Smallest window the host may set: the layout at the lowest supported GUI scale,
+/// so zooming out is never blocked by the size constraints.
+const MIN_WINDOW_SIZE: LogicalSize<f32> = LogicalSize::new(
+    gui::BASE_WIDTH * gui::settings::MIN_UI_SCALE,
+    gui::BASE_HEIGHT * gui::settings::MIN_UI_SCALE,
+);
 
 pub struct SpectralOrgasm {
     params: Arc<SpectralOrgasmParams>,
@@ -44,6 +52,9 @@ impl Default for SpectralOrgasm {
     fn default() -> Self {
         let params = Arc::new(SpectralOrgasmParams::default());
 
+        // GUI scale is a per-installation preference, not host/project state.
+        let ui_scale = gui::settings::UiSettings::load().scale;
+
         let (sample_producer, sample_consumer) = RingBuffer::new(8192);
         let sample_rate_shared = Arc::new(AtomicF32::new(44100.0));
 
@@ -51,13 +62,14 @@ impl Default for SpectralOrgasm {
             params.clone(),
             spectrum::SpectrumAnalyzer::new(sample_consumer),
             sample_rate_shared.clone(),
+            ui_scale,
         );
 
         Self {
             params: params.clone(),
             processor: SpectralProcessor::new(44100.0),
             sample_rate: 44100.0,
-            editor_state: EguiEditorState::from_size(WINDOW_SIZE, 1.0),
+            editor_state: EguiEditorState::from_size(WINDOW_SIZE, ui_scale),
             repaint_notifier: RepaintNotifier::new(),
             sample_producer,
             sample_rate_shared,
@@ -100,7 +112,7 @@ impl Plugin for SpectralOrgasm {
             self.repaint_notifier.clone(),
             EguiNiceSettings::new()
                 .with_tile("Spectral Orgasm")
-                .with_resize_hint(ResizeHint::resizable().with_min_logical_size(WINDOW_SIZE)),
+                .with_resize_hint(ResizeHint::resizable().with_min_logical_size(MIN_WINDOW_SIZE)),
             self.initial_editor.take().unwrap(),
         )
     }
@@ -145,6 +157,18 @@ impl Plugin for SpectralOrgasm {
             high_freq: self.params.high_freq.value(),
             env_attack_ms: self.params.attack_time.value(),
             env_release_ms: self.params.release_time.value(),
+            low_fast_attack_mult: self.params.low_fast_attack_mult.value(),
+            low_fast_release_mult: self.params.low_fast_release_mult.value(),
+            low_slow_attack_mult: self.params.low_slow_attack_mult.value(),
+            low_slow_release_mult: self.params.low_slow_release_mult.value(),
+            mid_fast_attack_mult: self.params.mid_fast_attack_mult.value(),
+            mid_fast_release_mult: self.params.mid_fast_release_mult.value(),
+            mid_slow_attack_mult: self.params.mid_slow_attack_mult.value(),
+            mid_slow_release_mult: self.params.mid_slow_release_mult.value(),
+            high_fast_attack_mult: self.params.high_fast_attack_mult.value(),
+            high_fast_release_mult: self.params.high_fast_release_mult.value(),
+            high_slow_attack_mult: self.params.high_slow_attack_mult.value(),
+            high_slow_release_mult: self.params.high_slow_release_mult.value(),
             web_low: CombParams {
                 delay_ms: self.params.web_low_delay.value(),
                 feedback: self.params.web_low_feedback.value(),

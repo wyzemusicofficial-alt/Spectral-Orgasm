@@ -1,0 +1,78 @@
+---
+title: Feature Inventory
+role: product
+verification: verified
+verified_on: 2026-11-10
+sources: [src/lib.rs, src/params.rs, src/dsp/, src/gui/, src/presets.rs]
+---
+
+# Feature Inventory
+
+Every user-facing feature, checked against source on 2026-11-10. "Where" points at the
+code that implements it. Status uses vault conventions ([[Vault Conventions]]): all entries
+below are `verified` unless marked otherwise.
+
+## Audio processing
+
+| Feature | Detail (verified) | Where |
+|---|---|---|
+| 3-band split | LR4 Linkwitz-Riley crossover; low default 200 Hz (20–500), high default 4 kHz (1k–16k) | `src/dsp/crossover.rs`, `src/dsp/biquad.rs` |
+| Per-band transient shaping | independent Attack (−24…+24 dB) and Sustain (−24…+24 dB) per band | `src/dsp/transientshaper.rs` |
+| Per-band output gain | −24…+24 dB, applied after shaping | `src/dsp/chain.rs` |
+| Envelope timing | base Attack 0.1–100 ms (default 5), Release 10–500 ms (default 50) | `src/params.rs` |
+| Per-band envelope multipliers | 12 params, 0.1–10× (fast default 1.0, slow default 4.0) — exposed to host, not all shown in GUI | `src/params.rs`, `src/dsp/chain.rs` |
+| Web mode comb network | per-band feedback comb (delay 0.1–50 ms, feedback ±0.95, mix 0–100 %), toggled by `web_mode` | `src/dsp/combfilter.rs` |
+| Delta monitoring | output = wet − dry | `src/dsp/chain.rs` |
+| Dry/wet mix | 0–100 % (default 100), linear crossfade | `src/dsp/chain.rs` |
+| Input / Output gain | −24…+24 dB each | `src/lib.rs`, `src/dsp/chain.rs` |
+| DC Blocker (opt-in) | one-pole ~20 Hz cutoff on the dry path | `src/dsp/chain.rs` |
+| Safety Clip (opt-in) | hard clamp ±1.0 fs, *after* output gain | `src/dsp/chain.rs` |
+| Safety ceiling | final output always clamped to ±2.0 (always on) | `src/dsp/chain.rs` |
+| Mono + stereo | stereo uses independent L/R chains; mono uses the left chain | `src/lib.rs`, `src/dsp/chain.rs` |
+| Silence-safe envelopes | envelopes keep decaying during silence so the first hit after silence is detected | `src/dsp/transientshaper.rs` |
+
+## Editor / GUI
+
+| Feature | Detail (verified) | Where |
+|---|---|---|
+| Editor window | 1180×820 logical, resizable with that as minimum; egui via baseview | `src/lib.rs` |
+| Live spectrum | FFT 2048, Hann window, −80…+12 dB bins, log-frequency plot 20 Hz–20 kHz | `src/spectrum.rs`, `src/gui/analyzer.rs` |
+| Crossover response overlay | LR4 magnitude curves for the 3 bands drawn over the spectrum | `src/gui/analyzer.rs` |
+| Draggable crossover handles | click-drag near a handle line sets `low_freq`/`high_freq`; guards keep low < high−100 Hz | `src/gui/analyzer.rs` |
+| Band cards | three cards with 3 knobs each (Attack/Sustain/Gain) + live band-range subtitle | `src/gui/mod.rs`, `src/gui/widgets.rs` |
+| Utility rack | Envelope times, In/Out/Mix sliders, WEB + Δ toggles | `src/gui/mod.rs` |
+| Web controls panel | collapsible; 3 columns × (Delay/Feedback/Mix) | `src/gui/mod.rs` |
+| Advanced panel | collapsible; Safety Clip + DC Blocker toggles | `src/gui/mod.rs` |
+| Preset bar | dropdown load, name+SAVE, DELETE, IMPORT (native `rfd` dialog) | `src/gui/mod.rs` (`preset_bar`) |
+| Knob interaction | drag = adjust (frame-rate independent), shift = fine, right/double-click = reset | `src/gui/widgets.rs` |
+| Footer hint | "DRAG TO ADJUST • DOUBLE-CLICK TO RESET • SHIFT FOR FINE TUNE" + version | `src/gui/mod.rs` |
+| ~60 fps repaint | `request_repaint_after(16 ms)` while open | `src/gui/mod.rs` |
+
+## Presets & persistence
+
+| Feature | Detail (verified) | Where |
+|---|---|---|
+| JSON preset format | versioned (`version: 1`), pretty-printed, all 41 params as float/bool map | `src/presets.rs` |
+| Storage location | `ProjectDirs::from("com", "Wyz3Music", "Spectral Orgasm")` → `data_dir()/presets` | `src/presets.rs` |
+| Built-in "Clean" preset | seeded on first start; never overwritten if user replaced it | `src/presets.rs` |
+| Import | copies arbitrary `.json` into the preset dir via file dialog | `src/presets.rs`, `src/gui/mod.rs` |
+| Version guard | refuses preset files newer than supported `PRESET_VERSION` | `src/presets.rs` |
+
+## Distribution
+
+| Feature | Detail (verified) | Where |
+|---|---|---|
+| Single-DLL dual format | one `spectral_orgasm.dll` installs as both `.clap` and `.vst3` | `xtask/src/main.rs`, `installer.iss` |
+| Bundler | `cargo xtask bundle [spectral_orgasm] --release` → `target/bundled/` | `xtask/src/main.rs` |
+| Windows installer | Inno Setup script → `installer_output/Spectral Orgasm Setup.exe` | `installer.iss` |
+| macOS CLAP | `cargo xtask bundle-macos --release [--arch …]` (universal via `lipo`) | `xtask/src/main.rs` |
+| CI | manual-dispatch GitHub Actions build of macOS CLAP artifact | `.github/workflows/build-macos.yml` |
+| Standalone GUI preview | `cargo run --release --bin preview` (dev tool, not shipped) | `src/bin/preview.rs` |
+
+## Not implemented (verified absence)
+
+- No automation-visible soft-clip/limiter beyond the optional Safety Clip and final ±2.0 clamp.
+- No oversampling anywhere in the chain (comb/ transient stages run at the host rate).
+- No mid/side or sidechain input; `SysExMessage = ()`, no MIDI handling.
+- No UI for the 12 per-band envelope multipliers (host/automation only).
+- No A/B states, undo history, or dashed-value/gesture UI beyond `ParamSetter` begin/set/end.

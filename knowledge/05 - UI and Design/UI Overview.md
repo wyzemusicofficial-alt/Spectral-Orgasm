@@ -1,0 +1,101 @@
+---
+title: UI Overview
+role: ui
+verification: verified
+verified_on: 2026-11-12
+sources: [src/gui/mod.rs, src/gui/settings.rs, src/lib.rs, src/bin/preview.rs]
+---
+
+# UI Overview
+
+The editor's page structure and interaction model. **Stack: egui 0.36 via
+`nice-plug-egui` 0.4** (no Slint — see [[Documentation Discrepancy Log]] row 1).
+Deep-dives: [[Theme and Widgets]], [[Analyzer Interaction]], [[Preset System]],
+and [[GUI Architecture]] for host integration.
+
+## Window (verified)
+
+- Initial logical size **1180 × 820** (`WINDOW_SIZE` in `src/lib.rs`, built from
+  `gui::BASE_WIDTH/HEIGHT`), resizable with **50 % of that as the minimum**
+  (`ResizeHint::resizable().with_min_logical_size(MIN_WINDOW_SIZE)`), tiled
+  title "Spectral Orgasm".
+- The whole page lives in a **vertical `ScrollArea`** — on small windows content scrolls.
+- Repaint throttled to 16 ms (≈60 Hz) while open; background painted `BG_APP` first.
+
+## GUI scale (verified 2026-11-12)
+
+- **50 – 200 %** in fixed steps (`gui/settings.rs::UI_SCALE_STEPS`: 50, 75, 100, 125, 150,
+  175, 200 %).
+- Clicking the **title** opens the scale menu (the equivalent of Serum's logo menu): the
+  steps plus **Set N% as default**. Dragging the **bottom-right grip** scales continuously.
+- Both drive `egui::Context::set_zoom_factor`, **not** a window resize: `egui-baseview` then
+  asks the host to resize the view by the same factor (VST3 `resizeView`, CLAP
+  `host_gui.request_resize`). A host-driven edge drag only adds canvas — the fixed-rect page
+  reflows, it does not scale.
+- The default lives in `<platform data dir>/ui.json` (`{"scale": 1.5}`) next to `presets/`.
+  It is per installation, not per project, and seeds `EguiEditorState::from_size` when the
+  plugin instance is created.
+
+## Section order (verified, `NiceEguiApp::ui`)
+
+```
+1.  header           — "SPECTRAL ORGASM" title (clickable → GUI-scale menu, with ▾),
+                       subtitle "3-Band Transient Shaper • by
+                       Wyz3Music", accent rule, reserved preset-bar backdrop (100 px block)
+2.  preset_bar       — [dropdown ▾] [name field] [SAVE] [DELETE] … [IMPORT]
+3.  band_cards       — LOW | MID | HIGH cards, 3 knobs each (Attack / Sustain / Gain)
+                       + live crossover-range subtitle ("20 – 200 Hz" etc.)
+4.  analyzer         — 330 px panel: live spectrum + LR curves + draggable crossover
+                       handles + band readouts in header row
+5.  rack (116 px)    — 3 columns: ENVELOPE (Attack/Release) | OUTPUT (In/Out/Mix)
+                       | MODES (WEB toggle, Δ toggle + explanatory captions)
+6.  accordion        — "WEB MODE CONTROLS" (teal): 3 columns LOW/MID/HIGH comb
+                       Delay/Feedback/Mix sliders — only when web_open
+7.  accordion        — "ADVANCED" (cyan): SAFETY CLIP + DC BLOCKER toggles — when open
+8.  footer           — "DRAG TO ADJUST • DOUBLE-CLICK TO RESET • SHIFT FOR FINE TUNE •
+                       DRAG CORNER TO SCALE" + "v0.1.0"
+```
+
+`ui_scale_grip` is drawn **outside** the scroll area, pinned to the window's bottom-right
+corner (20 px, diagonal hatch, `ResizeNwSe` cursor).
+
+## Layout philosophy (verified from module comments — important for edits)
+
+Sections **allocate fixed rectangles** (`allocate_exact_size`, `ui.put(rect, …)`) and
+paint into them; **nested auto-layout is deliberately avoided** because the previous
+auto-layout implementation squeezed two band cards and the OUTPUT section off-screen.
+When adding UI: compute rects explicitly, keep column math aligned via
+`widgets::three_columns`, and re-check the scrollable total height.
+
+The header/preset-bar overlap is intentional: `header` paints a backdrop at
+`top+58`, `preset_bar` re-derives that rect from the current cursor
+(`cursor − (100 − 58)`). Magic constants — fragile, see tech-debt #12.
+
+## State machine bits (verified)
+
+- Accordions: `web_open`, `advanced_open` booleans (both **closed by default**).
+- `gui_menu_open` — title/scale menu visibility; `ui_scale_default` mirrors the value in
+  `ui.json` so the menu can show "Already the default".
+- `dragging_crossover: Option<Low|High>` — set on drag start near a handle, cleared on
+  release; parameter gestures wrapped in `setter.begin/end_set_parameter`.
+- `gui_ctx: Option<GuiContext>` — `Some` only while the editor is open; widgets no-op
+  their parameter writes gracefully if it's gone (preset bar handles `None` manager too).
+- Every knob/slider write goes through `ParamSetter` (host-visible for automation/undo).
+
+## Known UI constraints (verified)
+
+- egui's default fonts lack `▸`/`▾` → chevrons are vector triangles (`theme::chevron`).
+- No bypass button in the UI (host bypass or Mix 0 % play that role).
+- The 12 per-band envelope multipliers have **no UI** (host automation only).
+- No dark/light toggle — theme constants only.
+
+## Development without a DAW
+
+`cargo run --release --bin preview` opens the real editor (fake host, synthetic spectrum).
+It does **not** process audio through the DSP chain — use it for layout/interaction work,
+not sound tests.
+
+## Related
+
+[[Theme and Widgets]] · [[Analyzer Interaction]] · [[Preset System]] ·
+[[Parameter Architecture]] (every control's parameter)

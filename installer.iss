@@ -45,11 +45,11 @@ Name: "clap"; Description: "CLAP Plugin — {#MyAppName}.clap"; Types: full cust
 Name: "vst3"; Description: "VST3 Plugin — {#MyAppName}.vst3"; Types: full custom
 
 [Files]
-; CLAP plugin — nice-plug emits a DLL, installed as .clap
-Source: "target\release\spectral_orgasm_clap.dll"; DestDir: "{commonpf}\Common Files\CLAP"; DestName: "Spectral Orgasm.clap"; Components: clap; Flags: ignoreversion
+; CLAP plugin — nice-plug emits a single cdylib DLL, installed as .clap
+Source: "target\release\spectral_orgasm.dll"; DestDir: "{commonpf}\Common Files\CLAP"; DestName: "Spectral Orgasm.clap"; Components: clap; Flags: ignoreversion
 
-; VST3 plugin — nice-plug emits a DLL, installed into the VST3 bundle path
-Source: "target\release\spectral_orgasm_vst3.dll"; DestDir: "{commonpf}\Common Files\VST3\Spectral Orgasm.vst3\Contents\x86_64-win"; DestName: "Spectral Orgasm.vst3"; Components: vst3; Flags: ignoreversion
+; VST3 plugin — nice-plug emits a single cdylib DLL, installed into the VST3 bundle path
+Source: "target\release\spectral_orgasm.dll"; DestDir: "{commonpf}\Common Files\VST3\Spectral Orgasm.vst3\Contents\x86_64-win"; DestName: "Spectral Orgasm.vst3"; Components: vst3; Flags: ignoreversion
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{commonpf}\Common Files\VST3\Spectral Orgasm.vst3"

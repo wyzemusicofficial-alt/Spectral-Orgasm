@@ -14,8 +14,13 @@
 // three band cards and the whole OUTPUT section off-screen.
 
 mod analyzer;
+pub mod settings;
 mod theme;
 mod widgets;
+
+/// Logical size the layout is designed for at 100 % GUI scale.
+pub const BASE_WIDTH: f32 = 1180.0;
+pub const BASE_HEIGHT: f32 = 820.0;
 
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -28,9 +33,11 @@ use nice_plug::prelude::FloatParam;use nice_plug_egui::baseview::HandlerError;
 use nice_plug_egui::{Frame, NiceEguiApp};
 
 use self::analyzer::CrossoverHandle;
+use self::settings::UiSettings;
 use self::theme as th;
 use self::widgets as w;
 use crate::params::SpectralOrgasmParams;
+use crate::presets::{Preset, PresetInfo, SharedPresetManager};
 use crate::spectrum::SpectrumAnalyzer;
 
 /// Height of the utility rack (envelope / output / modes).
@@ -49,12 +56,26 @@ pub struct SpectralOrgasmEditor {
     sample_rate: Arc<AtomicF32>,
     /// Captured in `build()`, used to issue parameter changes from widgets.
     gui_ctx: Option<GuiContext>,
+    /// Preset manager for save/load/delete/import.
+    preset_manager: Option<SharedPresetManager>,
+    /// Cached preset list for the dropdown.
+    preset_list: Vec<PresetInfo>,
+    /// Whether the preset dropdown is open.
+    preset_dropdown_open: bool,
+    /// Filename of the currently selected preset (for DELETE).
+    preset_selected: Option<String>,
+    /// Text input for saving a new preset.
+    preset_save_name: String,
     /// Whether the Web-mode comb section is expanded.
     web_open: bool,
     /// Whether the advanced (safety clip / DC blocker) section is expanded.
     advanced_open: bool,
     /// Crossover handle currently being dragged in the analyzer.
     dragging_crossover: Option<CrossoverHandle>,
+    /// Whether the title's GUI-scale menu is open.
+    gui_menu_open: bool,
+    /// GUI scale persisted with "Set as default" (menu shows it for comparison).
+    ui_scale_default: f32,
 }
 
 impl SpectralOrgasmEditor {
@@ -62,15 +83,27 @@ impl SpectralOrgasmEditor {
         params: Arc<SpectralOrgasmParams>,
         analyzer: SpectrumAnalyzer,
         sample_rate: Arc<AtomicF32>,
+        ui_scale: f32,
     ) -> Self {
+        // Initialize preset manager (fail silently if unavailable)
+        let preset_manager = SharedPresetManager::new().ok();
+        let preset_list = preset_manager.as_ref().and_then(|m| m.list_presets().ok()).unwrap_or_default();
+
         Self {
             params,
             analyzer,
             sample_rate,
             gui_ctx: None,
+            preset_manager,
+            preset_list,
+            preset_dropdown_open: false,
+            preset_selected: None,
+            preset_save_name: String::new(),
             web_open: false,
             advanced_open: false,
             dragging_crossover: None,
+            gui_menu_open: false,
+            ui_scale_default: UiSettings::clamp_scale(ui_scale),
         }
     }
 }
@@ -108,7 +141,8 @@ impl NiceEguiApp for SpectralOrgasmEditor {
 
         egui::ScrollArea::vertical().show(ui, |ui| {
             ui.add_space(6.0);
-            header(ui);
+            header(ui, self);
+            preset_bar(ui, self);
 
             let Some(gui) = gui else { return };
             let setter = gui.param_setter();
@@ -174,6 +208,9 @@ impl NiceEguiApp for SpectralOrgasmEditor {
             ui.add_space(th::SECTION_GAP);
             footer(ui);
         });
+
+        // The grip lives outside the scroll area so it stays pinned to the window corner.
+        ui_scale_grip(ui);
     }
 }
 
@@ -181,13 +218,16 @@ impl NiceEguiApp for SpectralOrgasmEditor {
 //  Header
 // ═══════════════════════════════════════════════════════════════════════════════
 
-fn header(ui: &mut egui::Ui) {
-    const H: f32 = 62.0;
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), H), Sense::hover());
+fn header(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor) {
+    const H: f32 = 100.0;
+    let (rect, _response) = ui.allocate_exact_size(Vec2::new(ui.available_width(), H), Sense::hover());
     let painter = ui.painter_at(rect);
     let cx = rect.center().x;
 
-    th::paint_text(
+    // The title doubles as the GUI-scale menu button (Serum's logo menu equivalent).
+    // The text is laid out first so the ▾ and the click target hug it instead of a
+    // fixed-width guess.
+    let text_rect = th::paint_text(
         ui,
         &painter,
         Pos2::new(cx, rect.top() + 17.0),
@@ -197,6 +237,33 @@ fn header(ui: &mut egui::Ui) {
             .strong()
             .color(th::ACCENT),
     );
+    let title_rect = text_rect.expand2(Vec2::new(14.0, 8.0));
+    let title_resp = ui.interact(title_rect, ui.id().with("gui_scale_button"), Sense::click());
+    if title_resp.clicked() {
+        editor.gui_menu_open = !editor.gui_menu_open;
+    }
+
+    th::chevron(
+        &painter,
+        Pos2::new(text_rect.right() + 11.0, text_rect.center().y),
+        4.5,
+        editor.gui_menu_open,
+        if title_resp.hovered() {
+            th::ACCENT
+        } else {
+            th::TEXT_DIM
+        },
+    );
+    if title_resp.hovered() {
+        painter.rect_filled(
+            Rect::from_min_size(
+                Pos2::new(text_rect.left(), text_rect.bottom() + 3.0),
+                Vec2::new(text_rect.width(), 1.0),
+            ),
+            0.0,
+            th::ACCENT.linear_multiply(0.5),
+        );
+    }
     th::paint_text(
         ui,
         &painter,
@@ -211,11 +278,512 @@ fn header(ui: &mut egui::Ui) {
         0.0,
         th::ACCENT.linear_multiply(0.22),
     );
+
+    // Preset bar below the title line
+    let preset_y = rect.top() + 58.0;
+    let preset_w = rect.width() * 0.9;
+    let preset_left = rect.center().x - preset_w * 0.5;
+
+    // We need access to the editor state for preset operations.
+    // Since header is a standalone function, we'll use a different approach:
+    // The preset UI will be drawn in the main ui() loop after header.
+    // This function just reserves space.
+    ui.painter_at(rect).rect_filled(
+        Rect::from_min_size(Pos2::new(preset_left, preset_y), Vec2::new(preset_w, 36.0)),
+        4.0,
+        th::BG_PANEL,
+    );
+
+    if editor.gui_menu_open {
+        gui_scale_menu(ui, &title_rect, editor);
+    }
 }
 
-// ═══════════════════════════════════════════════════════════════════════════════
-//  Band cards
-// ═══════════════════════════════════════════════════════════════════════════════
+/// Fixed-scale menu drawn under the title.
+///
+/// Lives in a foreground `Area` so its buttons win hit-testing against the band cards
+/// painted after the header. Mirrors Serum's logo menu: fixed steps plus "set default".
+fn gui_scale_menu(ui: &mut egui::Ui, anchor: &Rect, editor: &mut SpectralOrgasmEditor) {
+    let current = ui.ctx().zoom_factor();
+
+    let menu = egui::Area::new(ui.id().with("gui_scale_menu"))
+        .order(egui::Order::Foreground)
+        .movable(false)
+        .fixed_pos(Pos2::new(anchor.center().x - 92.0, anchor.bottom() + 4.0))
+        .show(ui.ctx(), |ui| {
+            egui::Frame::new()
+                .fill(th::BG_PANEL)
+                .stroke(egui::Stroke::new(1.0, th::ACCENT.linear_multiply(0.45)))
+                .corner_radius(th::RADIUS_SM)
+                .inner_margin(egui::Margin::same(8))
+                .show(ui, |ui| {
+                    ui.set_width(168.0);
+                    ui.spacing_mut().item_spacing.y = 2.0;
+
+                    ui.label(
+                        egui::RichText::new("GUI SCALE")
+                            .size(9.0)
+                            .strong()
+                            .color(th::TEXT_DIM),
+                    );
+                    ui.add_space(2.0);
+
+                    for step in settings::UI_SCALE_STEPS {
+                        let selected = (current - step).abs() < 0.005;
+                        let text = egui::RichText::new(format!("{:.0}%", step * 100.0))
+                            .size(10.5)
+                            .color(if selected {
+                                th::TEXT_PRIMARY
+                            } else {
+                                th::TEXT_MUTED
+                            });
+                        let fill = if selected {
+                            th::ACCENT.linear_multiply(0.1)
+                        } else {
+                            th::BG_INSET
+                        };
+                        let button = egui::Button::new(text)
+                            .fill(fill)
+                            .stroke(egui::Stroke::NONE)
+                            .selected(selected)
+                            .min_size(Vec2::new(ui.available_width(), 20.0));
+
+                        if ui.add(button).clicked() {
+                            ui.ctx().set_zoom_factor(step);
+                            editor.gui_menu_open = false;
+                        }
+                    }
+
+                    ui.add_space(2.0);
+                    ui.separator();
+
+                    let is_default = (current - editor.ui_scale_default).abs() < 0.005;
+                    let label = if is_default {
+                        "Already the default".to_string()
+                    } else {
+                        format!("Set {:.0}% as default", current * 100.0)
+                    };
+                    let button = egui::Button::new(
+                        egui::RichText::new(label).size(10.0).color(if is_default {
+                            th::TEXT_DIM
+                        } else {
+                            th::ACCENT
+                        }),
+                    )
+                    .fill(th::BG_INSET)
+                    .stroke(egui::Stroke::NONE)
+                    .min_size(Vec2::new(ui.available_width(), 20.0));
+
+                    if ui.add_enabled(!is_default, button).clicked() {
+                        UiSettings::with_scale(current).save();
+                        editor.ui_scale_default = UiSettings::clamp_scale(current);
+                        editor.gui_menu_open = false;
+                    }
+                });
+        });
+
+    // Clicking anywhere else (or pressing Escape) dismisses the menu.
+    if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        editor.gui_menu_open = false;
+    }
+    if ui.input(|i| i.pointer.any_pressed()) {
+        if let Some(pos) = ui.input(|i| i.pointer.interact_pos()) {
+            if !menu.response.rect.contains(pos) && !anchor.contains(pos) {
+                editor.gui_menu_open = false;
+            }
+        }
+    }
+}
+
+/// Serum-style corner grip: drag it to change the GUI scale.
+///
+/// Deliberately *not* a window resize. The page is built from fixed rectangles, so a
+/// taller/wider window only adds canvas — changing the zoom factor scales the whole
+/// layout, which is what Serum's corner drag does. `BASE_WIDTH` is the logical width the
+/// window keeps at every scale, so `drag_delta / BASE_WIDTH` is the exact physical
+/// growth ratio.
+fn ui_scale_grip(ui: &mut egui::Ui) {
+    const SIZE: f32 = 20.0;
+
+    let rect = Rect::from_min_size(
+        ui.max_rect().right_bottom() - Vec2::splat(SIZE + 2.0),
+        Vec2::splat(SIZE),
+    );
+    let resp = ui.interact(rect, ui.id().with("ui_scale_grip"), Sense::drag());
+
+    if resp.hovered() || resp.dragged() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeNwSe);
+    }
+
+    if resp.dragged() {
+        let current = ui.ctx().zoom_factor();
+        let target = UiSettings::clamp_scale(current * (1.0 + resp.drag_delta().x / BASE_WIDTH));
+        // 1 % steps keep the value stable against pointer jitter.
+        let target = (target * 100.0).round() / 100.0;
+        if (target - current).abs() > 0.004 {
+            ui.ctx().set_zoom_factor(target);
+        }
+        ui.ctx().request_repaint();
+    }
+
+    let color = if resp.hovered() || resp.dragged() {
+        th::ACCENT
+    } else {
+        th::TEXT_DIM
+    };
+    let painter = ui.painter();
+    let corner = rect.right_bottom() - Vec2::splat(3.0);
+    let mut w = 4.0;
+    while w <= SIZE - 4.0 {
+        painter.line_segment(
+            [
+                Pos2::new(corner.x - w, corner.y),
+                Pos2::new(corner.x, corner.y - w),
+            ],
+            egui::Stroke::new(1.0, color),
+        );
+        w += 4.0;
+    }
+}
+
+// ════════════════════════════════════════════════════════════════════════════════
+//  Preset bar
+// ════════════════════════════════════════════════════════════════════════════════
+
+/// Preset save/load/delete/import strip drawn into the panel reserved by `header`.
+///
+/// Layout (left to right): preset dropdown → save name input → SAVE → DELETE → IMPORT.
+/// The dropdown list is painted on an egui popup layer so it renders above the band
+/// cards and analyzer that follow later in the UI pass.
+fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor) {
+    const H: f32 = 36.0;
+    const RADIUS: f32 = 4.0;
+
+    // Must match the preset bar rect reserved in `header`.
+    let width = ui.available_width();
+    let bar_w = width * 0.9;
+    let bar_left = width * 0.5 - bar_w * 0.5;
+    // Header is 100 px tall and paints the preset bar 58 px below its top. The cursor
+    // now sits just below the header, so back up to that location.
+    let bar_top = ui.cursor().min.y - (100.0 - 58.0);
+    let rect = Rect::from_min_size(Pos2::new(bar_left, bar_top), Vec2::new(bar_w, H));
+
+    let painter = ui.painter_at(rect);
+    painter.rect_filled(rect, RADIUS, th::BG_PANEL);
+    painter.rect_stroke(
+        rect,
+        RADIUS,
+        egui::Stroke::new(1.0, th::BORDER),
+        egui::StrokeKind::Middle,
+    );
+
+    let bar_resp = ui.interact(rect, ui.id().with("preset_bar"), Sense::click());
+    let manager = editor.preset_manager.as_ref();
+
+    // Clicking the bar background closes an open dropdown.
+    if bar_resp.clicked() {
+        editor.preset_dropdown_open = false;
+    }
+
+    let margin = 8.0;
+    let inner_top = rect.top() + (rect.height() - 24.0) * 0.5;
+    let mut x = rect.left() + margin;
+
+    // ── Dropdown: load a preset ──────────────────────────────────────────────
+    let dropdown_w = 170.0;
+    let dropdown_rect = Rect::from_min_size(Pos2::new(x, inner_top), Vec2::new(dropdown_w, 24.0));
+    x += dropdown_w + margin;
+
+    let selected_name = editor
+        .preset_selected
+        .as_ref()
+        .and_then(|filename| {
+            editor
+                .preset_list
+                .iter()
+                .find(|p| p.filename == *filename)
+                .map(|p| p.name.clone())
+        })
+        .unwrap_or_else(|| "Select preset".to_string());
+
+    let dropdown_resp = ui.interact(
+        dropdown_rect,
+        ui.id().with("preset_dropdown"),
+        Sense::click(),
+    );
+    if dropdown_resp.clicked() {
+        editor.preset_dropdown_open = !editor.preset_dropdown_open;
+    }
+
+    let dropdown_bg = if manager.is_none() {
+        th::BG_INSET
+    } else if editor.preset_dropdown_open {
+        th::ACCENT.linear_multiply(0.2)
+    } else if dropdown_resp.hovered() {
+        egui::Color32::from_rgb(0x1A, 0x1E, 0x2A)
+    } else {
+        th::BG_INSET
+    };
+    painter.rect_filled(dropdown_rect, th::RADIUS_SM, dropdown_bg);
+    painter.rect_stroke(
+        dropdown_rect,
+        th::RADIUS_SM,
+        egui::Stroke::new(1.0, th::BORDER),
+        egui::StrokeKind::Middle,
+    );
+    th::paint_text(
+        ui,
+        &painter,
+        dropdown_rect.center(),
+        egui::Align2::CENTER_CENTER,
+        egui::RichText::new(&selected_name).size(10.0).color(th::TEXT_PRIMARY),
+    );
+
+    // The list hangs below the field. Its height is trimmed to whatever room is left
+    // in the viewport so a long preset list can never run off the bottom of the panel.
+    let item_h = 20.0;
+    let list_top = dropdown_rect.bottom() + 2.0;
+    let max_list_h = (ui.clip_rect().bottom() - list_top - 8.0).max(item_h);
+    let list_rect = Rect::from_min_size(
+        Pos2::new(dropdown_rect.left(), list_top),
+        Vec2::new(dropdown_w, (editor.preset_list.len() as f32 * item_h).min(max_list_h)),
+    );
+
+    // A press outside the bar and its open list dismisses the dropdown.
+    if editor.preset_dropdown_open
+        && ui.input(|i| i.pointer.any_pressed())
+        && ui
+            .input(|i| i.pointer.interact_pos())
+            .is_some_and(|p| !rect.contains(p) && !list_rect.contains(p))
+    {
+        editor.preset_dropdown_open = false;
+    }
+
+    // Dropdown list (painted on a popup layer so it renders above later sections).
+    if editor.preset_dropdown_open && manager.is_some() {
+        let layer_id =
+            egui::LayerId::new(egui::Order::Foreground, ui.id().with("preset_dropdown_list"));
+        let list_painter = ui.ctx().layer_painter(layer_id);
+        list_painter.rect_filled(list_rect, th::RADIUS_SM, th::BG_PANEL);
+        list_painter.rect_stroke(
+            list_rect,
+            th::RADIUS_SM,
+            egui::Stroke::new(1.0, th::BORDER),
+            egui::StrokeKind::Middle,
+        );
+
+        for (i, info) in editor.preset_list.iter().enumerate() {
+            let item_rect = Rect::from_min_size(
+                Pos2::new(list_rect.left(), list_rect.top() + i as f32 * item_h),
+                Vec2::new(dropdown_w, item_h),
+            );
+            if !list_rect.contains_rect(item_rect) {
+                break; // no visible room left for this entry
+            }
+            let item_resp = ui.interact(
+                item_rect,
+                ui.id().with(("preset_item", i)),
+                Sense::click(),
+            );
+            let item_bg = if item_resp.hovered() {
+                th::ACCENT.linear_multiply(0.15)
+            } else {
+                th::BG_INSET
+            };
+            list_painter.rect_filled(item_rect, 0.0, item_bg);
+            if item_resp.clicked() {
+                if let Some(m) = editor.preset_manager.as_ref() {
+                    let _ = m.load_preset(&info.filename).map(|preset| {
+                        if let Some(gui) = editor.gui_ctx.as_ref() {
+                            let setter = gui.param_setter();
+                            preset.apply(&editor.params, &setter);
+                        }
+                    });
+                    editor.preset_selected = Some(info.filename.clone());
+                    editor.preset_dropdown_open = false;
+                }
+            }
+            th::paint_text(
+                ui,
+                &list_painter,
+                Pos2::new(item_rect.left() + 6.0, item_rect.center().y),
+                egui::Align2::LEFT_CENTER,
+                egui::RichText::new(&info.name).size(9.5).color(th::TEXT_PRIMARY),
+            );
+        }
+    }
+
+    // ── Save: name input + SAVE button ───────────────────────────────────────
+    let input_w = 140.0;
+    let input_rect = Rect::from_min_size(Pos2::new(x, inner_top), Vec2::new(input_w, 24.0));
+    x += input_w + margin;
+
+    // Paint the field background first: `TextEdit` only draws its glyphs (its default
+    // frame is transparent), so a fill painted afterwards would bury the text.
+    painter.rect_filled(input_rect, th::RADIUS_SM, th::BG_INSET);
+    let input_resp = ui.put(
+        input_rect,
+        egui::TextEdit::singleline(&mut editor.preset_save_name).hint_text("preset name"),
+    );
+    // The border goes on after the widget so it can react to focus; a stroke stays on
+    // the edge and never covers the inset text.
+    let input_border = if input_resp.has_focus() {
+        th::ACCENT
+    } else {
+        th::BORDER
+    };
+    painter.rect_stroke(
+        input_rect,
+        th::RADIUS_SM,
+        egui::Stroke::new(1.0, input_border),
+        egui::StrokeKind::Middle,
+    );
+
+    let save_w = 52.0;
+    let save_rect = Rect::from_min_size(Pos2::new(x, inner_top), Vec2::new(save_w, 24.0));
+    x += save_w + margin;
+
+    let save_resp = ui.interact(save_rect, ui.id().with("preset_save"), Sense::click());
+    let save_hot = save_resp.hovered() && manager.is_some();
+    let save_bg = if save_hot {
+        th::ACCENT.linear_multiply(0.25)
+    } else if manager.is_some() {
+        th::ACCENT.linear_multiply(0.1)
+    } else {
+        th::BG_INSET
+    };
+    painter.rect_filled(save_rect, th::RADIUS_SM, save_bg);
+    painter.rect_stroke(
+        save_rect,
+        th::RADIUS_SM,
+        egui::Stroke::new(1.0, th::ACCENT),
+        egui::StrokeKind::Middle,
+    );
+    th::paint_text(
+        ui,
+        &painter,
+        save_rect.center(),
+        egui::Align2::CENTER_CENTER,
+        egui::RichText::new("SAVE")
+            .size(10.0)
+            .strong()
+            .color(th::TEXT_PRIMARY),
+    );
+
+    let save_triggered = save_resp.clicked()
+        || (input_resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+    if save_triggered && manager.is_some() {
+        let name = editor.preset_save_name.trim();
+        if !name.is_empty() {
+            let preset = Preset::from_params(name.to_string(), &editor.params);
+            if let Some(m) = editor.preset_manager.as_ref() {
+                if m.save_preset(&preset).is_ok() {
+                    editor.preset_save_name.clear();
+                    editor.preset_selected = None;
+                    if let Ok(list) = m.list_presets() {
+                        editor.preset_list = list;
+                    }
+                }
+            }
+        }
+    }
+
+    // ── DELETE button ────────────────────────────────────────────────────────
+    let del_w = 56.0;
+    let del_rect = Rect::from_min_size(Pos2::new(x, inner_top), Vec2::new(del_w, 24.0));
+
+    let del_enabled = editor.preset_selected.is_some() && manager.is_some();
+    let del_resp = ui.interact(del_rect, ui.id().with("preset_delete"), Sense::click());
+    let del_hot = del_resp.hovered() && del_enabled;
+    let del_bg = if del_hot {
+        th::ACCENT.linear_multiply(0.25)
+    } else if del_enabled {
+        th::ACCENT.linear_multiply(0.1)
+    } else {
+        th::BG_INSET
+    };
+    let del_border = if del_enabled { th::BORDER } else { th::TEXT_DIM };
+    painter.rect_filled(del_rect, th::RADIUS_SM, del_bg);
+    painter.rect_stroke(
+        del_rect,
+        th::RADIUS_SM,
+        egui::Stroke::new(1.0, del_border),
+        egui::StrokeKind::Middle,
+    );
+    th::paint_text(
+        ui,
+        &painter,
+        del_rect.center(),
+        egui::Align2::CENTER_CENTER,
+        egui::RichText::new("DELETE")
+            .size(10.0)
+            .strong()
+            .color(if del_enabled { th::TEXT_PRIMARY } else { th::TEXT_DIM }),
+    );
+
+    if del_enabled && del_resp.clicked() {
+        if let (Some(m), Some(filename)) =
+            (editor.preset_manager.as_ref(), editor.preset_selected.as_ref())
+        {
+            if m.delete_preset(filename).is_ok() {
+                editor.preset_selected = None;
+                if let Ok(list) = m.list_presets() {
+                    editor.preset_list = list;
+                }
+            }
+        }
+    }
+
+    // ── IMPORT button (right-aligned) ────────────────────────────────────────
+    let import_w = 64.0;
+    let import_rect = Rect::from_min_size(
+        Pos2::new(rect.right() - margin - import_w, inner_top),
+        Vec2::new(import_w, 24.0),
+    );
+    let import_resp = ui.interact(import_rect, ui.id().with("preset_import"), Sense::click());
+    let import_hot = import_resp.hovered() && manager.is_some();
+    let import_bg = if import_hot {
+        th::ACCENT.linear_multiply(0.25)
+    } else if manager.is_some() {
+        th::ACCENT.linear_multiply(0.1)
+    } else {
+        th::BG_INSET
+    };
+    let import_border = if manager.is_some() { th::BORDER } else { th::TEXT_DIM };
+    painter.rect_filled(import_rect, th::RADIUS_SM, import_bg);
+    painter.rect_stroke(
+        import_rect,
+        th::RADIUS_SM,
+        egui::Stroke::new(1.0, import_border),
+        egui::StrokeKind::Middle,
+    );
+    th::paint_text(
+        ui,
+        &painter,
+        import_rect.center(),
+        egui::Align2::CENTER_CENTER,
+        egui::RichText::new("IMPORT")
+            .size(10.0)
+            .strong()
+            .color(if manager.is_some() { th::TEXT_PRIMARY } else { th::TEXT_DIM }),
+    );
+
+    if import_hot && import_resp.clicked() {
+        if let Some(m) = editor.preset_manager.as_ref() {
+            if let Some(path) = rfd::FileDialog::new()
+                .add_filter("JSON preset", &["json"])
+                .pick_file()
+            {
+                if m.import_preset(&path).is_ok() {
+                    if let Ok(list) = m.list_presets() {
+                        editor.preset_list = list;
+                    }
+                }
+            }
+        }
+    }
+}
+
 
 fn band_cards(
     ui: &mut egui::Ui,
@@ -554,9 +1122,11 @@ fn footer(ui: &mut egui::Ui) {
         &painter,
         Pos2::new(rect.left(), rect.center().y),
         egui::Align2::LEFT_CENTER,
-        egui::RichText::new("DRAG TO ADJUST   •   DOUBLE-CLICK TO RESET   •   SHIFT FOR FINE TUNE")
-            .size(9.0)
-            .color(th::TEXT_DIM),
+        egui::RichText::new(
+            "DRAG TO ADJUST   •   DOUBLE-CLICK TO RESET   •   SHIFT FOR FINE TUNE   •   DRAG CORNER TO SCALE",
+        )
+        .size(9.0)
+        .color(th::TEXT_DIM),
     );
     th::paint_text(
         ui,
@@ -583,3 +1153,4 @@ fn heading(text: &str) -> egui::RichText {
 fn heading_colored(text: &str, color: egui::Color32) -> egui::RichText {
     egui::RichText::new(text).size(10.0).strong().color(color)
 }
+

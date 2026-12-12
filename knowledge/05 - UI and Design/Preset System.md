@@ -1,0 +1,86 @@
+---
+title: Preset System
+role: ui
+verification: verified
+verified_on: 2026-11-10
+sources: [src/presets.rs, src/gui/mod.rs]
+---
+
+# Preset System
+
+Backend (`src/presets.rs`) + UI (`preset_bar` in `src/gui/mod.rs`), verified
+2026-11-10. File-based JSON presets — independent from host/session state saving.
+
+## Format (verified)
+
+```json
+{
+  "version": 1,
+  "name": "My Preset",
+  "description": null,
+  "params": { "low_freq": 200.0, "web_mode": false, … }   // all 41 param IDs
+}
+```
+
+- `PRESET_VERSION = 1`; loader **rejects files with a newer version**
+  ("newer than supported" → error), older/newer unknown fields: serde ignores extras
+  (untagged `ParamValue::Float|Bool`).
+- Keys are exactly the `#[id = …]` parameter IDs ([[Parameter Architecture]]) —
+  renaming a param ID silently orphans it from existing presets.
+- Pretty-printed (`to_string_pretty`) — human-editable and diffable.
+- `Preset::from_params` snapshots all params; `Preset::apply` writes each value through
+  `ParamSetter` begin/set/end (host-aware gestures, one undo/automation step each).
+
+## Storage (verified)
+
+- Directory: `ProjectDirs::from("com", "Wyz3Music", "Spectral Orgasm").data_dir()/presets`
+  (platform-appropriate; e.g. `%APPDATA%\Wyz3Music\Spectral Orgasm\data\presets` family
+  on Windows — exact path per `directories` crate semantics).
+- Files: `<sanitized name>.json`; `sanitize_filename` keeps alnum/space/`-`/`_`,
+  replaces others with `_`, trims (unit-tested).
+- **"Clean" factory preset:** `ensure_clean_preset()` seeds `Clean.json` on every manager
+  start **only if missing** — a user-replaced Clean file is never overwritten
+  (unit-tested). `Preset::clean()` derives from `SpectralOrgasmParams::default()`, so it
+  always matches declared defaults.
+- Listing sorts case-insensitively by name; corrupt/unreadable files are skipped
+  (`if let Ok(preset)`), not fatal.
+
+## Threading model (verified)
+
+`SharedPresetManager(Arc<Mutex<PresetManager>>)` — the Mutex is locked **only from the
+GUI thread** (save/load/list/delete/import calls in the editor pass). Never touched by
+the audio thread → does not violate [[Threading and Real-Time Safety]].
+I/O is also GUI-thread-only (brief blocking file writes on click — acceptable, not RT).
+
+Failure handling (verified): `SharedPresetManager::new().ok()` — if the data dir can't be
+created the editor still opens; the preset bar degrades (disabled-looking controls,
+`manager.is_none()` branches), per the "fail silently" requirement in the original task.
+
+## UI: `preset_bar` (verified, drawn into header's reserved rect)
+
+Layout L→R: **dropdown (170 px)** → name field (140 px) → **SAVE (52)** → **DELETE (56)**
+→ … **IMPORT (64, right-aligned)**.
+
+- Dropdown: click toggles; list paints on an egui **Foreground layer** so it overlays
+  later sections; height trimmed to remaining viewport (`clip_rect` logic) so long lists
+  can't run off-screen; outside-press or bar-click closes it; clicking an entry loads it
+  via `Preset::apply` and sets `preset_selected` (filename).
+- Save: button click **or Enter in the focused field** → `Preset::from_params` → save →
+  clears field + selection, refreshes list.
+- DELETE: enabled only when a preset is selected **and** manager exists; refreshes list.
+- IMPORT: `rfd::FileDialog` filter `*.json` → `import_preset` (validate + copy into
+  preset dir) → refresh list.
+- All buttons use accent-tinted hover states; disabled state uses `BG_INSET` + `TEXT_DIM`.
+
+**Fragility note:** bar position is re-derived from the header cursor via magic offsets
+(`100 − 58`) — see tech-debt #12 in [[Known Bugs and Technical Debt]].
+
+## Verified tests
+
+`src/presets.rs` has 5 unit tests: JSON roundtrip, filename sanitization, Clean ==
+factory defaults (param-by-param), Clean JSON roundtrip, seed-once/never-overwrite.
+
+## Related
+
+[[UI Overview]] · [[Parameter Architecture]] · [[Testing Overview]] ·
+[[Feature Inventory]]

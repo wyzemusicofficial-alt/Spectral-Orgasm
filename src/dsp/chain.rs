@@ -31,9 +31,23 @@ pub struct ProcessingValues {
     pub low_freq: f32,
     pub high_freq: f32,
 
-    // Envelope Times
+    // Envelope Times (base)
     pub env_attack_ms: f32,
     pub env_release_ms: f32,
+
+    // Per-band envelope multipliers
+    pub low_fast_attack_mult: f32,
+    pub low_fast_release_mult: f32,
+    pub low_slow_attack_mult: f32,
+    pub low_slow_release_mult: f32,
+    pub mid_fast_attack_mult: f32,
+    pub mid_fast_release_mult: f32,
+    pub mid_slow_attack_mult: f32,
+    pub mid_slow_release_mult: f32,
+    pub high_fast_attack_mult: f32,
+    pub high_fast_release_mult: f32,
+    pub high_slow_attack_mult: f32,
+    pub high_slow_release_mult: f32,
 
     // Comb
     pub web_low: CombParams,
@@ -63,11 +77,35 @@ pub struct ChannelProcessor {
 
 impl ChannelProcessor {
     pub fn new(sr: f32) -> Self {
+        // Base times matching legacy defaults (env_attack=5ms, env_release=50ms, slow_mult=4.0)
+        const BASE_FAST_ATTACK: f32 = 5.0;
+        const BASE_FAST_RELEASE: f32 = 50.0;
+        const BASE_SLOW_ATTACK: f32 = 20.0;  // 5.0 * 4.0
+        const BASE_SLOW_RELEASE: f32 = 200.0; // 50.0 * 4.0
+
         Self {
             crossover: ThreeBandCrossover::new(sr, 200.0, 4000.0),
-            trans_low: TransientProcessor::new(sr),
-            trans_mid: TransientProcessor::new(sr),
-            trans_high: TransientProcessor::new(sr),
+            trans_low: TransientProcessor::new(
+                sr,
+                BASE_FAST_ATTACK,
+                BASE_FAST_RELEASE,
+                BASE_SLOW_ATTACK,
+                BASE_SLOW_RELEASE,
+            ),
+            trans_mid: TransientProcessor::new(
+                sr,
+                BASE_FAST_ATTACK,
+                BASE_FAST_RELEASE,
+                BASE_SLOW_ATTACK,
+                BASE_SLOW_RELEASE,
+            ),
+            trans_high: TransientProcessor::new(
+                sr,
+                BASE_FAST_ATTACK,
+                BASE_FAST_RELEASE,
+                BASE_SLOW_ATTACK,
+                BASE_SLOW_RELEASE,
+            ),
             comb_low: CombFilter::new(sr),
             comb_mid: CombFilter::new(sr),
             comb_high: CombFilter::new(sr),
@@ -188,15 +226,48 @@ impl SpectralProcessor {
             .crossover
             .set_frequencies(vals.low_freq, vals.high_freq);
 
-        // Update Envelope Times
-        let (att, rel) = (vals.env_attack_ms, vals.env_release_ms);
-        self.left.trans_low.set_times(att, rel);
-        self.left.trans_mid.set_times(att, rel);
-        self.left.trans_high.set_times(att, rel);
+        // Update Envelope Times (per-band)
+        // Low band
+        self.left.trans_low.set_envelope_times(
+            vals.env_attack_ms * vals.low_fast_attack_mult,
+            vals.env_release_ms * vals.low_fast_release_mult,
+            vals.env_attack_ms * vals.low_slow_attack_mult,
+            vals.env_release_ms * vals.low_slow_release_mult,
+        );
+        self.right.trans_low.set_envelope_times(
+            vals.env_attack_ms * vals.low_fast_attack_mult,
+            vals.env_release_ms * vals.low_fast_release_mult,
+            vals.env_attack_ms * vals.low_slow_attack_mult,
+            vals.env_release_ms * vals.low_slow_release_mult,
+        );
 
-        self.right.trans_low.set_times(att, rel);
-        self.right.trans_mid.set_times(att, rel);
-        self.right.trans_high.set_times(att, rel);
+        // Mid band
+        self.left.trans_mid.set_envelope_times(
+            vals.env_attack_ms * vals.mid_fast_attack_mult,
+            vals.env_release_ms * vals.mid_fast_release_mult,
+            vals.env_attack_ms * vals.mid_slow_attack_mult,
+            vals.env_release_ms * vals.mid_slow_release_mult,
+        );
+        self.right.trans_mid.set_envelope_times(
+            vals.env_attack_ms * vals.mid_fast_attack_mult,
+            vals.env_release_ms * vals.mid_fast_release_mult,
+            vals.env_attack_ms * vals.mid_slow_attack_mult,
+            vals.env_release_ms * vals.mid_slow_release_mult,
+        );
+
+        // High band
+        self.left.trans_high.set_envelope_times(
+            vals.env_attack_ms * vals.high_fast_attack_mult,
+            vals.env_release_ms * vals.high_fast_release_mult,
+            vals.env_attack_ms * vals.high_slow_attack_mult,
+            vals.env_release_ms * vals.high_slow_release_mult,
+        );
+        self.right.trans_high.set_envelope_times(
+            vals.env_attack_ms * vals.high_fast_attack_mult,
+            vals.env_release_ms * vals.high_fast_release_mult,
+            vals.env_attack_ms * vals.high_slow_attack_mult,
+            vals.env_release_ms * vals.high_slow_release_mult,
+        );
 
         // Update Comb Filters — always keep params fresh so toggling WEB on is instant
         // Low
