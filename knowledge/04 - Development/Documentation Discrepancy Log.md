@@ -44,6 +44,18 @@ Rows 3–5 are intentionally retained as historical records (finished/historical
 Row 8 (`installer.iss` header) was left for the owner because the installer script was not
 in scope for the hardening pass.
 
+**2026-12-12 (branch `gui-neon`, Phase 4):** the UI vault notes were re-verified after the
+neon restyle.
+
+- [[UI Overview]]: one 48 px header row with the preset strip inside it, `J-HYE` subtitle,
+  `BG_TOP`/`BG_BOTTOM` gradient + scanlines, footer rule/tick, explicit preset rect
+  (tech-debt #12 resolved).
+- [[Theme and Widgets]]: `HUD_RADIUS` / `BG_INSET_HOT` and the neon token/helper set;
+  `KNOB_SIZE 76`, `BAND_CARD_H 168`.
+- [[Preset System]] and [[Analyzer Interaction]]: HUD frames, `glow_stroke` curves, handle
+  bloom, LR2 caveat removed.
+- [[Project Status]]: GUI-scale clamp corrected to 50–200 %.
+
 ## Policy (see [[Vault Conventions]])
 
 - Never copy a claim from files 1–5, 7–11 into new docs without checking `src/` first.

@@ -2,7 +2,7 @@
 title: UI Overview
 role: ui
 verification: verified
-verified_on: 2026-11-12
+verified_on: 2026-12-12
 sources: [src/gui/mod.rs, src/gui/settings.rs, src/lib.rs, src/bin/preview.rs]
 ---
 
@@ -20,7 +20,8 @@ and [[GUI Architecture]] for host integration.
   (`ResizeHint::resizable().with_min_logical_size(MIN_WINDOW_SIZE)`), tiled
   title "Spectral Orgasm".
 - The whole page lives in a **vertical `ScrollArea`** — on small windows content scrolls.
-- Repaint throttled to 16 ms (≈60 Hz) while open; background painted `BG_APP` first.
+- Repaint throttled to 16 ms (≈60 Hz) while open; background is a `BG_TOP`→`BG_BOTTOM`
+  vertical gradient plus faint procedural `scanlines`.
 
 ## GUI scale (verified 2026-11-12)
 
@@ -39,21 +40,21 @@ and [[GUI Architecture]] for host integration.
 ## Section order (verified, `NiceEguiApp::ui`)
 
 ```
-1.  header           — "SPECTRAL ORGASM" title (clickable → GUI-scale menu, with ▾),
-                       subtitle "3-Band Transient Shaper • by
-                       Wyz3Music", accent rule, reserved preset-bar backdrop (100 px block)
-2.  preset_bar       — [dropdown ▾] [name field] [SAVE] [DELETE] … [IMPORT]
-3.  band_cards       — LOW | MID | HIGH cards, 3 knobs each (Attack / Sustain / Gain)
+1.  header           — one 48 px row: "SPECTRAL ORGASM" wordmark (clickable → GUI-scale
+                       menu, with ▾), subtitle "3-Band Transient Shaper • by J-HYE", and
+                       the preset strip sharing the same row
+2.  band_cards       — LOW | MID | HIGH cards, 3 knobs each (Attack / Sustain / Gain)
                        + live crossover-range subtitle ("20 – 200 Hz" etc.)
-4.  analyzer         — 330 px panel: live spectrum + LR curves + draggable crossover
+3.  analyzer         — 330 px panel: live spectrum + LR4 curves + draggable crossover
                        handles + band readouts in header row
-5.  rack (116 px)    — 3 columns: ENVELOPE (Attack/Release) | OUTPUT (In/Out/Mix)
+4.  rack (116 px)    — 3 columns: ENVELOPE (Attack/Release) | OUTPUT (In/Out/Mix)
                        | MODES (WEB toggle, Δ toggle + explanatory captions)
-6.  accordion        — "WEB MODE CONTROLS" (teal): 3 columns LOW/MID/HIGH comb
+5.  accordion        — "WEB MODE CONTROLS" (teal): 3 columns LOW/MID/HIGH comb
                        Delay/Feedback/Mix sliders — only when web_open
-7.  accordion        — "ADVANCED" (cyan): SAFETY CLIP + DC BLOCKER toggles — when open
-8.  footer           — "DRAG TO ADJUST • DOUBLE-CLICK TO RESET • SHIFT FOR FINE TUNE •
-                       DRAG CORNER TO SCALE" + "v0.1.0"
+6.  accordion        — "ADVANCED" (cyan): SAFETY CLIP + DC BLOCKER toggles — when open
+7.  footer           — neon hairline rule + accent tick, then "DRAG TO ADJUST •
+                       DOUBLE-CLICK TO RESET • SHIFT FOR FINE TUNE • DRAG CORNER TO
+                       SCALE" + "v0.1.0"
 ```
 
 `ui_scale_grip` is drawn **outside** the scroll area, pinned to the window's bottom-right
@@ -67,9 +68,9 @@ auto-layout implementation squeezed two band cards and the OUTPUT section off-sc
 When adding UI: compute rects explicitly, keep column math aligned via
 `widgets::three_columns`, and re-check the scrollable total height.
 
-The header/preset-bar overlap is intentional: `header` paints a backdrop at
-`top+58`, `preset_bar` re-derives that rect from the current cursor
-(`cursor − (100 − 58)`). Magic constants — fragile, see tech-debt #12.
+The preset strip is not a separate section: `header` computes an explicit preset
+rect on its own 48 px row and passes it to `preset_bar`. The old magic
+`cursor − (100 − 58)` offset is gone (tech-debt #12 resolved).
 
 ## State machine bits (verified)
 

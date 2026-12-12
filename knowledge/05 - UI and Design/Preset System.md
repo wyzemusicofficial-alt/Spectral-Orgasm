@@ -2,14 +2,14 @@
 title: Preset System
 role: ui
 verification: verified
-verified_on: 2026-11-10
+verified_on: 2026-12-12
 sources: [src/presets.rs, src/gui/mod.rs]
 ---
 
 # Preset System
 
 Backend (`src/presets.rs`) + UI (`preset_bar` in `src/gui/mod.rs`), verified
-2026-11-10. File-based JSON presets — independent from host/session state saving.
+2026-12-12. File-based JSON presets — independent from host/session state saving.
 
 ## Format (verified)
 
@@ -56,7 +56,7 @@ Failure handling (verified): `SharedPresetManager::new().ok()` — if the data d
 created the editor still opens; the preset bar degrades (disabled-looking controls,
 `manager.is_none()` branches), per the "fail silently" requirement in the original task.
 
-## UI: `preset_bar` (verified, drawn into header's reserved rect)
+## UI: `preset_bar` (verified, rect supplied by the 48 px header row)
 
 Layout L→R: **dropdown (170 px)** → name field (140 px) → **SAVE (52)** → **DELETE (56)**
 → … **IMPORT (64, right-aligned)**.
@@ -70,10 +70,11 @@ Layout L→R: **dropdown (170 px)** → name field (140 px) → **SAVE (52)** �
 - DELETE: enabled only when a preset is selected **and** manager exists; refreshes list.
 - IMPORT: `rfd::FileDialog` filter `*.json` → `import_preset` (validate + copy into
   preset dir) → refresh list.
-- All buttons use accent-tinted hover states; disabled state uses `BG_INSET` + `TEXT_DIM`.
+- All buttons use accent-tinted hover states; disabled state uses `BG_INSET` + `TEXT_DIM`;
+  the dropdown hover uses `BG_INSET_HOT`; idle borders are `NEON_BORDER`.
 
-**Fragility note:** bar position is re-derived from the header cursor via magic offsets
-(`100 − 58`) — see tech-debt #12 in [[Known Bugs and Technical Debt]].
+**Layout note:** the bar occupies an explicit rect computed by `header` on the shared
+48 px row (no cursor math; tech-debt #12 is resolved).
 
 ## Verified tests
 

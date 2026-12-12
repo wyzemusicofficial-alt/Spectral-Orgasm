@@ -2,7 +2,7 @@
 title: Analyzer Interaction
 role: ui
 verification: verified
-verified_on: 2026-11-10
+verified_on: 2026-12-12
 sources: [src/gui/analyzer.rs]
 ---
 
@@ -26,20 +26,23 @@ dB range (clamped).
 
 ## What's drawn (in order, verified)
 
-1. Panel frame + header: title "SPECTRUM & CROSSOVER" (left), live band readouts (right,
-   band-colored: `LOW 20 – x Hz`, `MID x – y Hz`, `HIGH y – 20000 Hz`).
-2. Graph bg (`BG_GRAPH`) + stroke.
+1. Panel frame + header: `BG_PANEL` + `hud_surface` (`NEON_BORDER`, `ACCENT` glow,
+   `ACCENT × 0.4` brackets, `HUD_RADIUS`), then title "SPECTRUM & CROSSOVER" (left) and
+   live band readouts (right, band-colored: `LOW 20 – x Hz`, `MID x – y Hz`,
+   `HIGH y – 20000 Hz`).
+2. Graph bg (`BG_GRAPH`), `HUD_RADIUS` corners + `NEON_BORDER` stroke.
 3. Grid: dB lines at 6/0/−12/−24/−36/−48/−60 (0 dB highlighted), freq lines at
    50/100/200/500/1k/2k/5k/10k; labels 20/100/1k/10k bottom, dB right.
-4. Spectrum: closed translucent fill + 1.2 px stroked line (ACCENT @ 50 %).
-5. Crossover curves: analytic responses (160 steps), band colors, drawn twice —
-   5 px @10 % (glow) under 1.8 px solid.
+4. Spectrum: translucent quad-strip fill + `glow_stroke` outline (ACCENT @ 50 %,
+   two halos + 1.2 px core).
+5. Crossover curves: responses from the real `BiquadCoeffs` LR4 coefficients (160 steps),
+   band colors, drawn with `th::glow_stroke` (two halos + 1.8 px core).
 6. Guides: vertical lines at the two crossover x positions; band names (LOW/MID/HIGH)
    at `plot.top + 40`, placed at **geometric-mean** frequencies of each band
    (`√(f1·f2)` — log-scale centring).
-7. Handles: concentric circles (r12 glow → r8 BG_GRAPH → r2.5 stroke → r2 core) at the
-   −6 dB crossing (`y_of(−6)`), frequency labels above (`draw_freq_label`: translucent
-   rounded backing).
+7. Handles: concentric circles (r17 bloom → r12 glow → r8 BG_GRAPH → r8/2.5 stroke →
+   r2 core) at the −6 dB crossing (`y_of(−6)`), frequency labels above
+   (`draw_freq_label`: translucent rounded backing, `FREQ_LABEL_BG`).
 
 ## Interaction (verified)
 
@@ -62,8 +65,6 @@ and current `low_freq`/`high_freq` values — assembled fresh each frame in `gui
 
 ## Known caveats (verified)
 
-- Plotted curves are LR2-shaped despite LR4 label (visual only) —
-  see [[Three-Band Crossover]] and tech-debt #4.
 - The drag hit-test considers only x-distance (any y inside graph works) — dragging
   near a guide line far from the handle still grabs it; intentional per code.
 - No keyboard control for crossovers here (params are still host-automatable/typed in

@@ -57,7 +57,7 @@ Update this note whenever the implementation meaningfully changes.
 - **Presets** (`src/presets.rs`): JSON presets (save/load/delete/import, versioned `v1`,
   built-in "Clean" seeded into the platform data dir), `rfd` native file dialog import.
 - **GUI preferences** (`src/gui/settings.rs`): `UiSettings` persists the GUI scale to
-  `<platform data dir>/ui.json`, clamped to 75–200 %, best-effort I/O (a read-only data dir
+  `<platform data dir>/ui.json`, clamped to 50–200 %, best-effort I/O (a read-only data dir
   falls back to 100 %).
 - **Standalone preview** (`src/bin/preview.rs`): `cargo run --release --bin preview`
   opens the real editor in its own window with a synthetic test signal.

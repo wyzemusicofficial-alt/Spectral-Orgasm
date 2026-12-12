@@ -101,3 +101,35 @@ New entries go at the bottom; never rewrite earlier entries.
   appears, so the ≈22 px reclaim in the compact title row was sufficient.
 - Still legacy (Phase 4 candidates): preset bar surface itself, spectrum panel frame,
   Web-mode/Advanced accordions, footer, GUI-scale menu and settings popups.
+
+## 2026-12-12 — Phase 4: HUD pass over analyzer, footer, accordions, preset bar and menu
+
+- Commit `fda3482 feat(gui): complete neon HUD pass over panels and popups`.
+- `src/gui/theme.rs`:
+  - `hud_surface_with_radius(...)` extracted from `hud_surface(...)`: surfaces that butt
+    against another (an open accordion header) keep the border + wash + lip but take a
+    per-corner radius. `hud_surface` is now the `HUD_RADIUS` + brackets wrapper.
+  - New tokens: `BG_INSET_HOT` (`#1A1E2A`), `PLOT_GRID`, `PLOT_ZERO`, `FREQ_LABEL_BG`,
+    `HANDLE_BLOOM_R/ALPHA`, `FOOTER_TICK_LEN`; `attached_bottom()` now uses
+    `NEON_BORDER` + `HUD_RADIUS` so it joins the header above it.
+- `src/gui/analyzer.rs`: panel uses `hud_surface` (`NEON_BORDER`, `ACCENT`,
+  `ACCENT × 0.4` brackets); graph uses `HUD_RADIUS` + `NEON_BORDER`; grid colours moved
+  into theme tokens; spectrum outline and LR4 curves use `glow_stroke`; handles gain a
+  17 px band-colour bloom disc; frequency pills use `FREQ_LABEL_BG`.
+- `src/gui/mod.rs`: footer gets a `NEON_BORDER` hairline plus a 96 px accent tick. The
+  preset bar is a HUD surface; brackets are skipped there (36 px tall, controls start at
+  an 8 px margin, so corner ticks would collide). Controls drop `RADIUS_SM`/`BORDER` for
+  `HUD_RADIUS`/`NEON_BORDER`, the dropdown hover uses `BG_INSET_HOT`, and disabled
+  borders use `TEXT_DIM` so the disabled state is explicit, not just desaturated.
+  The GUI-scale menu frame uses `NEON_BORDER` + `HUD_RADIUS`, an accent tick under the
+  heading and an accent selected row.
+- `src/gui/widgets.rs`: open accordion headers use `hud_surface_with_radius` with
+  `HUD_RADIUS` + `NEON_BORDER`, matching `attached_bottom`.
+- **Verified:** `cargo clippy --all-targets -- -D warnings` clean; `cargo test`
+  29 + 1 + 2 + 1 = **33 passing**; standalone preview screenshotted at 100 % in the
+  default state and with the scale menu open (the menu was forced open for the capture,
+  then reverted). Header/preset strip, cards, analyzer, rack, accordions and footer all
+  render without clipping and with **no scrollbar**.
+- Vault notes refreshed against source: [[UI Overview]], [[Theme and Widgets]],
+  [[Preset System]], [[Analyzer Interaction]], [[Project Status]] (scale clamp corrected
+  to 50–200 %).
