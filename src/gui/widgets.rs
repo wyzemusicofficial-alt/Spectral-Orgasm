@@ -270,19 +270,19 @@ fn draw_knob_body(ui: &Ui, rect: Rect, norm: f32, accent: Color32, hovered: bool
 /// Paint a recessed value badge with no interaction of its own.
 pub fn paint_badge(ui: &Ui, rect: Rect, text: &str, border: Color32) {
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, CornerRadius::same(th::RADIUS_SM), th::BG_INSET);
+    painter.rect_filled(rect, CornerRadius::same(th::HUD_RADIUS), th::BG_INSET);
     painter.rect_stroke(
         rect,
-        CornerRadius::same(th::RADIUS_SM),
+        CornerRadius::same(th::HUD_RADIUS),
         egui::Stroke::new(1.0, border),
-        egui::StrokeKind::Middle,
+        egui::StrokeKind::Inside,
     );
     th::paint_text(
         ui,
         &painter,
         rect.center(),
         egui::Align2::CENTER_CENTER,
-        egui::RichText::new(text).size(9.5).color(th::TEXT_PRIMARY),
+        egui::RichText::new(text).size(th::FONT_LABEL).color(th::TEXT_PRIMARY),
     );
 }
 
@@ -346,7 +346,7 @@ pub fn slider(
         &painter,
         Pos2::new(row.left(), cy),
         egui::Align2::LEFT_CENTER,
-        egui::RichText::new(config.label).size(10.0).color(th::TEXT_MUTED),
+        egui::RichText::new(config.label).size(th::FONT_LABEL).color(th::TEXT_MUTED),
     );
 
     let track = Rect::from_min_max(
@@ -375,8 +375,8 @@ pub fn slider(
     // Track bed.
     painter.rect_filled(
         Rect::from_min_max(Pos2::new(track.left(), cy - 2.5), Pos2::new(track.right(), cy + 2.5)),
-        2.5,
-        egui::Color32::from_rgb(0x1A, 0x1F, 0x2E),
+        CornerRadius::same(th::HUD_RADIUS),
+        th::SLIDER_TRACK,
     );
 
     let handle_x = track.left() + norm * track.width();
@@ -389,7 +389,7 @@ pub fn slider(
     );
     painter.rect_filled(
         Rect::from_min_max(Pos2::new(track.left(), cy - 2.5), Pos2::new(handle_x, cy + 2.5)),
-        2.5,
+        CornerRadius::same(th::HUD_RADIUS),
         accent.linear_multiply(0.55),
     );
 
@@ -401,14 +401,14 @@ pub fn slider(
         handle,
         5.0,
         if hot {
-            egui::Color32::from_rgb(0xE7, 0xEC, 0xF5)
+            th::SLIDER_HANDLE_HOT
         } else {
-            egui::Color32::from_rgb(0xD8, 0xDE, 0xE9)
+            th::SLIDER_HANDLE
         },
     );
-    painter.circle_filled(handle, 2.0, egui::Color32::from_rgb(0x8A, 0x90, 0x9E));
+    painter.circle_filled(handle, 2.0, th::SLIDER_HANDLE_CORE);
 
-    paint_badge(ui, badge, &format_param_value(config.param), th::BORDER);
+    paint_badge(ui, badge, &format_param_value(config.param), th::NEON_BORDER);
 }
 
 // ── Toggle button ─────────────────────────────────────────────────────────────
@@ -438,23 +438,23 @@ pub fn toggle_in(
     let bg = if active {
         accent.linear_multiply(if hot { 0.26 } else { 0.18 })
     } else if hot {
-        egui::Color32::from_rgb(0x1A, 0x1E, 0x2A)
+        th::BG_INSET_HOT
     } else {
-        egui::Color32::from_rgb(0x14, 0x17, 0x20)
+        th::TOGGLE_OFF
     };
     let border = if active {
         accent.linear_multiply(if hot { 0.75 } else { 0.5 })
     } else {
-        th::BORDER
+        th::NEON_BORDER
     };
     let text_col = if active { accent } else { th::TEXT_MUTED };
 
-    painter.rect_filled(rect, CornerRadius::same(th::RADIUS_SM), bg);
+    painter.rect_filled(rect, CornerRadius::same(th::HUD_RADIUS), bg);
     painter.rect_stroke(
         rect,
-        CornerRadius::same(th::RADIUS_SM),
+        CornerRadius::same(th::HUD_RADIUS),
         egui::Stroke::new(1.0, border),
-        egui::StrokeKind::Middle,
+        egui::StrokeKind::Inside,
     );
 
     let text = if active {
@@ -467,7 +467,7 @@ pub fn toggle_in(
         &painter,
         rect.center(),
         egui::Align2::CENTER_CENTER,
-        egui::RichText::new(text).size(10.0).strong().color(text_col),
+        egui::RichText::new(text).size(th::FONT_BODY).strong().color(text_col),
     );
 }
 
@@ -608,12 +608,15 @@ pub fn accordion_header(
     };
 
     let fill = if response.hovered() {
-        egui::Color32::from_rgb(0x12, 0x16, 0x21)
+        th::BG_HEADER_HOT
     } else {
         th::BG_HEADER
     };
     painter.rect_filled(rect, rounding, fill);
     th::hud_surface_with_radius(&painter, rect, rounding, th::NEON_BORDER, accent);
+    if !open {
+        th::corner_brackets(&painter, rect, accent.linear_multiply(0.35));
+    }
 
     let cy = rect.center().y;
     let text_color = if open { accent } else { th::TEXT_MUTED };
@@ -629,7 +632,7 @@ pub fn accordion_header(
         &painter,
         Pos2::new(rect.left() + 30.0, cy),
         egui::Align2::LEFT_CENTER,
-        egui::RichText::new(title).size(11.0).strong().color(text_color),
+        th::caps(title, th::FONT_HEADING).strong().color(text_color),
     );
 
     rect
@@ -671,7 +674,8 @@ pub fn band_card(
         Pos2::new(cx, rect.top() + 13.0),
         egui::Align2::CENTER_CENTER,
         egui::RichText::new(theme.name)
-            .size(14.0)
+            .size(th::FONT_BAND)
+            .extra_letter_spacing(0.8)
             .strong()
             .color(th::TEXT_PRIMARY),
     );
@@ -680,7 +684,7 @@ pub fn band_card(
         &painter,
         Pos2::new(cx, rect.top() + 27.0),
         egui::Align2::CENTER_CENTER,
-        egui::RichText::new(subtitle).size(9.0).color(th::TEXT_DIM),
+        egui::RichText::new(subtitle).size(th::FONT_SMALL).color(th::TEXT_DIM),
     );
     painter.rect_filled(
         Rect::from_center_size(
@@ -704,7 +708,7 @@ pub fn band_card(
             &painter,
             Pos2::new(col_cx, knobs_top + 5.0),
             egui::Align2::CENTER_CENTER,
-            egui::RichText::new(*label).size(9.5).color(th::TEXT_MUTED),
+            egui::RichText::new(*label).size(th::FONT_LABEL).color(th::TEXT_MUTED),
         );
 
         let knob_rect = Rect::from_center_size(

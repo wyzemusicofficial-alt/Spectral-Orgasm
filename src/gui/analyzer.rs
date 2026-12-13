@@ -148,8 +148,7 @@ fn draw_header(ui: &Ui, painter: &egui::Painter, panel: Rect, input: &AnalyzerIn
         painter,
         Pos2::new(panel.left() + 12.0, y),
         egui::Align2::LEFT_CENTER,
-        egui::RichText::new("SPECTRUM & CROSSOVER")
-            .size(10.0)
+        th::caps("SPECTRUM & CROSSOVER", th::FONT_BODY)
             .strong()
             .color(th::TEXT_MUTED),
     );
@@ -170,7 +169,7 @@ fn draw_header(ui: &Ui, painter: &egui::Painter, panel: Rect, input: &AnalyzerIn
         ),
     ];
 
-    let font = egui::FontId::proportional(9.5);
+    let font = egui::FontId::proportional(th::FONT_LABEL);
     let mut x = panel.right() - 12.0;
     for (text, color) in readouts.iter().rev() {
         let w = painter.layout_no_wrap(text.clone(), font.clone(), *color).size().x;
@@ -179,7 +178,7 @@ fn draw_header(ui: &Ui, painter: &egui::Painter, panel: Rect, input: &AnalyzerIn
             painter,
             Pos2::new(x - w, y),
             egui::Align2::LEFT_CENTER,
-            egui::RichText::new(text.as_str()).size(9.5).color(*color),
+            egui::RichText::new(text.as_str()).size(th::FONT_LABEL).color(*color),
         );
         x -= w + 18.0;
     }
@@ -212,7 +211,7 @@ fn draw_grid(ui: &Ui, painter: &egui::Painter, graph: Rect, plot: Rect, axis: &A
             painter,
             Pos2::new(graph.right() - 30.0, y),
             egui::Align2::LEFT_CENTER,
-            egui::RichText::new(label).size(8.5).color(if zero {
+            egui::RichText::new(label).size(th::FONT_MICRO).color(if zero {
                 th::TEXT_PRIMARY
             } else {
                 th::TEXT_DIM
@@ -234,7 +233,7 @@ fn draw_grid(ui: &Ui, painter: &egui::Painter, graph: Rect, plot: Rect, axis: &A
             painter,
             Pos2::new(axis.x_of(freq), graph.bottom() - 4.0),
             egui::Align2::CENTER_BOTTOM,
-            egui::RichText::new(label).size(8.5).color(th::TEXT_DIM),
+            egui::RichText::new(label).size(th::FONT_MICRO).color(th::TEXT_DIM),
         );
     }
 }
@@ -413,19 +412,21 @@ fn draw_handles(
             painter,
             Pos2::new(x, plot.top() + 40.0),
             egui::Align2::CENTER_CENTER,
-            egui::RichText::new(text).size(10.0).color(color.linear_multiply(0.45)),
+            egui::RichText::new(text).size(th::FONT_BODY).color(color.linear_multiply(0.45)),
         );
     }
 
-    // Handles.
+    // Handles. The two wide halo discs are clipped to the plot area so a handle at the
+    // extreme frequencies cannot paint over the graph border or the axis gutters.
+    let bloom_painter = painter.with_clip_rect(plot);
     for (x, color) in [(x_low, th::LOW_BAND.accent), (x_high, th::HIGH_BAND.accent)] {
         let center = Pos2::new(x, y_cross);
-        painter.circle_filled(
+        bloom_painter.circle_filled(
             center,
             th::HANDLE_BLOOM_R,
             color.linear_multiply(th::HANDLE_BLOOM_ALPHA),
         );
-        painter.circle_filled(center, 12.0, color.linear_multiply(0.06));
+        bloom_painter.circle_filled(center, 12.0, color.linear_multiply(0.06));
         painter.circle_filled(center, 8.0, th::BG_GRAPH);
         painter.circle_stroke(center, 8.0, egui::Stroke::new(2.5, color));
         painter.circle_filled(center, 2.0, color.linear_multiply(0.6));
@@ -492,7 +493,7 @@ fn draw_handles(
 
 /// Small rounded label with a translucent backing, used for the crossover readouts.
 fn draw_freq_label(painter: &egui::Painter, center: Pos2, text: &str, color: Color32) {
-    let font = egui::FontId::proportional(9.0);
+    let font = egui::FontId::proportional(th::FONT_SMALL);
     let galley = painter.layout_no_wrap(text.to_string(), font.clone(), color);
     let size = Vec2::new(galley.size().x + 8.0, galley.size().y + 4.0);
 

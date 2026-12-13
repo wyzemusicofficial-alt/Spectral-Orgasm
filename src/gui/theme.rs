@@ -19,9 +19,23 @@ pub const BG_INSET_HOT: Color32 = Color32::from_rgb(0x1A, 0x1E, 0x2A);
 /// Graph plotting area, darker still so the spectrum reads clearly.
 pub const BG_GRAPH: Color32 = Color32::from_rgb(0x06, 0x09, 0x0F);
 
-pub const BORDER: Color32 = Color32::from_rgb(0x1C, 0x22, 0x33);
+/// Hover fill for accordion header rows.
+pub const BG_HEADER_HOT: Color32 = Color32::from_rgb(0x12, 0x16, 0x21);
+
 /// Fainter rule for internal dividers between rack columns.
 pub const BORDER_DIVIDER: Color32 = Color32::from_rgb(0x16, 0x1B, 0x29);
+
+// ── Sliders & toggles ─────────────────────────────────────────────────────────
+
+/// Unfilled part of a horizontal parameter slider.
+pub const SLIDER_TRACK: Color32 = Color32::from_rgb(0x1A, 0x1F, 0x2E);
+/// Slider handle: neutral glass, slightly brighter while hovered/dragged.
+pub const SLIDER_HANDLE: Color32 = Color32::from_rgb(0xD8, 0xDE, 0xE9);
+pub const SLIDER_HANDLE_HOT: Color32 = Color32::from_rgb(0xE7, 0xEC, 0xF5);
+/// Inner dot of the slider handle.
+pub const SLIDER_HANDLE_CORE: Color32 = Color32::from_rgb(0x8A, 0x90, 0x9E);
+/// Toggle in its off state (and its hover fill).
+pub const TOGGLE_OFF: Color32 = Color32::from_rgb(0x14, 0x17, 0x20);
 
 // ── Band identities ───────────────────────────────────────────────────────────
 
@@ -66,10 +80,25 @@ pub const TEXT_PRIMARY: Color32 = Color32::from_rgb(0xF1, 0xF5, 0xF9);
 pub const TEXT_MUTED: Color32 = Color32::from_rgb(0x94, 0xA3, 0xB8);
 pub const TEXT_DIM: Color32 = Color32::from_rgb(0x47, 0x55, 0x69);
 
+// ── Typography ────────────────────────────────────────────────────────────────
+
+/// Smallest tier: axis ticks, mode captions.
+pub const FONT_MICRO: f32 = 8.5;
+/// Footer, version, band subtitles.
+pub const FONT_SMALL: f32 = 9.0;
+/// Row labels, plot readouts, menu heading.
+pub const FONT_LABEL: f32 = 9.5;
+/// Buttons, value pills, column headings.
+pub const FONT_BODY: f32 = 10.0;
+/// Accordion titles and panel headings.
+pub const FONT_HEADING: f32 = 11.0;
+/// Band names in the card headers.
+pub const FONT_BAND: f32 = 14.0;
+/// Product wordmark only.
+pub const FONT_WORDMARK: f32 = 21.0;
+
 // ── Metrics ───────────────────────────────────────────────────────────────────
 
-/// Corner radius for small controls (buttons, pills, badges).
-pub const RADIUS_SM: u8 = 5;
 /// Inner padding of a standard panel.
 pub const MARGIN: i8 = 12;
 /// Horizontal gutter between side-by-side blocks.
@@ -179,7 +208,8 @@ pub const KNOB_HOT_GAIN: f32 = 1.7;
 /// Frame whose bottom corners are squared off: the body of an opened accordion.
 ///
 /// Uses the HUD border (`NEON_BORDER`, `HUD_RADIUS`) so it joins the header bar above
-/// it: both square off the seam and share the same edge colour.
+/// it: both square off the seam and share the same edge colour. The seam itself is
+/// hidden afterwards by [`seam_blend`].
 pub fn attached_bottom() -> Frame {
     Frame::new()
         .fill(BG_PANEL)
@@ -194,6 +224,16 @@ pub fn attached_bottom() -> Frame {
 }
 
 // ── Text helpers ──────────────────────────────────────────────────────────────
+
+/// All-caps label with the small amount of tracking the HUD headings use.
+///
+/// egui applies no tracking by default, which makes 8–10 pt capitals read as a solid
+/// block; half a point per glyph is enough to open them up without changing layout math.
+pub fn caps(text: impl Into<String>, size: f32) -> egui::RichText {
+    egui::RichText::new(text)
+        .size(size)
+        .extra_letter_spacing(0.5)
+}
 
 /// Paint text at `pos` with the styling (size, weight, colour) carried by the text itself.
 ///
@@ -336,12 +376,14 @@ pub fn hud_surface_with_radius(
     accent: Color32,
 ) {
     let wash_radius = CornerRadius {
-        nw: radius.nw.saturating_sub(1),
-        ne: radius.ne.saturating_sub(1),
-        sw: radius.sw.saturating_sub(1),
-        se: radius.se.saturating_sub(1),
+        nw: radius.nw.saturating_sub(HUD_GLOW_INSET as u8),
+        ne: radius.ne.saturating_sub(HUD_GLOW_INSET as u8),
+        sw: radius.sw.saturating_sub(HUD_GLOW_INSET as u8),
+        se: radius.se.saturating_sub(HUD_GLOW_INSET as u8),
     };
-    painter.rect_stroke(rect, radius, Stroke::new(1.0, border), egui::StrokeKind::Middle);
+    // `Inside`: the border must not be half-clipped by the surface's own `painter_at`
+    // rect (which made every outer edge render at roughly half opacity).
+    painter.rect_stroke(rect, radius, Stroke::new(1.0, border), egui::StrokeKind::Inside);
     painter.rect_stroke(
         rect.shrink(HUD_GLOW_INSET),
         wash_radius,
@@ -362,6 +404,88 @@ pub fn hud_surface_with_radius(
 pub fn hud_surface(painter: &Painter, rect: Rect, border: Color32, accent: Color32, bracket: Color32) {
     hud_surface_with_radius(painter, rect, CornerRadius::same(HUD_RADIUS), border, accent);
     corner_brackets(painter, rect, bracket);
+}
+
+/// Hide the boundary between an open accordion header and the body below it.
+///
+/// Both surfaces stroke their own seam (the header its bottom border and accent lip, the
+/// body its top border), so a 3 px band of `BG_PANEL` is painted over the join after the
+/// body has been drawn. Horizontally inset so the rounded outer corners survive.
+pub fn seam_blend(painter: &Painter, header: Rect, body: Rect) {
+    let y = header.bottom().min(body.top());
+    let band = Rect::from_min_max(
+        Pos2::new(header.left() + 2.0, y - 2.0),
+        Pos2::new(header.right() - 2.0, y + 1.5),
+    );
+    painter.rect_filled(band, 0.0, BG_PANEL);
+}
+
+/// Map egui's stock widget, scrollbar and selection visuals onto the palette.
+///
+/// Almost every control is hand-painted, but a few built-ins remain: the preset name
+/// `TextEdit`, the scroll bar (visible at 50 % GUI scale) and tooltips. Without this they
+/// would use egui's default grey theme inside an otherwise neon chassis.
+///
+/// Called once from `SpectralOrgasmEditor::build()`. Both the dark and light styles are
+/// patched so a host that advertises a light system theme cannot flip the editor.
+pub fn apply_visuals(ctx: &egui::Context) {
+    ctx.set_theme(egui::ThemePreference::Dark);
+    ctx.all_styles_mut(|s| {
+        let v = &mut s.visuals;
+        v.dark_mode = true;
+        v.override_text_color = Some(TEXT_PRIMARY);
+        v.panel_fill = BG_TOP;
+        v.window_fill = BG_PANEL;
+        v.window_stroke = Stroke::new(1.0, NEON_BORDER);
+        v.window_corner_radius = CornerRadius::same(HUD_RADIUS);
+        v.menu_corner_radius = CornerRadius::same(HUD_RADIUS);
+        v.extreme_bg_color = BG_INSET;
+        v.faint_bg_color = BG_HEADER;
+
+        v.selection.bg_fill = ACCENT.linear_multiply(0.35);
+        v.selection.stroke = Stroke::new(1.0, TEXT_PRIMARY);
+
+        v.widgets.noninteractive.bg_fill = BG_PANEL;
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, NEON_BORDER);
+        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, TEXT_MUTED);
+        v.widgets.noninteractive.corner_radius = CornerRadius::same(HUD_RADIUS);
+
+        v.widgets.inactive.bg_fill = BG_INSET;
+        v.widgets.inactive.weak_bg_fill = BG_INSET;
+        v.widgets.inactive.bg_stroke = Stroke::new(1.0, NEON_BORDER);
+        v.widgets.inactive.fg_stroke = Stroke::new(1.0, TEXT_MUTED);
+        v.widgets.inactive.corner_radius = CornerRadius::same(HUD_RADIUS);
+
+        v.widgets.hovered.bg_fill = BG_INSET_HOT;
+        v.widgets.hovered.weak_bg_fill = BG_INSET_HOT;
+        v.widgets.hovered.bg_stroke = Stroke::new(1.0, ACCENT.linear_multiply(0.6));
+        v.widgets.hovered.fg_stroke = Stroke::new(1.0, ACCENT);
+        v.widgets.hovered.corner_radius = CornerRadius::same(HUD_RADIUS);
+
+        v.widgets.active.bg_fill = BG_INSET_HOT;
+        v.widgets.active.weak_bg_fill = BG_INSET_HOT;
+        v.widgets.active.bg_stroke = Stroke::new(1.0, ACCENT);
+        v.widgets.active.fg_stroke = Stroke::new(1.0, ACCENT);
+        v.widgets.active.corner_radius = CornerRadius::same(HUD_RADIUS);
+
+        v.widgets.open.bg_fill = BG_INSET_HOT;
+        v.widgets.open.weak_bg_fill = BG_INSET_HOT;
+        v.widgets.open.bg_stroke = Stroke::new(1.0, ACCENT.linear_multiply(0.6));
+        v.widgets.open.fg_stroke = Stroke::new(1.0, ACCENT);
+        v.widgets.open.corner_radius = CornerRadius::same(HUD_RADIUS);
+
+        let scroll = &mut s.spacing.scroll;
+        scroll.floating = true;
+        scroll.floating_width = 6.0;
+        scroll.bar_width = 10.0;
+        scroll.foreground_color = true;
+        scroll.dormant_handle_opacity = 0.45;
+        scroll.active_handle_opacity = 0.75;
+        scroll.interact_handle_opacity = 1.0;
+        scroll.dormant_background_opacity = 0.0;
+        scroll.active_background_opacity = 0.25;
+        scroll.interact_background_opacity = 0.5;
+    });
 }
 
 /// Paint a wordmark with a soft bloom: four low-alpha offset copies, then the text.

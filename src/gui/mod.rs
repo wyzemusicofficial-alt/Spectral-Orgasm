@@ -115,10 +115,12 @@ impl SpectralOrgasmEditor {
 impl NiceEguiApp for SpectralOrgasmEditor {
     fn build(
         &mut self,
-        _egui_ctx: egui::Context,
+        egui_ctx: egui::Context,
         gui_ctx: GuiContext,
         _frame: &mut Frame,
     ) -> Result<(), HandlerError> {
+        // Stock egui widgets (text field, scroll bar, tooltips) use the same palette.
+        th::apply_visuals(&egui_ctx);
         self.gui_ctx = Some(gui_ctx);
         Ok(())
     }
@@ -189,7 +191,7 @@ impl NiceEguiApp for SpectralOrgasmEditor {
                     // 4. Web-mode comb controls.
                     ui.add_space(th::SECTION_GAP);
                     let salt = ui.id().with("acc_web");
-                    w::accordion_header(
+                    let header_rect = w::accordion_header(
                         ui,
                         salt,
                         "WEB MODE CONTROLS",
@@ -198,13 +200,14 @@ impl NiceEguiApp for SpectralOrgasmEditor {
                         &mut self.web_open,
                     );
                     if self.web_open {
-                        web_body(ui, &self.params, &setter);
+                        let body_rect = web_body(ui, &self.params, &setter);
+                        th::seam_blend(ui.painter(), header_rect, body_rect);
                     }
 
                     // 5. Advanced.
                     ui.add_space(6.0);
                     let salt = ui.id().with("acc_advanced");
-                    w::accordion_header(
+                    let header_rect = w::accordion_header(
                         ui,
                         salt,
                         "ADVANCED",
@@ -213,7 +216,8 @@ impl NiceEguiApp for SpectralOrgasmEditor {
                         &mut self.advanced_open,
                     );
                     if self.advanced_open {
-                        advanced_body(ui, &self.params, &setter);
+                        let body_rect = advanced_body(ui, &self.params, &setter);
+                        th::seam_blend(ui.painter(), header_rect, body_rect);
                     }
 
                     ui.add_space(th::SECTION_GAP);
@@ -244,7 +248,7 @@ fn header(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor) {
         Pos2::new(rect.left() + 2.0, rect.center().y - 7.0),
         egui::Align2::LEFT_CENTER,
         egui::RichText::new("SPECTRAL ORGASM")
-            .size(21.0)
+            .size(th::FONT_WORDMARK)
             .strong()
             .color(th::ACCENT),
         th::ACCENT.linear_multiply(th::TITLE_GLOW_ALPHA),
@@ -275,7 +279,7 @@ fn header(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor) {
         Pos2::new(rect.left() + 2.0, rect.center().y + 12.0),
         egui::Align2::LEFT_CENTER,
         egui::RichText::new("3-Band Transient Shaper • by J-HYE")
-            .size(9.5)
+            .size(th::FONT_LABEL)
             .color(th::TEXT_MUTED),
     );
 
@@ -317,8 +321,7 @@ fn gui_scale_menu(ui: &mut egui::Ui, anchor: &Rect, editor: &mut SpectralOrgasmE
                     ui.spacing_mut().item_spacing.y = 2.0;
 
                     let heading = ui.label(
-                        egui::RichText::new("GUI SCALE")
-                            .size(9.0)
+                        th::caps("GUI SCALE", th::FONT_SMALL)
                             .strong()
                             .color(th::TEXT_DIM),
                     );
@@ -334,37 +337,25 @@ fn gui_scale_menu(ui: &mut egui::Ui, anchor: &Rect, editor: &mut SpectralOrgasmE
 
                     for step in settings::UI_SCALE_STEPS {
                         let selected = (current - step).abs() < 0.005;
-                        let text = egui::RichText::new(format!("{:.0}%", step * 100.0))
-                            .size(10.5)
-                            .color(if selected {
-                                th::ACCENT
-                            } else {
-                                th::TEXT_MUTED
-                            });
-                        let fill = if selected {
-                            th::ACCENT.linear_multiply(0.12)
-                        } else {
-                            th::BG_INSET
-                        };
-                        let border = if selected {
-                            egui::Stroke::new(1.0, th::ACCENT.linear_multiply(0.45))
-                        } else {
-                            egui::Stroke::NONE
-                        };
-                        let button = egui::Button::new(text)
-                            .fill(fill)
-                            .stroke(border)
-                            .selected(selected)
-                            .min_size(Vec2::new(ui.available_width(), 20.0));
-
-                        if ui.add(button).clicked() {
+                        let label = format!("{:.0}%", step * 100.0);
+                        if scale_menu_row(ui, label, selected, true).clicked() {
                             ui.ctx().set_zoom_factor(step);
                             editor.gui_menu_open = false;
                         }
                     }
 
-                    ui.add_space(2.0);
-                    ui.separator();
+                    ui.add_space(4.0);
+                    let (divider, _) = ui.allocate_exact_size(
+                        Vec2::new(ui.available_width(), 5.0),
+                        egui::Sense::hover(),
+                    );
+                    ui.painter().line_segment(
+                        [
+                            Pos2::new(divider.left(), divider.center().y),
+                            Pos2::new(divider.right(), divider.center().y),
+                        ],
+                        egui::Stroke::new(1.0, th::BORDER_DIVIDER),
+                    );
 
                     let is_default = (current - editor.ui_scale_default).abs() < 0.005;
                     let label = if is_default {
@@ -372,18 +363,8 @@ fn gui_scale_menu(ui: &mut egui::Ui, anchor: &Rect, editor: &mut SpectralOrgasmE
                     } else {
                         format!("Set {:.0}% as default", current * 100.0)
                     };
-                    let button = egui::Button::new(
-                        egui::RichText::new(label).size(10.0).color(if is_default {
-                            th::TEXT_DIM
-                        } else {
-                            th::ACCENT
-                        }),
-                    )
-                    .fill(th::BG_INSET)
-                    .stroke(egui::Stroke::NONE)
-                    .min_size(Vec2::new(ui.available_width(), 20.0));
 
-                    if ui.add_enabled(!is_default, button).clicked() {
+                    if scale_menu_row(ui, label, false, !is_default).clicked() {
                         UiSettings::with_scale(current).save();
                         editor.ui_scale_default = UiSettings::clamp_scale(current);
                         editor.gui_menu_open = false;
@@ -402,6 +383,70 @@ fn gui_scale_menu(ui: &mut egui::Ui, anchor: &Rect, editor: &mut SpectralOrgasmE
             }
         }
     }
+}
+
+/// One 22 px menu row, painted instead of using a stock `Button` so the popup keeps the
+/// HUD radius, border and typography (stock buttons use egui's theme padding/rounding).
+fn scale_menu_row(
+    ui: &mut egui::Ui,
+    label: String,
+    selected: bool,
+    enabled: bool,
+) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), 22.0),
+        if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
+    );
+    let hot = resp.hovered() && enabled;
+
+    let fill = if selected {
+        th::ACCENT.linear_multiply(0.12)
+    } else if hot {
+        th::BG_INSET_HOT
+    } else {
+        th::BG_INSET
+    };
+    let border = if selected {
+        th::ACCENT.linear_multiply(0.45)
+    } else {
+        th::NEON_BORDER
+    };
+    let color = if !enabled {
+        th::TEXT_DIM
+    } else if selected {
+        th::ACCENT
+    } else if hot {
+        th::TEXT_PRIMARY
+    } else {
+        th::TEXT_MUTED
+    };
+
+    let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::same(th::HUD_RADIUS), fill);
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(th::HUD_RADIUS),
+        egui::Stroke::new(1.0, border),
+        egui::StrokeKind::Inside,
+    );
+    th::paint_text(
+        ui,
+        painter,
+        Pos2::new(rect.left() + 8.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        egui::RichText::new(label)
+            .size(th::FONT_BODY)
+            .color(color),
+    );
+
+    if hot {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    resp
 }
 
 /// Serum-style corner grip: drag it to change the GUI scale.
@@ -435,12 +480,23 @@ fn ui_scale_grip(ui: &mut egui::Ui) {
         ui.ctx().request_repaint();
     }
 
-    let color = if resp.hovered() || resp.dragged() {
-        th::ACCENT
-    } else {
-        th::TEXT_DIM
-    };
+    let hot = resp.hovered() || resp.dragged();
+    let color = if hot { th::ACCENT } else { th::TEXT_MUTED };
     let painter = ui.painter();
+    painter.rect_filled(rect, CornerRadius::same(th::HUD_RADIUS), th::BG_INSET);
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(th::HUD_RADIUS),
+        egui::Stroke::new(
+            1.0,
+            if hot {
+                th::ACCENT.linear_multiply(0.6)
+            } else {
+                th::NEON_BORDER
+            },
+        ),
+        egui::StrokeKind::Inside,
+    );
     let corner = rect.right_bottom() - Vec2::splat(3.0);
     let mut w = 4.0;
     while w <= SIZE - 4.0 {
@@ -449,7 +505,7 @@ fn ui_scale_grip(ui: &mut egui::Ui) {
                 Pos2::new(corner.x - w, corner.y),
                 Pos2::new(corner.x, corner.y - w),
             ],
-            egui::Stroke::new(1.0, color),
+            egui::Stroke::new(1.2, color),
         );
         w += 4.0;
     }
@@ -525,7 +581,9 @@ fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor, rect: Rect) 
     } else {
         th::BG_INSET
     };
-    let dropdown_border = if editor.preset_dropdown_open {
+    let dropdown_border = if manager.is_none() {
+        th::TEXT_DIM
+    } else if editor.preset_dropdown_open {
         th::ACCENT.linear_multiply(0.6)
     } else {
         th::NEON_BORDER
@@ -547,8 +605,12 @@ fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor, rect: Rect) 
         dropdown_rect.center(),
         egui::Align2::CENTER_CENTER,
         egui::RichText::new(&selected_name)
-            .size(10.0)
-            .color(th::TEXT_PRIMARY),
+            .size(th::FONT_BODY)
+            .color(if manager.is_none() {
+                th::TEXT_DIM
+            } else {
+                th::TEXT_PRIMARY
+            }),
     );
 
     // The list hangs below the field. Its height is trimmed to whatever room is left
@@ -586,21 +648,21 @@ fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor, rect: Rect) 
             CornerRadius::same(th::HUD_RADIUS),
             th::BG_PANEL,
         );
-        list_painter.rect_stroke(
-            list_rect,
-            CornerRadius::same(th::HUD_RADIUS),
-            egui::Stroke::new(1.0, th::ACCENT.linear_multiply(0.45)),
-            egui::StrokeKind::Middle,
-        );
 
+        // Rows are opaque, so the border is painted *after* them (and the first/last
+        // row keep the rounded corners) instead of being covered by square fills.
+        let visible_rows = ((list_rect.height() / item_h).floor() as usize).max(1);
+        let last_row = visible_rows
+            .min(editor.preset_list.len())
+            .saturating_sub(1);
         for (i, info) in editor.preset_list.iter().enumerate() {
+            if i >= visible_rows {
+                break; // no full row left for this entry
+            }
             let item_rect = Rect::from_min_size(
                 Pos2::new(list_rect.left(), list_rect.top() + i as f32 * item_h),
                 Vec2::new(dropdown_w, item_h),
             );
-            if !list_rect.contains_rect(item_rect) {
-                break; // no visible room left for this entry
-            }
             let item_resp =
                 ui.interact(item_rect, ui.id().with(("preset_item", i)), Sense::click());
             let item_bg = if item_resp.hovered() {
@@ -608,7 +670,13 @@ fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor, rect: Rect) 
             } else {
                 th::BG_INSET
             };
-            list_painter.rect_filled(item_rect, 0.0, item_bg);
+            let item_radius = CornerRadius {
+                nw: if i == 0 { th::HUD_RADIUS } else { 0 },
+                ne: if i == 0 { th::HUD_RADIUS } else { 0 },
+                sw: if i == last_row { th::HUD_RADIUS } else { 0 },
+                se: if i == last_row { th::HUD_RADIUS } else { 0 },
+            };
+            list_painter.rect_filled(item_rect, item_radius, item_bg);
             if item_resp.clicked() {
                 if let Some(m) = editor.preset_manager.as_ref() {
                     let _ = m.load_preset(&info.filename).map(|preset| {
@@ -627,10 +695,17 @@ fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor, rect: Rect) 
                 Pos2::new(item_rect.left() + 6.0, item_rect.center().y),
                 egui::Align2::LEFT_CENTER,
                 egui::RichText::new(&info.name)
-                    .size(9.5)
+                    .size(th::FONT_LABEL)
                     .color(th::TEXT_PRIMARY),
             );
         }
+
+        list_painter.rect_stroke(
+            list_rect,
+            CornerRadius::same(th::HUD_RADIUS),
+            egui::Stroke::new(1.0, th::ACCENT.linear_multiply(0.45)),
+            egui::StrokeKind::Inside,
+        );
     }
 
     // ── Save: name input + SAVE button ───────────────────────────────────────
@@ -640,10 +715,13 @@ fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor, rect: Rect) 
 
     // Paint the field background first: `TextEdit` only draws its glyphs (its default
     // frame is transparent), so a fill painted afterwards would bury the text.
-    painter.rect_filled(input_rect, th::RADIUS_SM, th::BG_INSET);
+    painter.rect_filled(input_rect, CornerRadius::same(th::HUD_RADIUS), th::BG_INSET);
     let input_resp = ui.put(
         input_rect,
-        egui::TextEdit::singleline(&mut editor.preset_save_name).hint_text("preset name"),
+        egui::TextEdit::singleline(&mut editor.preset_save_name)
+            .hint_text("preset name")
+            .font(egui::FontId::proportional(th::FONT_BODY))
+            .text_color(th::TEXT_PRIMARY),
     );
     // The border goes on after the widget so it can react to focus; a stroke stays on
     // the edge and never covers the inset text.
@@ -654,7 +732,7 @@ fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor, rect: Rect) 
     };
     painter.rect_stroke(
         input_rect,
-        th::RADIUS_SM,
+        CornerRadius::same(th::HUD_RADIUS),
         egui::Stroke::new(1.0, input_border),
         egui::StrokeKind::Middle,
     );
@@ -690,9 +768,13 @@ fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor, rect: Rect) 
         save_rect.center(),
         egui::Align2::CENTER_CENTER,
         egui::RichText::new("SAVE")
-            .size(10.0)
+            .size(th::FONT_BODY)
             .strong()
-            .color(th::TEXT_PRIMARY),
+            .color(if manager.is_some() {
+                th::TEXT_PRIMARY
+            } else {
+                th::TEXT_DIM
+            }),
     );
 
     let save_triggered = save_resp.clicked()
@@ -745,7 +827,7 @@ fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor, rect: Rect) 
         del_rect.center(),
         egui::Align2::CENTER_CENTER,
         egui::RichText::new("DELETE")
-            .size(10.0)
+            .size(th::FONT_BODY)
             .strong()
             .color(if del_enabled {
                 th::TEXT_PRIMARY
@@ -801,7 +883,7 @@ fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor, rect: Rect) 
         import_rect.center(),
         egui::Align2::CENTER_CENTER,
         egui::RichText::new("IMPORT")
-            .size(10.0)
+            .size(th::FONT_BODY)
             .strong()
             .color(if manager.is_some() {
                 th::TEXT_PRIMARY
@@ -1032,7 +1114,7 @@ fn rack(ui: &mut egui::Ui, params: &SpectralOrgasmParams, setter: &ParamSetter) 
         Pos2::new(col.left(), caption_y),
         egui::Align2::LEFT_TOP,
         egui::RichText::new("WEB - 3-band comb network")
-            .size(8.5)
+            .size(th::FONT_MICRO)
             .color(th::TEXT_DIM),
     );
     th::paint_text(
@@ -1041,7 +1123,7 @@ fn rack(ui: &mut egui::Ui, params: &SpectralOrgasmParams, setter: &ParamSetter) 
         Pos2::new(col.left(), caption_y + 12.0),
         egui::Align2::LEFT_TOP,
         egui::RichText::new("Δ - outputs wet - dry only")
-            .size(8.5)
+            .size(th::FONT_MICRO)
             .color(th::TEXT_DIM),
     );
 }
@@ -1050,7 +1132,7 @@ fn rack(ui: &mut egui::Ui, params: &SpectralOrgasmParams, setter: &ParamSetter) 
 //  Collapsible sections
 // ═══════════════════════════════════════════════════════════════════════════════
 
-fn web_body(ui: &mut egui::Ui, params: &SpectralOrgasmParams, setter: &ParamSetter) {
+fn web_body(ui: &mut egui::Ui, params: &SpectralOrgasmParams, setter: &ParamSetter) -> egui::Rect {
     th::attached_bottom().show(ui, |ui| {
         let height = w::HEADING_H + w::ROW_PITCH * 2.0 + w::SLIDER_ROW_H;
         let columns = w::three_columns(ui, height);
@@ -1111,10 +1193,16 @@ fn web_body(ui: &mut egui::Ui, params: &SpectralOrgasmParams, setter: &ParamSett
                 accent,
             );
         }
-    });
+    })
+    .response
+    .rect
 }
 
-fn advanced_body(ui: &mut egui::Ui, params: &SpectralOrgasmParams, setter: &ParamSetter) {
+fn advanced_body(
+    ui: &mut egui::Ui,
+    params: &SpectralOrgasmParams,
+    setter: &ParamSetter,
+) -> egui::Rect {
     th::attached_bottom().show(ui, |ui| {
         let width = ui.available_width();
         let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 26.0), Sense::hover());
@@ -1148,10 +1236,12 @@ fn advanced_body(ui: &mut egui::Ui, params: &SpectralOrgasmParams, setter: &Para
             Pos2::new(rect.right(), rect.center().y),
             egui::Align2::RIGHT_CENTER,
             egui::RichText::new("DC blocker at input  •  safety clip at output.")
-                .size(9.5)
+                .size(th::FONT_LABEL)
                 .color(th::TEXT_DIM),
         );
-    });
+    })
+    .response
+    .rect
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -1164,14 +1254,16 @@ fn footer(ui: &mut egui::Ui) {
 
     // Neon finish: a hairline rule along the top edge, with a short accent tick at the
     // start. Both live inside the footer's own 20 px band; the text is untouched.
+    // Half-pixel offset: a 1 px stroke centred on the clip edge would be cut in half.
+    let rule_y = rect.top() + 0.5;
     painter.line_segment(
-        [Pos2::new(rect.left(), rect.top()), Pos2::new(rect.right(), rect.top())],
+        [Pos2::new(rect.left(), rule_y), Pos2::new(rect.right(), rule_y)],
         egui::Stroke::new(1.0, th::NEON_BORDER),
     );
     painter.line_segment(
         [
-            Pos2::new(rect.left(), rect.top()),
-            Pos2::new(rect.left() + th::FOOTER_TICK_LEN, rect.top()),
+            Pos2::new(rect.left(), rule_y),
+            Pos2::new(rect.left() + th::FOOTER_TICK_LEN, rule_y),
         ],
         egui::Stroke::new(1.0, th::ACCENT.linear_multiply(0.4)),
     );
@@ -1184,7 +1276,7 @@ fn footer(ui: &mut egui::Ui) {
         egui::RichText::new(
             "DRAG TO ADJUST   •   DOUBLE-CLICK TO RESET   •   SHIFT FOR FINE TUNE   •   DRAG CORNER TO SCALE",
         )
-        .size(9.0)
+        .size(th::FONT_SMALL)
         .color(th::TEXT_DIM),
     );
     th::paint_text(
@@ -1193,7 +1285,7 @@ fn footer(ui: &mut egui::Ui) {
         Pos2::new(rect.right(), rect.center().y),
         egui::Align2::RIGHT_CENTER,
         egui::RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
-            .size(9.0)
+            .size(th::FONT_SMALL)
             .color(th::TEXT_DIM),
     );
 }
@@ -1203,12 +1295,11 @@ fn footer(ui: &mut egui::Ui) {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 fn heading(text: &str) -> egui::RichText {
-    egui::RichText::new(text)
-        .size(10.0)
+    th::caps(text, th::FONT_BODY)
         .strong()
         .color(th::TEXT_MUTED)
 }
 
 fn heading_colored(text: &str, color: egui::Color32) -> egui::RichText {
-    egui::RichText::new(text).size(10.0).strong().color(color)
+    th::caps(text, th::FONT_BODY).strong().color(color)
 }
