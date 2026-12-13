@@ -1,4 +1,16 @@
 use nice_plug::prelude::*;
+use std::sync::Arc;
+
+/// Fixed-decimal formatter for parameter values.
+///
+/// The default `f32` `Display` output is not stable across a text round-trip for skewed ranges:
+/// `normalize(parse(format(value)))` can differ in the last digit, so a host's
+/// value→text→value→text cycle can oscillate (CLAP `param-conversions`). Formatting to a fixed
+/// number of decimals that is coarser than `f32` noise makes the cycle idempotent while keeping
+/// the display readable.
+fn value_formatter(decimals: usize) -> Arc<dyn Fn(f32) -> String + Send + Sync> {
+    Arc::new(move |value| format!("{value:.decimals$}"))
+}
 
 #[derive(Params)]
 pub struct SpectralOrgasmParams {
@@ -146,7 +158,8 @@ impl Default for SpectralOrgasmParams {
                 },
             )
             .with_smoother(SmoothingStyle::Logarithmic(5.0))
-            .with_unit(" Hz"),
+            .with_unit(" Hz")
+            .with_value_to_string(value_formatter(1)),
             high_freq: FloatParam::new(
                 "High Crossover",
                 4000.0,
@@ -157,7 +170,8 @@ impl Default for SpectralOrgasmParams {
                 },
             )
             .with_smoother(SmoothingStyle::Logarithmic(5.0))
-            .with_unit(" Hz"),
+            .with_unit(" Hz")
+            .with_value_to_string(value_formatter(1)),
             low_attack: db_param("Low Attack", 0.0, 5.0),
             low_sustain: db_param("Low Sustain", 0.0, 5.0),
             low_gain: db_param("Low Gain", 0.0, 5.0),
@@ -177,7 +191,8 @@ impl Default for SpectralOrgasmParams {
                 },
             )
             .with_smoother(SmoothingStyle::Logarithmic(5.0))
-            .with_unit(" ms"),
+            .with_unit(" ms")
+            .with_value_to_string(value_formatter(2)),
             release_time: FloatParam::new(
                 "Release Time",
                 50.0,
@@ -188,7 +203,8 @@ impl Default for SpectralOrgasmParams {
                 },
             )
             .with_smoother(SmoothingStyle::Logarithmic(5.0))
-            .with_unit(" ms"),
+            .with_unit(" ms")
+            .with_value_to_string(value_formatter(2)),
             // Per-band envelope multipliers (default 1.0 = use base times)
             // Low band: slower detection for low frequencies
             low_fast_attack_mult: envelope_mult_param("Low Fast Attack Mult", 1.0),
@@ -216,7 +232,8 @@ impl Default for SpectralOrgasmParams {
                 },
             )
             .with_smoother(SmoothingStyle::Linear(20.0))
-            .with_unit(" %"),
+            .with_unit(" %")
+            .with_value_to_string(value_formatter(1)),
             web_mode: BoolParam::new("Web Mode", false),
             delta: BoolParam::new("Delta", false),
             web_low_delay: delay_param("Web Low Delay", 5.0),
@@ -246,6 +263,7 @@ fn db_param(name: &str, default: f32, smooth_ms: f32) -> FloatParam {
     )
     .with_smoother(SmoothingStyle::Linear(smooth_ms))
     .with_unit(" dB")
+    .with_value_to_string(value_formatter(1))
 }
 
 /// A delay time parameter in milliseconds (strictly positive, so it can be
@@ -262,6 +280,7 @@ fn delay_param(name: &str, default: f32) -> FloatParam {
     )
     .with_smoother(SmoothingStyle::Logarithmic(5.0))
     .with_unit(" ms")
+    .with_value_to_string(value_formatter(3))
 }
 
 /// A comb filter feedback parameter ranging from -0.95 to +0.95.
@@ -275,6 +294,7 @@ fn feedback_param(name: &str, default: f32) -> FloatParam {
         },
     )
     .with_smoother(SmoothingStyle::Linear(5.0))
+    .with_value_to_string(value_formatter(4))
 }
 
 /// A wet/dry percentage parameter.
@@ -289,6 +309,7 @@ fn mix_percent_param(name: &str, default: f32) -> FloatParam {
     )
     .with_smoother(SmoothingStyle::Linear(20.0))
     .with_unit(" %")
+    .with_value_to_string(value_formatter(1))
 }
 
 /// An envelope time multiplier parameter (0.1x to 10x).
@@ -304,4 +325,36 @@ fn envelope_mult_param(name: &str, default: f32) -> FloatParam {
     )
     .with_smoother(SmoothingStyle::Logarithmic(5.0))
     .with_unit(" x")
+    .with_value_to_string(value_formatter(4))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Hosts round-trip parameter values through strings (`clap_plugin_params`). Every float
+    /// parameter must produce the same text after value -> text -> value -> text, otherwise the
+    /// CLAP `param-conversions` test oscillates on the last digit of skewed ranges.
+    #[test]
+    fn param_text_conversion_is_stable() {
+        let params = SpectralOrgasmParams::default();
+        let param_map = params.param_map();
+        assert_eq!(param_map.len(), 41);
+
+        for (id, ptr, _name) in param_map {
+            if !matches!(ptr, ParamPtr::FloatParam(_)) {
+                continue;
+            }
+
+            for step in 0..=100 {
+                let normalized = step as f32 / 100.0;
+                // SAFETY: `params` owns the values behind these pointers and outlives them.
+                let text = unsafe { ptr.normalized_value_to_string(normalized, true) };
+                let parsed = unsafe { ptr.string_to_normalized_value(&text) }
+                    .unwrap_or_else(|| panic!("{id}: could not parse {text:?}"));
+                let round_tripped = unsafe { ptr.normalized_value_to_string(parsed, true) };
+                assert_eq!(text, round_tripped, "parameter {id} is not stable");
+            }
+        }
+    }
 }
