@@ -1749,8 +1749,6 @@ dependencies = [
 [[package]]
 name = "nice-plug"
 version = "0.3.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7591aebd56600bede2cf1e4559d16c29309429bb9999511539c39fc830b7e2fe"
 dependencies = [
  "anyhow",
  "anymap3",
