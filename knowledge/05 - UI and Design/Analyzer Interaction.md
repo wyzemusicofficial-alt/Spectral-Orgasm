@@ -42,7 +42,9 @@ dB range (clamped).
    (`√(f1·f2)` — log-scale centring).
 7. Handles: concentric circles (r17 bloom → r12 glow → r8 BG_GRAPH → r8/2.5 stroke →
    r2 core) at the −6 dB crossing (`y_of(−6)`), frequency labels above
-   (`draw_freq_label`: translucent rounded backing, `FREQ_LABEL_BG`).
+   (`draw_freq_label`: translucent rounded backing, `FREQ_LABEL_BG`). The two wide halo
+   discs are clipped to the plot area (a handle at 20 Hz / 20 kHz sits on the plot edge);
+   the ring and core are not clipped.
 
 ## Interaction (verified)
 

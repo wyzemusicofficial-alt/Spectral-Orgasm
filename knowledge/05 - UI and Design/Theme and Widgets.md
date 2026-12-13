@@ -22,11 +22,13 @@ consume these constants.
 | `BG_PANEL` | `#0F131D` | rack, accordion bodies, preset bar/list |
 | `BG_HEADER` | `#0D1018` | accordion header rows |
 | `BG_INSET` | `#0A0E16` | readout pills, badges, dropdown field, graph canvas backing |
-| `BG_INSET_HOT` | `#1A1E2A` | hover fill for inset controls (preset dropdown) |
+| `BG_INSET_HOT` | `#1A1E2A` | hover fill for inset controls (preset dropdown, menu rows) |
+| `BG_HEADER_HOT` | `#121621` | hover fill for accordion header rows |
 | `BG_GRAPH` | `#06090F` | spectrum plotting area |
-| `BORDER` | `#1C2233` | value-badge and inactive-toggle strokes |
-| `NEON_BORDER` | `#1E3A4D` | HUD surface / accordion edge |
-| `BORDER_DIVIDER` | `#161B29` | vertical rules between rack columns |
+| `NEON_BORDER` | `#1E3A4D` | HUD surface / accordion edge, badges, toggles |
+| `BORDER_DIVIDER` | `#161B29` | vertical rules between rack columns, menu divider |
+| `SLIDER_TRACK` / `SLIDER_HANDLE` / `SLIDER_HANDLE_HOT` / `SLIDER_HANDLE_CORE` | `#1A1F2E` / `#D8DEE9` / `#E7ECF5` / `#8A909E` | rack and Web-mode slider tracks and handles |
+| `TOGGLE_OFF` | `#141720` | toggle in its off state |
 
 ### Band identities (`BandTheme` struct: name/accent/card_bg/card_border)
 
@@ -39,11 +41,26 @@ consume these constants.
 Accents: main `ACCENT = #38BDF8`, `ACCENT_WEB = #2DD4BF` (teal).
 Text: `TEXT_PRIMARY #F1F5F9`, `TEXT_MUTED #94A3B8`, `TEXT_DIM #475569`.
 
+### Typography
+
+| Token | pt | Used for |
+|---|---|---|
+| `FONT_MICRO` | 8.5 | axis ticks, rack mode captions |
+| `FONT_SMALL` | 9.0 | footer, version, band subtitles |
+| `FONT_LABEL` | 9.5 | row labels, plot readouts, menu heading |
+| `FONT_BODY` | 10.0 | buttons, value pills, column headings |
+| `FONT_HEADING` | 11.0 | accordion titles |
+| `FONT_BAND` | 14.0 | band names |
+| `FONT_WORDMARK` | 21.0 | product wordmark |
+
+`caps(text, size)` adds 0.5 pt tracking to all-caps headings (0.8 pt for band names);
+egui has no tracking by default, which made 8–10 pt capitals read as a solid block.
+
 ### Metrics & helpers
 
-- `HUD_RADIUS = 4` (panels/cards — replaces the old `RADIUS = 8`), `RADIUS_SM = 5`
-  (small controls), `MARGIN = 12` (panel padding), `ROOT_MARGIN = 14` (window edge),
-  `GAP = 10`, `SECTION_GAP = 10`.
+- `HUD_RADIUS = 4` (panels, cards, buttons, badges, sliders, toggles; replaces the old
+  `RADIUS = 8` and `RADIUS_SM = 5`), `MARGIN = 12` (panel padding), `ROOT_MARGIN = 14`
+  (window edge), `GAP = 10`, `SECTION_GAP = 10`.
 - `attached_bottom()` — a `BG_PANEL` `Frame` with **squared top corners, `HUD_RADIUS`
   bottom**, `NEON_BORDER` stroke, so accordion bodies visually merge with their headers.
 - Neon tokens: `NEON_BORDER`, `HUD_GLOW_WASH/LIP/INSET`, `TITLE_GLOW_ALPHA/RADIUS`,
@@ -52,7 +69,11 @@ Text: `TEXT_PRIMARY #F1F5F9`, `TEXT_MUTED #94A3B8`, `TEXT_DIM #475569`.
   `HANDLE_BLOOM_R/ALPHA`, plus the `KNOB_*` set.
 - Neon helpers: `glow_stroke` (two halos + core), `vertical_gradient` (4-vertex mesh),
   `corner_brackets`, `scanlines`, `hud_surface_with_radius` / `hud_surface` (border +
-  glow wash + accent lip + brackets), `glow_text` (wordmark bloom).
+  glow wash + accent lip + brackets; strokes use `StrokeKind::Inside` so the painter's
+  own rect clip cannot halve the edge), `seam_blend` (hides the double stroke where an
+  open accordion body meets its header), `glow_text` (wordmark bloom), `apply_visuals`
+  (maps egui's stock styles for `TextEdit`, scroll bars and tooltips onto the palette;
+  forces the dark theme; called once from `build()`).
 - `paint_text()` — paints styled text at an exact position via pre-laid-out galley
   (workaround: `Painter::text` can't style) and **returns the painted `Rect`**, so callers
   can attach a chevron/underline to the real text width instead of guessing.
@@ -68,10 +89,10 @@ Layout metrics (pub consts): `KNOB_SIZE 76`, `SLIDER_ROW_H 22`, `HEADER_H 30`,
 | Widget | Behaviour (verified) |
 |---|---|
 | `knob` | vertical drag to adjust; **frame-rate-independent** (anchored to drag-start, total pointer travel — so 60 Hz and 144 Hz feel identical); **Shift = ¼ sensitivity**; right-click **or** double-click resets to default; secondary button reserved for reset (right-drag doesn't move the value) |
-| `slider` | `[label][track][badge]` row; click-track-to-jump + drag; badge right side |
+| `slider` | `[label][track][badge]` row; click-track-to-jump + drag; badge right side; HUD radius + palette tokens |
 | `value_pill` / `paint_badge` | recessed readout; pill is itself draggable+resettable like the knob |
-| `toggle_in` | painted rectangular toggle used for WEB/Δ/Safety/DC |
-| `accordion_header` | full-width disclosure row; returns its rect so the body can attach with matched corners; chevron state = open/closed |
+| `toggle_in` | painted rectangular toggle used for WEB/Δ/Safety/DC; `NEON_BORDER` when off |
+| `accordion_header` | full-width disclosure row; returns its rect so the body can attach with matched corners; chevron state = open/closed; faint corner brackets only when closed |
 | `band_card` | header (name, live range subtitle, rule) + one knob row — 3 knobs under band color |
 | `slider_column` | heading + stacked `Row`s inside a column rect |
 | `three_columns` | splits width into 3 equal rects + divider lines in the gutters |

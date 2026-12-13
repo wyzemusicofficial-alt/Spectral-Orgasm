@@ -141,3 +141,45 @@ New entries go at the bottom; never rewrite earlier entries.
   assets to resample). `ui.json` was removed afterwards, restoring the 100 % default.
 - The "settings popups" item in the Phase 4 candidate list has no separate surface: the
   only popups are the preset dropdown (now a HUD surface) and the GUI-scale menu.
+
+## 2026-12-12 — Phase 5: typography scale, stock-widget palette, seams and edge polish
+
+- `src/gui/theme.rs`:
+  - Typography tokens `FONT_MICRO` 8.5 / `FONT_SMALL` 9 / `FONT_LABEL` 9.5 /
+    `FONT_BODY` 10 / `FONT_HEADING` 11 / `FONT_BAND` 14 / `FONT_WORDMARK` 21. Every
+    literal `RichText::size(…)` in `gui/` now points at one of these.
+  - `caps(text, size)` — all-caps text with 0.5 pt tracking; used for headings,
+    accordion titles and the scale-menu heading. Band names use 0.8 pt.
+  - `apply_visuals(ctx)` — maps egui's stock styles (widget fills/strokes/radii,
+    selection, text field, scroll bar, tooltips) onto the palette and forces
+    `ThemePreference::Dark`. Called once from `build()`; both style variants are
+    patched so a light system theme cannot flip the editor.
+  - `seam_blend(painter, header, body)` — repaints a 3 px `BG_PANEL` band over the
+    header/body join of an opened accordion, hiding the double stroke and accent lip.
+  - `hud_surface_with_radius` strokes with `StrokeKind::Inside`; the previous `Middle`
+    stroke was half-clipped by each surface's own `painter_at` rect, so every outer
+    edge rendered at roughly half opacity.
+  - Removed the now-unused `BORDER` and `RADIUS_SM` tokens (all call sites use
+    `NEON_BORDER` / `HUD_RADIUS`).
+- `src/gui/widgets.rs`: badges, sliders, toggles and accordion headers use
+  `HUD_RADIUS` + `NEON_BORDER`/`Inside`; slider colours moved into
+  `SLIDER_TRACK`/`SLIDER_HANDLE(_HOT/_CORE)`/`TOGGLE_OFF`; closed accordion headers gain
+  faint corner brackets; open headers drop them (the body joins there).
+- `src/gui/mod.rs`:
+  - The GUI-scale menu no longer uses stock `Button`s: `scale_menu_row` paints a
+    22 px HUD row (selected/hover/disabled states, pointing-hand cursor). The disabled
+    "Already the default" row allocates with `Sense::hover()`, so it cannot be clicked.
+    The `ui.separator()` is replaced by a `BORDER_DIVIDER` hairline.
+  - Preset dropdown list: rows keep the rounded first/last corners and the accent
+    border is painted **after** them (opaque rows used to cover it). A disabled preset
+    manager dims the dropdown and SAVE label explicitly.
+  - The preset name `TextEdit` takes `FONT_BODY`; the corner grip gets a HUD surface.
+  - Footer hairline is drawn at `top + 0.5`, so a 1 px stroke is not half-clipped.
+- **Verified:** `cargo clippy --all-targets -- -D warnings` clean; `cargo test`
+  29 + 1 + 2 + 1 = **33 passing**; `cargo xtask bundle spectral_orgasm --release`
+  refreshed both bundles. Standalone preview inspected at 100 % (default state) and
+  150 % (all sections fit, no scrollbar, vector chrome sharp), plus forced states:
+  WEB + ADVANCED open (seams invisible) and the preset dropdown + scale menu open
+  (rounded list rows, selected/disabled menu rows). Forced flags reverted before
+  committing; `ui.json` removed, so the default is 100 %.
+

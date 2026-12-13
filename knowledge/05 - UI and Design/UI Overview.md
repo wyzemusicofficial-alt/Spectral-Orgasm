@@ -36,6 +36,11 @@ and [[GUI Architecture]] for host integration.
 - The default lives in `<platform data dir>/ui.json` (`{"scale": 1.5}`) next to `presets/`.
   It is per installation, not per project, and seeds `EguiEditorState::from_size` when the
   plugin instance is created.
+- The menu is hand-painted rather than stock buttons: `scale_menu_row` draws each 22 px
+  row with `HUD_RADIUS`/`NEON_BORDER`, an accent selected state and a pointing-hand
+  hover. "Already the default" allocates `Sense::hover()`, so it is visibly and
+  functionally disabled. `apply_visuals` (called once in `build()`) maps egui's stock
+  widget/scroll-bar/tooltip styles onto the palette and forces the dark theme.
 
 ## Section order (verified, `NiceEguiApp::ui`)
 
@@ -71,6 +76,11 @@ When adding UI: compute rects explicitly, keep column math aligned via
 The preset strip is not a separate section: `header` computes an explicit preset
 rect on its own 48 px row and passes it to `preset_bar`. The old magic
 `cursor − (100 − 58)` offset is gone (tech-debt #12 resolved).
+
+Typography is tokenised (`FONT_MICRO` … `FONT_WORDMARK` in `theme.rs`) and headings use
+`theme::caps()` for tracking. Opened accordions hide their double stroke via
+`theme::seam_blend`, and every HUD surface strokes `StrokeKind::Inside` so its own
+painter clip cannot halve the border.
 
 ## State machine bits (verified)
 

@@ -71,7 +71,11 @@ Layout L→R: **dropdown (170 px)** → name field (140 px) → **SAVE (52)** �
 - IMPORT: `rfd::FileDialog` filter `*.json` → `import_preset` (validate + copy into
   preset dir) → refresh list.
 - All buttons use accent-tinted hover states; disabled state uses `BG_INSET` + `TEXT_DIM`;
-  the dropdown hover uses `BG_INSET_HOT`; idle borders are `NEON_BORDER`.
+  the dropdown hover uses `BG_INSET_HOT`; idle borders are `NEON_BORDER`. A missing
+  manager also dims the dropdown text and the SAVE label (not just the borders).
+- List rows are opaque and keep the rounded first/last corners; the accent border is
+  painted **after** the rows so the fills cannot cover it. The name `TextEdit` uses
+  `FONT_BODY`; the stock widget palette comes from `theme::apply_visuals`.
 
 **Layout note:** the bar occupies an explicit rect computed by `header` on the shared
 48 px row (no cursor math; tech-debt #12 is resolved).
