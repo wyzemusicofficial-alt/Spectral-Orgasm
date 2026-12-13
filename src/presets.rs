@@ -33,7 +33,7 @@ pub struct Preset {
 }
 
 /// Parameter value that can represent FloatParam or BoolParam.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum ParamValue {
     Float(f32),
@@ -446,6 +446,41 @@ mod tests {
                 _ => panic!("param `{id}` missing from the Clean preset"),
             }
         }
+    }
+
+    /// Developer utility: regenerate the checked-in pre-hardening `Clean` preset fixture.
+    ///
+    /// `src/presets.rs` and every parameter default are unchanged from the `pre-hardening`
+    /// tag; the only later change to `params.rs` added display formatters. `Preset::clean()`
+    /// therefore reproduces the pre-hardening preset values exactly.
+    #[test]
+    #[ignore = "developer utility: regenerates tests/fixtures/clean-v1.json"]
+    fn regenerate_clean_fixture() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clean-v1.json");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        Preset::clean().save_to_file(&path).unwrap();
+    }
+
+    /// The fixture is a preset file written by the pre-hardening build. It must still load,
+    /// carry every parameter, and survive a JSON round-trip without changing a value.
+    #[test]
+    fn pre_hardening_clean_preset_loads_and_round_trips() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clean-v1.json");
+        let fixture = Preset::load_from_file(&path).expect("pre-hardening fixture must load");
+
+        assert_eq!(fixture.version, PRESET_VERSION);
+        assert_eq!(fixture.name, CLEAN_PRESET_NAME);
+        assert_eq!(fixture.params.len(), 41, "preset must carry every parameter");
+
+        // Values are the pre-hardening defaults; those defaults did not change, so a fresh
+        // `Preset::clean()` must agree key-for-key.
+        assert_eq!(fixture.params, Preset::clean().params);
+
+        let original: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+        let resaved: serde_json::Value =
+            serde_json::to_value(&fixture).unwrap();
+        assert_eq!(original, resaved, "preset must round-trip without changes");
     }
 
     #[test]
