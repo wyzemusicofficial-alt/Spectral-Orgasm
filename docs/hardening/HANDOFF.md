@@ -24,16 +24,12 @@ All of that is now done and verified.
 | 8 Final report | DONE | `FINAL_REPORT.md`; PROGRESS/Logs/vault updated |
 
 ## Current step
-Nothing half-done. Working tree contains only the Phase 7/8 docs to commit:
-LESSONS_NICE_PLUG.md, FINAL_REPORT.md, docs/bench_after.md,
-docs/hardening/ADVERSARIAL_REVIEW.md, ADR-0009 + index, Project Status, Threading,
-PROGRESS.md, Logs.MD, HANDOFF.md.
+Nothing half-done. All Phase 3.5-8 artifacts are committed at `5acb25e`; the working tree
+contains only the two allowed untracked items.
 
 ## Next action
-`git add` the files above (never `Graphical Assets/` or `opencode.jsonc`) and commit as
-`docs(hardening): add final report, lessons and Phase 7-8 artifacts`. Then the branch is
-ready for review; the remaining work is manual FL Studio testing and upstreaming the
-vendored patches.
+Manual FL Studio testing (list in `FINAL_REPORT.md`). After that, the only engineering
+follow-up is upstreaming the two nice-plug state fixes and dropping `vendor/`.
 
 ## Decisions made & why
 - Worked on `gui-neon` so final gates validate the shipping tree.
@@ -74,11 +70,9 @@ vendored patches.
 - Phase 6 reviewers were not spawned (rate limit); the three lenses were run by the lead.
 
 ## Repo state
-- Branch `gui-neon`; last code commit `fa9c6c0`; docs commit pending.
-- Modified: PROGRESS.md, Logs.MD, HANDOFF.md, Project Status, Threading, ADR Index.
-- Untracked (to commit): LESSONS_NICE_PLUG.md, FINAL_REPORT.md, docs/bench_after.md,
-  docs/hardening/ADVERSARIAL_REVIEW.md, ADR-0009.
-- Untracked and must stay so: `Graphical Assets/`, `opencode.jsonc`.
+- Branch `gui-neon`; last commit `5acb25e` (all Phase 3.5-8 work committed).
+- Working tree: only `Graphical Assets/` and `opencode.jsonc` untracked, both intentionally
+  left alone.
 
 ## Gotchas
 - Windows PowerShell; `%TEMP%\opencode` for logs and validator.
