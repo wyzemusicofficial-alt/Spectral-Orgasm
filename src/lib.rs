@@ -194,16 +194,30 @@ impl Plugin for SpectralOrgasm {
 
         for mut channel_samples in buffer.iter_samples() {
             if channel_samples.len() >= 2 {
-                let in_l = *channel_samples.get_mut(0).unwrap();
-                let in_r = *channel_samples.get_mut(1).unwrap();
+                // Never panic on the audio thread: the buffer config guarantees two channels,
+                // but a hostile host is not allowed to turn that into an unwrap.
+                let Some(in_l) = channel_samples.get_mut(0).map(|s| *s) else {
+                    continue;
+                };
+                let Some(in_r) = channel_samples.get_mut(1).map(|s| *s) else {
+                    continue;
+                };
                 let (out_l, out_r) = self.processor.process_stereo_sample(in_l, in_r, &vals);
-                *channel_samples.get_mut(0).unwrap() = out_l;
-                *channel_samples.get_mut(1).unwrap() = out_r;
+                if let Some(sample) = channel_samples.get_mut(0) {
+                    *sample = out_l;
+                }
+                if let Some(sample) = channel_samples.get_mut(1) {
+                    *sample = out_r;
+                }
                 let _ = self.sample_producer.push((out_l + out_r) * 0.5);
             } else if channel_samples.len() == 1 {
-                let input = *channel_samples.get_mut(0).unwrap();
+                let Some(input) = channel_samples.get_mut(0).map(|s| *s) else {
+                    continue;
+                };
                 let out = self.processor.process_mono_sample(input, &vals);
-                *channel_samples.get_mut(0).unwrap() = out;
+                if let Some(sample) = channel_samples.get_mut(0) {
+                    *sample = out;
+                }
                 let _ = self.sample_producer.push(out);
             }
         }
