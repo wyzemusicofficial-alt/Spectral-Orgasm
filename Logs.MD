@@ -222,9 +222,10 @@ Implemented in `src/dsp/combfilter.rs`:
   non-finite / ≤0 rates. `set_delay_ms` ignores NaN.
 - New unit tests: linear interpolation split, glide convergence, 50 ms @ 384 kHz echo
   position, rate-change ms preservation, invalid input. Total tests **33**.
-- Golden: 16 web-on hashes changed (44.1 kHz, fractional delays); the web cases at
-  96 kHz have integer delays and stay bit-identical, as do all silence cases. Regenerated
-  deliberately with the `--ignored regenerate_golden` test.
+- Golden: 32 web-on, non-silent hashes changed (44.1 and 48 kHz, fractional delays);
+  all silence cases stay bit-identical. Regenerated deliberately with the
+  `--ignored regenerate_golden` test. (Earlier text here said 16 at "96 kHz"; the golden
+  matrix has always used 44.1/48 kHz, so both rates changed.)
 - Docs: `ADR-0008`, ADR-0006 superseded, Web Mode / Audio Signal Flow / Threading /
   Codebase / Testing / DSP index / Known Bugs / Project Status / Current Priorities
   updated. Added `MANUAL_TESTS.md` (DAW/UI checks incl. delay-sweep listening test).
@@ -243,3 +244,18 @@ Implemented in `src/dsp/combfilter.rs`:
 4. Phase 4 — Tier C proposals only.
 5. Phases 5–8 — verification gates, adversarial review, lessons, final report.
 6. ✅ `MANUAL_TESTS.md` added; the DAW/UI checks themselves are still unrun.
+
+## 8. Hardening Phases 3.5-8 (2026-12-14, branch gui-neon)
+
+- CLAP validation: 27/5/1/11 -> 33 success / 0 failed / 0 warnings / 11 skipped.
+  Fixed corrupt-state abort, missing param rescan after state load, unstable float
+  text and denormal cost. nice-plug 0.3.0 is vendored with three documented patches
+  (see ADR-0009 and vendor/nice-plug-0.3.0/PATCHES.md).
+- Phase 4: five proposals + README under docs/proposals/ (docs only).
+- Phase 5: docs/bench_after.md, tests/fixtures/clean-v1.json + load/round-trip test.
+  Final gates: clippy clean, 35 passed / 2 ignored, bundle + preview OK.
+- Phase 6: docs/hardening/ADVERSARIAL_REVIEW.md; removed an audio-thread unwrap and
+  bounded the vendored state read.
+- Phase 7: LESSONS_NICE_PLUG.md with file:line evidence.
+- Phase 8: FINAL_REPORT.md; PROGRESS/Project Status/Threading updated; ADR-0009 added.
+- Not done: FL Studio hand tests, MEGAPROMPT still PENDING PASTE, upstream the patches.

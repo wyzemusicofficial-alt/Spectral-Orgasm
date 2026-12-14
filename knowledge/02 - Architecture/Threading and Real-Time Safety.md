@@ -45,7 +45,9 @@ shared with the audio thread.
 - **Denormal / NaN hygiene** (avoids CPU spikes and stuck filters):
   DC blocker and biquad states flush `|v| < 1e-20` to 0; comb output and transient output
   have `is_finite()` guards with fallback 0.0; every stage clamps its output
-  (transient ±10, comb ±10, final ±2).
+  (transient ±10, comb ±10, final ±2). Since 2026-12-14 the host path also enables
+  nice-plug's `unsafe_flush_denormals` feature, so `process_wrapper` sets FTZ for the
+  duration of `process()` and restores the caller's state afterwards.
 
 ## Cross-thread data map (verified)
 

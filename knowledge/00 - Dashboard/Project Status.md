@@ -22,11 +22,19 @@ Update this note whenever the implementation meaningfully changes.
 > (`cargo test`, 2026-12-12; 28 lib + 1 golden + 2 robustness + 1 RT-alloc). See
 > `READOUT_VERIFICATION.md`, `PROGRESS.md` and `docs/bench_baseline.md` at the crate root.
 >
-> **Phase 3 / B1 — 2026-12-12.** Web-mode comb filters now use a fractional,
+> **Phase 3 / B1 - 2026-12-12.** Web-mode comb filters now use a fractional,
 > linearly-interpolated delay and a 20 ms per-sample glide instead of integer jumps, and
 > the buffer is 19 201 samples so 50 ms fits at 384 kHz. Web-on golden hashes were
 > regenerated deliberately; all other hashes are unchanged. See
 > [[ADR-0008 Interpolated Smoothed Comb Delay]].
+>
+> **Phase 3.5-8 hardening - 2026-12-14 (branch `gui-neon`).** CLAP host validation is
+> green (33 success / 0 failed / 0 warnings / 11 skipped) after bounding `state.load`,
+> requesting a parameter rescan after restore, stable parameter text, and enabling FTZ.
+> Test count is now **35 passing** (2 ignored generators). Five Tier C proposals and
+> `LESSONS_NICE_PLUG.md` were added under `docs/proposals/` and the crate root. See
+> [[ADR-0009 Vendored nice-plug for CLAP state fixes]] and
+> `docs/hardening/ADVERSARIAL_REVIEW.md`.
 
 ## ✅ Implemented and present in source
 
@@ -66,7 +74,7 @@ Update this note whenever the implementation meaningfully changes.
 - **Tests & benches**: inline `#[cfg(test)]` modules in `transientshaper`, `combfilter`,
   `biquad`, `presets`, `gui::widgets`, `gui::settings`, `gui::analyzer`, `spectrum`, plus
   integration tests `tests/golden_dsp.rs`, `tests/rt_alloc.rs`, `tests/robustness.rs` -
-  **33 passing tests** (`cargo test`, Rust 1.99.1 / MSVC, 2026-12-12). Criterion bench
+  **35 passing tests** (`cargo test`, Rust 1.99.1 / MSVC, 2026-12-14; 2 ignored generators). Criterion bench
   `benches/dsp_benchmarks.rs` measures 7 cases including full stereo `process()`; the
   2026-12-10 baseline is in `docs/bench_baseline.md`. See [[Testing Overview]].
 

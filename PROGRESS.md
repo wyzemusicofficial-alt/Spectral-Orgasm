@@ -48,7 +48,7 @@ The pre-correction branch is preserved as `backup/hardening-pre-correction`
 | `cargo clippy --all-targets` | clean |
 | fresh `git worktree add` of `pre-hardening` + `cargo build` | pass, 1m17s |
 | `cargo test` after A2–A6 | pass, 27 tests, golden hashes unchanged |
-| `cargo test` after B1 | pass, **33 tests**, 16 web hashes differ from `pre-hardening` |
+| `cargo test` after B1 | pass, **33 tests**, 32 web hashes differ from `pre-hardening` |
 
 ## Phase 1 result
 
@@ -93,8 +93,22 @@ The pre-correction branch is preserved as `backup/hardening-pre-correction`
 - Bench: comb micro 2.15 → 2.69 ns (fractional path always active); full stereo web-on
   496.6 → 492.3 ns (−0.9 %, within noise). See `docs/bench_baseline.md`.
 
+## Phases 3.5-8 result (2026-12-14)
+
+- **3.5 CLAP failures fixed.** clap-validator 0.4.1: 27/5/1/11 → **33 success / 0 failed /
+  0 warnings / 11 skipped**. Corrupt state returns `false` instead of aborting; state load
+  requests a parameter rescan; float text round-trips; FTZ enabled. See
+  `docs/hardening/clap_validation_after.md` and `ADR-0009`.
+- **4 proposals.** `docs/proposals/` has five additive design docs + index; no code.
+- **5 gates.** `docs/bench_after.md` (clippy clean, 35 tests, benches, bundle, preview,
+  validator) and `tests/fixtures/clean-v1.json` + round-trip test.
+- **6 adversarial review.** `docs/hardening/ADVERSARIAL_REVIEW.md`; fixed an audio-thread
+  `unwrap`, bounded the vendored state read, corrected the 16→32 web-hash count.
+- **7 lessons.** `LESSONS_NICE_PLUG.md`, every fact cited to source.
+- **8 report.** `FINAL_REPORT.md` with evidence, gaps and the FL Studio hand-test list.
+
 ## Next
 
-- Phase 4: Tier C proposals only.
-- Phases 5–8: verification gates, adversarial review, lessons, final report.
-- Run `MANUAL_TESTS.md` in a real DAW when available.
+- Run `MANUAL_TESTS.md` / `FINAL_REPORT.md` hand tests in FL Studio when available.
+- Paste the original megaprompt into `docs/hardening/MEGAPROMPT.md` (still pending).
+- Upstream the two nice-plug state fixes, then drop `vendor/` and `[patch.crates-io]`.

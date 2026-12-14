@@ -1,80 +1,88 @@
-# HANDOFF (updated: 2026-12-13, by lead agent)
+# HANDOFF (updated: 2026-12-14, by lead agent)
 
 ## Objective
-Finish hardening Phases 4-8 on branch `gui-neon`, plus fix the CLAP validator failures
-(invalid-state crash, state reproducibility, param conversions, denormal cost).
+Hardening Phases 3.5-8 on branch `gui-neon`: fix the CLAP validator failures, write the
+Tier C proposals, run the gates, review adversarially, record lessons and the final report.
+All of that is now done and verified.
 
 ## Hard rules (abbreviated)
-- No param ID changes; preset v1 stays loadable. Audio thread: no alloc/lock/panic/I-O.
-- No blanket `cargo fmt`; don't touch `installer.iss`, `Graphical Assets/`, `opencode.jsonc`.
-- One cargo at a time on `target/`. Verify every claim with a command; cite evidence.
-- Commit per phase/sub-task; no forced debug toggles; green tests before commit.
+- No param ID/range/default changes; preset v1 stays loadable. Audio thread: no
+  alloc/lock/panic/I-O. No blanket `cargo fmt`; don't touch `installer.iss`,
+  `Graphical Assets/`, `opencode.jsonc`. One cargo at a time on `target/`.
+- Verify every claim with a command; commit per phase; no forced debug toggles.
 
 ## Phase checklist
 | Phase | Status | Evidence |
 |---|---|---|
 | 0-2 | DONE+VERIFIED (prior session) | PROGRESS.md / READOUT_VERIFICATION.md |
 | 3 (B1) | DONE+VERIFIED (prior session) | 34dc7b1, eaab4fc |
-| 3.5 CLAP failures | DONE+VERIFIED (fixes uncommitted) | clap-validator 33 success / 0 fail / 11 skip |
-| 4 Proposals | NOT STARTED | docs/proposals missing |
-| 5 Gates | NOT STARTED | docs/bench_after.md missing |
-| 6 Adversarial | NOT STARTED | |
-| 7 Lessons | NOT STARTED | LESSONS_NICE_PLUG.md missing |
-| 8 Final report | NOT STARTED | FINAL_REPORT.md missing |
+| 3.5 CLAP failures | DONE+VERIFIED | 215e1ca, d8ea59d, 7fad267, ae1af11, fa9c6c0; 33/0/0/11 |
+| 4 Proposals | DONE | 65bbb82; `docs/proposals/` (5 + README) |
+| 5 Gates | DONE | `docs/bench_after.md`; 6d34844; gates below |
+| 6 Adversarial | DONE | `docs/hardening/ADVERSARIAL_REVIEW.md`; d06ac0e, fa9c6c0 |
+| 7 Lessons | DONE | `LESSONS_NICE_PLUG.md` (cited to file:line) |
+| 8 Final report | DONE | `FINAL_REPORT.md`; PROGRESS/Logs/vault updated |
 
 ## Current step
-Phase 3.5 fixes are implemented and validated. Committing them in focused commits
-(baseline doc, vendor patch, param formatting, denormal feature), then moving to Phase 4.
+Nothing half-done. Working tree contains only the Phase 7/8 docs to commit:
+LESSONS_NICE_PLUG.md, FINAL_REPORT.md, docs/bench_after.md,
+docs/hardening/ADVERSARIAL_REVIEW.md, ADR-0009 + index, Project Status, Threading,
+PROGRESS.md, Logs.MD, HANDOFF.md.
 
 ## Next action
-Create `docs/hardening/clap_validation_after.md` with the post-fix JSON summary, then
-`git add`/commit: (1) baseline doc, (2) vendor patch + PATCHES.md, (3) params formatter
-+ test, (4) Cargo.toml denormal feature.
+`git add` the files above (never `Graphical Assets/` or `opencode.jsonc`) and commit as
+`docs(hardening): add final report, lessons and Phase 7-8 artifacts`. Then the branch is
+ready for review; the remaining work is manual FL Studio testing and upstreaming the
+vendored patches.
 
 ## Decisions made & why
-- Work on `gui-neon` (contains hardening + GUI work) so final gates validate shipping code.
-- Patch nice-plug locally (`vendor/nice-plug-0.3.0` via `[patch.crates-io]`) because both
-  state defects are inside the CLAP wrapper and unreachable from plugin code.
-- Enable nice-plug's `unsafe_flush_denormals` feature instead of hand-written FTZ code:
-  the wrapper already brackets `process_wrapper` with FTZ (vendor `src/wrapper/util.rs:195`).
-- Fixed-decimal `value_to_string` formatters because default `f32` Display does not
-  round-trip for skewed ranges; coarser decimals are idempotent.
+- Worked on `gui-neon` so final gates validate the shipping tree.
+- Vendored nice-plug 0.3.0 because both state defects live in the CLAP wrapper
+  (`ADR-0009`). Enabled `unsafe_flush_denormals` instead of hand-written FTZ.
+- Fixed-decimal param formatters because default `f32` text does not round-trip.
+- `Clean` fixture generated from `Preset::clean()`: presets.rs and all defaults are
+  unchanged from `pre-hardening`, so no value was invented.
 
-## Verified facts (this session)
-- `cargo test`: 30 lib + 1 golden + 2 robustness + 1 rt_alloc = 34 passed, 0 failed.
-- `cargo xtask bundle spectral_orgasm --release`: success; both bundled artifacts refreshed.
-- `clap-validator 0.4.1 validate --json`: **33 success, 0 failed, 0 warnings, 11 skipped**.
-  `state-invalid-random`, `state-reproducibility-{basic,binary,buffered}`,
-  `param-conversions`, `process-audio-denormals` all success.
-- `param_text_conversion_is_stable` passes for all 41 params × 101 normalized steps.
-- No debug toggles found in `SpectralOrgasmEditor::new()` / GUI source.
-- Editor `initial_editor.take()` is safe: nice-plug creates the editor exactly once at
-  wrapper construction (registry `src/wrapper/clap/wrapper.rs:766`).
+## Verified facts (final tree)
+- `cargo check --all-targets`: pass.
+- `cargo clippy --all-targets -- -D warnings`: pass, no warnings.
+- `cargo test`: **35 passed / 0 failed / 2 ignored**.
+- `cargo bench`: stereo 452.51 ns, web 472.08 ns, full chain 169.79 ns
+  (pre-hardening 481.70 / 496.60 / 183.00). See `docs/bench_after.md`.
+- `cargo xtask bundle ... --release`: pass; CLAP + VST3 both 2026-12-14 23:03.
+- Preview release binary launched and stayed alive (pid confirmed, then closed).
+- clap-validator 0.4.1: **33 success / 0 failed / 0 warnings / 11 skipped**;
+  `state-invalid-random`, all three `state-reproducibility-*`, `param-conversions` and
+  `process-audio-denormals` are `success`.
+- 41 parameter IDs before and after; only display formatters changed in `params.rs`.
+- Web-hash count verified from the test matrix: **32**, not 16 (Logs.MD corrected).
 
 ## Unverified assumptions / known gaps
-- FL Studio hand tests not run (save/load project, reopen editor, bypass, automation).
-- `docs/hardening/MEGAPROMPT.md` is still a placeholder ("PENDING PASTE").
-- The vendored patch is a local workaround, not an upstream fix; see `PATCHES.md`.
+- FL Studio hand tests not run (list in `FINAL_REPORT.md`).
+- `docs/hardening/MEGAPROMPT.md` is still "PENDING PASTE"; its content was not invented.
+- Host-state restore for IDs absent from old state is assumed, tested only at JSON preset
+  level.
+- Vendored patch should be upstreamed; proposal CPU/latency figures are estimates.
 
 ## Subagent log
-(none yet this session)
+- 02 band solo/bypass: accepted, citations spot-checked.
+- 03 soft clip: accepted, transfer table re-derived.
+- 04 oversampling: accepted, EnumParam API verified against 0.3 source.
+- 01 envelope multipliers: draft had a false "smoothers are active" claim; corrected
+  directly after the subagent hit the free-model limit.
+- 05 stereo/mid-side: subagent hit the free-model limit; written by the lead agent.
+- Phase 6 reviewers were not spawned (rate limit); the three lenses were run by the lead.
 
 ## Repo state
-- Branch `gui-neon`; last commit `8d9f3eb`.
-- Modified: `Cargo.toml`, `Cargo.lock`, `src/params.rs`.
-- Untracked: `vendor/`, `docs/hardening/HANDOFF.md`,
-  `docs/hardening/clap_validation_baseline.md`, `Graphical Assets/`, `opencode.jsonc`.
-- `Graphical Assets/` and `opencode.jsonc` must stay untouched/uncommitted.
-
-## Files touched this session
-- `vendor/nice-plug-0.3.0/` (new vendored crate; clap wrapper patched)
-- `vendor/nice-plug-0.3.0/PATCHES.md` (new)
-- `Cargo.toml`, `Cargo.lock` (patch + denormal feature)
-- `src/params.rs` (round-trip-safe formatters + test)
-- `docs/hardening/HANDOFF.md`, `docs/hardening/clap_validation_baseline.md`
+- Branch `gui-neon`; last code commit `fa9c6c0`; docs commit pending.
+- Modified: PROGRESS.md, Logs.MD, HANDOFF.md, Project Status, Threading, ADR Index.
+- Untracked (to commit): LESSONS_NICE_PLUG.md, FINAL_REPORT.md, docs/bench_after.md,
+  docs/hardening/ADVERSARIAL_REVIEW.md, ADR-0009.
+- Untracked and must stay so: `Graphical Assets/`, `opencode.jsonc`.
 
 ## Gotchas
-- Windows PowerShell; `%TEMP%\opencode` preferred. cargo locks `target/`.
-- clap-validator 0.4.1 at `%TEMP%\opencode\clap-validator\clap-validator.exe`.
-- Validator logs INFO lines on stdout before the JSON; parse from the first line `{`.
-- `Cargo.lock` loses the crates.io source/checksum for nice-plug after the patch (expected).
+- Windows PowerShell; `%TEMP%\opencode` for logs and validator.
+- clap-validator 0.4.1 at `%TEMP%\opencode\clap-validator\clap-validator.exe`; its JSON is
+  pretty-printed after INFO lines — parse from the first line that is exactly `{`.
+- Criterion compares to its stored B1 run, not `docs/bench_baseline.md`.
+- `Cargo.lock` has no crates.io source/checksum for nice-plug after `[patch.crates-io]`.

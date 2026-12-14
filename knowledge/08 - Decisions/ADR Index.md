@@ -9,7 +9,7 @@ verified_on: 2026-11-10
 
 Decisions that shaped the codebase. Statuses: `accepted` (in force) · `superseded`
 (replaced — kept for history) · `proposed` (not decided). New ADRs go in this folder
-using [[Architecture Decision Record]] (next number = 0009).
+using [[Architecture Decision Record]] (next number = 0010).
 
 | ADR | Decision | Status | Date |
 |---|---|---|---|
@@ -21,6 +21,7 @@ using [[Architecture Decision Record]] (next number = 0009).
 | [[ADR-0006 Preallocated Comb Delay Buffers]] | Fixed 10 000-sample comb buffers, integer delay, no interpolation | superseded by ADR-0008 | pre-vault (inferred) |
 | [[ADR-0007 GUI Scale via Zoom Factor]] | GUI scaling via `egui` zoom factor + `ui.json` default, not window resize | accepted | 2026-11-12 |
 | [[ADR-0008 Interpolated Smoothed Comb Delay]] | 19 201-sample comb buffers, fractional interpolated delay, 20 ms glide | accepted | 2026-12-12 |
+| [[ADR-0009 Vendored nice-plug for CLAP state fixes]] | Vendor nice-plug 0.3.0 to bound/repair CLAP state load and enable FTZ | accepted | 2026-12-14 |
 
 > [!note] Provenance
 > These ADRs were written **retroactively** during the 2026-11-10 vault establishment,
