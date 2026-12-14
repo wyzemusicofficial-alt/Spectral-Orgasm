@@ -3661,13 +3661,16 @@ impl<P: ClapPlugin> Wrapper<P> {
         }
 
         // `try_reserve_exact` reports allocation failure instead of aborting the process, and the
-        // buffer is only exposed as initialized after the stream actually filled it.
+        // buffer is only exposed as initialized after the stream actually filled it. Slice the
+        // spare capacity to `length`: the allocator is allowed to hand back more capacity than
+        // requested, and `read_stream` reads until its slice is full.
         let mut read_buffer: Vec<u8> = Vec::new();
         if read_buffer.try_reserve_exact(length as usize).is_err() {
             crate::nice_debug_assert_failure!("Could not allocate a buffer for the state stream");
             return false;
         }
-        if !read_stream(unsafe { &*stream }, read_buffer.spare_capacity_mut()) {
+        let spare = &mut read_buffer.spare_capacity_mut()[..length as usize];
+        if !read_stream(unsafe { &*stream }, spare) {
             crate::nice_debug_assert_failure!(
                 "Error or end of stream while reading the state buffer from the stream."
             );

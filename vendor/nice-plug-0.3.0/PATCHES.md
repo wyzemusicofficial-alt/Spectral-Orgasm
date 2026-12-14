@@ -23,6 +23,9 @@ The patch:
   nice-plug 0.4.2) and returns `false`;
 * allocates with `try_reserve_exact()` so allocation failure is reported instead of
   aborting;
+* reads into spare capacity sliced to exactly the declared length (allocators may hand
+  back more capacity than requested, and `read_stream` would otherwise read past the
+  payload);
 * only calls `set_len()` after `read_stream()` has successfully filled the buffer.
 
 CLAP requires `state.load()` to return `false` for invalid data; it must never panic or
