@@ -47,6 +47,22 @@ imply any of these pass.
       with the same settings (host-dependent channel config).
 - [ ] Stereo instance: no audible difference between L and R with identical input.
 
+## 6a. Per-band solo / bypass (ADR-0010)
+
+- [ ] Click each **S** chip in turn on a sustained full-range loop. Expected: only that
+      band remains after ~15 ms, no click; multiple S chips give the union.
+- [ ] With a band soloed, toggle its **B** chip. Expected: same band, but raw (no attack/
+      sustain/gain/comb), again with no click.
+- [ ] Toggle B on a band that is **not** soloed while another band is soloed. Expected:
+      the bypassed band stays silent (solo wins).
+- [ ] Clear all S/B chips. Expected: sound is identical to before any chip was touched.
+- [ ] Save a preset with S/B set, restart the plugin, load it. Expected: the chips and the
+      sound restore. Load an older v1 preset: expected flags stay off.
+- [ ] With WEB on, bypass a band. Expected: that band loses its comb colour but the other
+      bands keep theirs.
+- [ ] Automate a solo flag from the host. Expected: block-quantized but click-free
+      transitions, no stuck band after the automation ends.
+
 ## 7. NaN / hostile input (automated coverage exists; host sanity)
 
 - [ ] Feed a deliberately hostile signal (e.g. a plugin that emits NaN before this one)

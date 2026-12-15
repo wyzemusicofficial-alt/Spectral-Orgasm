@@ -61,3 +61,21 @@ Interpretation:
   comparison is part of this gate.
 - CLAP validation was re-run after the vendored state-load patch was tightened to slice
   `spare_capacity_mut()` to the declared length; results are unchanged (33/0/0/11).
+
+## Re-run after per-band solo/bypass (2026-12-15)
+
+Same machine, toolchain and commands, on the tree that adds proposal 02 (six bool params,
+15 ms routing crossfade, S/B chips):
+
+| Gate | Result |
+|---|---|
+| Clippy | **pass**, no warnings |
+| Tests | **pass**, 41 passed / 0 failed / 2 ignored |
+| Benchmarks | `full_process_stereo_sample` **452.10 ns**, `..._web` **470.70 ns**, `full_processing_chain` **168.94 ns** |
+| Golden hashes | 80 lines added, 0 removed — every pre-existing hash unchanged |
+| Bundle | **pass**, `target/bundled/` artifacts timestamped 2026-12-15 14:10 |
+| Preview | **pass**, window process stayed alive (pid confirmed, then closed) |
+| CLAP host | **33 success / 0 failed / 0 warnings / 11 skipped** |
+
+The three chain benchmarks are within ±1 % of the 2026-12-14 run, i.e. the routing check
+(`routing_active` false by default) costs nothing measurable on the benchmark path.

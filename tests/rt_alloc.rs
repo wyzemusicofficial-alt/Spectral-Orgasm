@@ -102,6 +102,8 @@ fn base_values() -> ProcessingValues {
         delta: false,
         safety_clip: false,
         dc_blocker: false,
+        solo: [false; 3],
+        bypass: [false; 3],
     }
 }
 
@@ -129,14 +131,18 @@ fn dsp_chain_is_allocation_free_after_prepare() {
                 values.mid_sustain = -6.0;
                 values.high_attack = 3.0;
                 values.web_mode = true;
+                values.solo = [true, false, false];
             }
             1 => {
                 values.delta = true;
                 values.web_mode = false;
+                values.solo = [false; 3];
+                values.bypass = [false, true, false];
             }
             2 => {
                 values.delta = false;
                 values.safety_clip = true;
+                values.bypass = [false; 3];
             }
             3 => {
                 values.safety_clip = false;

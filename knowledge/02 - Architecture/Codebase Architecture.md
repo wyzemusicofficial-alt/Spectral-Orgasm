@@ -34,7 +34,7 @@ spectral_orgasm/
 | Module | File(s) | Responsibility |
 |---|---|---|
 | crate root | `lib.rs` | `SpectralOrgasm` plugin impl: plugin metadata, I/O layouts, editor lifecycle, `process()` block loop, CLAP/VST3 export macros |
-| `params` | `params.rs` | `SpectralOrgasmParams` (`#[derive(Params)]`) — all 41 host parameters + range/smoother helpers |
+| `params` | `params.rs` | `SpectralOrgasmParams` (`#[derive(Params)]`) - all 47 host parameters + range/smoother helpers |
 | `dsp` | `dsp/mod.rs` | re-exports the five DSP modules below |
 | `dsp::chain` | `dsp/chain.rs` | `SpectralProcessor` (L/R owner), `ChannelProcessor` (per-channel chain), `ProcessingValues`/`CombParams` (per-block value snapshot) |
 | `dsp::crossover` | `dsp/crossover.rs` | `ThreeBandCrossover` — two `LinkwitzRileyFilter` stages |

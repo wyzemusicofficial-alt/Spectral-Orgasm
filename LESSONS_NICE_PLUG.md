@@ -29,7 +29,7 @@ nice-plug 0.4.2 skill without re-verification; where 0.4.2 differs, the row says
 |---|---|---|
 | `FloatParam` text conversion goes through `normalized_value_to_string` / `string_to_normalized_value`. | trait `nice-plug-core-0.3.0/src/params.rs:165,168`; float impl `params/float.rs:157,175`. | Text must survive value → text → value → text. Default `f32` `Display` does not for skewed ranges, so all floats use `with_value_to_string(value_formatter(n))` (`nice-plug-core-0.3.0/src/params/float.rs:378`). |
 | `with_smoother` only declares a style; the plugin must call `next_step()` to use it. | declarations `src/params.rs:160-326`; `process` reads `.value()` directly at `src/lib.rs:143-191` with no `next_step()` call. | Every parameter is block-quantised today. Do not describe the declared smoothers as active, and do not write a proposal that assumes a smooth ramp unless it adds one in the processor. |
-| The round-trip test is cheap and catches formatter drift. | `src/params.rs:338-359` (41 params × 101 steps). | Keep it when adding parameters; it is the only local guard for CLAP `param-conversions`. |
+| The round-trip test is cheap and catches formatter drift. | `src/params.rs:338-359` (47 params × 101 steps). | Keep it when adding parameters; it is the only local guard for CLAP `param-conversions`. |
 
 ## 4. Editor lifetime
 

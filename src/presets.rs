@@ -103,6 +103,12 @@ impl Preset {
         add_bool!("delta", params.delta);
         add_bool!("safety_clip", params.safety_clip);
         add_bool!("dc_blocker", params.dc_blocker);
+        add_bool!("low_solo", params.low_solo);
+        add_bool!("mid_solo", params.mid_solo);
+        add_bool!("high_solo", params.high_solo);
+        add_bool!("low_bypass", params.low_bypass);
+        add_bool!("mid_bypass", params.mid_bypass);
+        add_bool!("high_bypass", params.high_bypass);
 
         Self {
             version: PRESET_VERSION,
@@ -191,6 +197,12 @@ impl Preset {
         apply_bool!("delta", &params.delta);
         apply_bool!("safety_clip", &params.safety_clip);
         apply_bool!("dc_blocker", &params.dc_blocker);
+        apply_bool!("low_solo", &params.low_solo);
+        apply_bool!("mid_solo", &params.mid_solo);
+        apply_bool!("high_solo", &params.high_solo);
+        apply_bool!("low_bypass", &params.low_bypass);
+        apply_bool!("mid_bypass", &params.mid_bypass);
+        apply_bool!("high_bypass", &params.high_bypass);
     }
 
     /// Save preset to a JSON file.
@@ -470,17 +482,77 @@ mod tests {
 
         assert_eq!(fixture.version, PRESET_VERSION);
         assert_eq!(fixture.name, CLEAN_PRESET_NAME);
-        assert_eq!(fixture.params.len(), 41, "preset must carry every parameter");
+        assert_eq!(
+            fixture.params.len(),
+            41,
+            "the pre-hardening fixture must still carry its original 41 keys"
+        );
 
-        // Values are the pre-hardening defaults; those defaults did not change, so a fresh
-        // `Preset::clean()` must agree key-for-key.
-        assert_eq!(fixture.params, Preset::clean().params);
+        // Every key in the old file still has the same default, so loading it reproduces
+        // the sound. Keys added after v1 (the solo/bypass flags) are simply absent and
+        // therefore stay at their defaults.
+        let defaults = Preset::clean().params;
+        for (id, expected) in &fixture.params {
+            assert_eq!(
+                defaults.get(id),
+                Some(expected),
+                "default for `{id}` changed since the fixture was written"
+            );
+        }
+        for id in [
+            "low_solo",
+            "mid_solo",
+            "high_solo",
+            "low_bypass",
+            "mid_bypass",
+            "high_bypass",
+        ] {
+            assert!(!fixture.params.contains_key(id), "v1 fixture must not contain `{id}`");
+            assert_eq!(
+                defaults.get(id),
+                Some(&ParamValue::Bool(false)),
+                "`{id}` must default to false for old presets"
+            );
+        }
 
         let original: serde_json::Value =
             serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         let resaved: serde_json::Value =
             serde_json::to_value(&fixture).unwrap();
         assert_eq!(original, resaved, "preset must round-trip without changes");
+    }
+
+    #[test]
+    fn routing_flags_are_saved_and_round_trip() {
+        let ids = [
+            "low_solo",
+            "mid_solo",
+            "high_solo",
+            "low_bypass",
+            "mid_bypass",
+            "high_bypass",
+        ];
+        let params = SpectralOrgasmParams::default();
+        let mut preset = Preset::from_params("Routing".to_string(), &params);
+
+        for id in ids {
+            assert_eq!(
+                preset.params.get(id),
+                Some(&ParamValue::Bool(false)),
+                "from_params must save `{id}`"
+            );
+            preset.params.insert(id.to_string(), ParamValue::Bool(true));
+        }
+
+        let json = serde_json::to_string_pretty(&preset).unwrap();
+        let loaded: Preset = serde_json::from_str(&json).unwrap();
+        for id in ids {
+            assert_eq!(
+                loaded.params.get(id),
+                Some(&ParamValue::Bool(true)),
+                "`{id}` must survive a JSON round-trip"
+            );
+        }
     }
 
     #[test]

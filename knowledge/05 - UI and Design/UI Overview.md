@@ -2,8 +2,8 @@
 title: UI Overview
 role: ui
 verification: verified
-verified_on: 2026-12-12
-sources: [src/gui/mod.rs, src/gui/settings.rs, src/lib.rs, src/bin/preview.rs]
+verified_on: 2026-12-15
+sources: [src/gui/mod.rs, src/gui/widgets.rs, src/gui/settings.rs, src/lib.rs, src/bin/preview.rs]
 ---
 
 # UI Overview
@@ -48,8 +48,9 @@ and [[GUI Architecture]] for host integration.
 1.  header           — one 48 px row: "SPECTRAL ORGASM" wordmark (clickable → GUI-scale
                        menu, with ▾), subtitle "3-Band Transient Shaper • by J-HYE", and
                        the preset strip sharing the same row
-2.  band_cards       — LOW | MID | HIGH cards, 3 knobs each (Attack / Sustain / Gain)
-                       + live crossover-range subtitle ("20 – 200 Hz" etc.)
+2.  band_cards       - LOW | MID | HIGH cards, 3 knobs each (Attack / Sustain / Gain)
+                       + live crossover-range subtitle ("20 - 200 Hz" etc.)
+                       + compact S / B chips in the card header (solo / bypass)
 3.  analyzer         — 330 px panel: live spectrum + LR4 curves + draggable crossover
                        handles + band readouts in header row
 4.  rack (116 px)    — 3 columns: ENVELOPE (Attack/Release) | OUTPUT (In/Out/Mix)
@@ -96,7 +97,9 @@ painter clip cannot halve the border.
 ## Known UI constraints (verified)
 
 - egui's default fonts lack `▸`/`▾` → chevrons are vector triangles (`theme::chevron`).
-- No bypass button in the UI (host bypass or Mix 0 % play that role).
+- No **global** bypass button in the UI (host bypass or Mix 0 % play that role). Each
+  band card has a **B** chip for per-band bypass and an **S** chip for non-exclusive
+  solo ([[ADR-0010 Per-Band Solo and Bypass Routing]]).
 - The 12 per-band envelope multipliers have **no UI** (host automation only).
 - No dark/light toggle — theme constants only.
 

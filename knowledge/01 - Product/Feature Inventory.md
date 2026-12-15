@@ -21,6 +21,7 @@ below are `verified` unless marked otherwise.
 | Per-band output gain | −24…+24 dB, applied after shaping | `src/dsp/chain.rs` |
 | Envelope timing | base Attack 0.1–100 ms (default 5), Release 10–500 ms (default 50) | `src/params.rs` |
 | Per-band envelope multipliers | 12 params, 0.1–10× (fast default 1.0, slow default 4.0) — exposed to host, not all shown in GUI | `src/params.rs`, `src/dsp/chain.rs` |
+| Per-band solo / bypass | 6 bools; solo is non-exclusive, bypass passes the raw crossover band at unity; 15 ms click-free crossfade; all-off is bit-identical | `src/params.rs`, `src/dsp/chain.rs` |
 | Web mode comb network | per-band feedback comb (delay 0.1–50 ms, feedback ±0.95, mix 0–100 %), toggled by `web_mode` | `src/dsp/combfilter.rs` |
 | Delta monitoring | output = wet − dry | `src/dsp/chain.rs` |
 | Dry/wet mix | 0–100 % (default 100), linear crossfade | `src/dsp/chain.rs` |
@@ -39,7 +40,7 @@ below are `verified` unless marked otherwise.
 | Live spectrum | FFT 2048, Hann window, −80…+12 dB bins, log-frequency plot 20 Hz–20 kHz | `src/spectrum.rs`, `src/gui/analyzer.rs` |
 | Crossover response overlay | LR4 magnitude curves for the 3 bands drawn over the spectrum | `src/gui/analyzer.rs` |
 | Draggable crossover handles | click-drag near a handle line sets `low_freq`/`high_freq`; guards keep low < high−100 Hz | `src/gui/analyzer.rs` |
-| Band cards | three cards with 3 knobs each (Attack/Sustain/Gain) + live band-range subtitle | `src/gui/mod.rs`, `src/gui/widgets.rs` |
+| Band cards | three cards with 3 knobs each (Attack/Sustain/Gain), live band-range subtitle, and S / B chips (solo / bypass) | `src/gui/mod.rs`, `src/gui/widgets.rs` |
 | Utility rack | Envelope times, In/Out/Mix sliders, WEB + Δ toggles | `src/gui/mod.rs` |
 | Web controls panel | collapsible; 3 columns × (Delay/Feedback/Mix) | `src/gui/mod.rs` |
 | Advanced panel | collapsible; Safety Clip + DC Blocker toggles | `src/gui/mod.rs` |
@@ -52,7 +53,7 @@ below are `verified` unless marked otherwise.
 
 | Feature | Detail (verified) | Where |
 |---|---|---|
-| JSON preset format | versioned (`version: 1`), pretty-printed, all 41 params as float/bool map | `src/presets.rs` |
+| JSON preset format | versioned (`version: 1`), pretty-printed, all 47 params as float/bool map | `src/presets.rs` |
 | Storage location | `ProjectDirs::from("com", "Wyz3Music", "Spectral Orgasm")` → `data_dir()/presets` | `src/presets.rs` |
 | Built-in "Clean" preset | seeded on first start; never overwritten if user replaced it | `src/presets.rs` |
 | Import | copies arbitrary `.json` into the preset dir via file dialog | `src/presets.rs`, `src/gui/mod.rs` |

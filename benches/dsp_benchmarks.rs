@@ -147,6 +147,8 @@ fn bench_values(web_mode: bool) -> ProcessingValues {
         delta: false,
         safety_clip: false,
         dc_blocker: true,
+        solo: [false; 3],
+        bypass: [false; 3],
     }
 }
 

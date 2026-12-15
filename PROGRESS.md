@@ -107,8 +107,22 @@ The pre-correction branch is preserved as `backup/hardening-pre-correction`
 - **7 lessons.** `LESSONS_NICE_PLUG.md`, every fact cited to source.
 - **8 report.** `FINAL_REPORT.md` with evidence, gaps and the FL Studio hand-test list.
 
+## Post-hardening feature - per-band solo/bypass (2026-12-15)
+
+- Proposal 02 implemented on `gui-neon`: six additive bools (`*_solo`, `*_bypass`), 41 → 47
+  parameters, 15 ms per-sample routing crossfade in `ChannelProcessor`, S/B chips in each
+  band-card header, preset save/apply, ADR-0010.
+- All-off keeps the original wet sum: **all pre-existing golden hashes unchanged**; two new
+  configs (`solo_low`, `bypass_mid`) add 80 cases. `cargo test`: **41 passing / 2 ignored**;
+  clippy `-D warnings` clean.
+- New tests: 8-way solo truth table, bypass/solo precedence, ramp snapping, click bound,
+  preset flag round-trip, RT-allocation with masks toggling every block.
+- Docs: proposal 02 marked implemented with implementation notes; parameter/flow/UI/preset
+  notes and ADR index updated; `MANUAL_TESTS.md` gained a solo/bypass section.
+
 ## Next
 
-- Run `MANUAL_TESTS.md` / `FINAL_REPORT.md` hand tests in FL Studio when available.
+- Run `MANUAL_TESTS.md` / `FINAL_REPORT.md` hand tests in FL Studio when available
+  (now including the solo/bypass checks).
 - Paste the original megaprompt into `docs/hardening/MEGAPROMPT.md` (still pending).
 - Upstream the two nice-plug state fixes, then drop `vendor/` and `[patch.crates-io]`.

@@ -413,6 +413,59 @@ pub fn slider(
 
 // ── Toggle button ─────────────────────────────────────────────────────────────
 
+/// Compact square on/off chip for tight headers (band-card S / B buttons).
+#[allow(clippy::too_many_arguments)]
+pub fn mini_toggle(
+    ui: &Ui,
+    rect: Rect,
+    id: Id,
+    label: &str,
+    param: &BoolParam,
+    setter: &ParamSetter,
+    accent: Color32,
+    tooltip: &str,
+) {
+    let active = param.value();
+    let response = ui.interact(rect, id, Sense::click());
+
+    if response.clicked() {
+        setter.begin_set_parameter(param);
+        setter.set_parameter(param, !active);
+        setter.end_set_parameter(param);
+    }
+
+    let painter = ui.painter_at(rect);
+    let hot = response.hovered();
+    let bg = if active {
+        accent.linear_multiply(if hot { 0.30 } else { 0.22 })
+    } else if hot {
+        th::BG_INSET_HOT
+    } else {
+        th::TOGGLE_OFF
+    };
+    let border = if active { accent } else { th::NEON_BORDER };
+
+    painter.rect_filled(rect, CornerRadius::same(th::HUD_RADIUS), bg);
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(th::HUD_RADIUS),
+        egui::Stroke::new(1.0, border),
+        egui::StrokeKind::Inside,
+    );
+    th::paint_text(
+        ui,
+        &painter,
+        rect.center(),
+        egui::Align2::CENTER_CENTER,
+        egui::RichText::new(label)
+            .size(th::FONT_SMALL)
+            .strong()
+            .color(if active { accent } else { th::TEXT_MUTED }),
+    );
+
+    response.on_hover_text(tooltip);
+}
+
 /// Rectangular on/off toggle, painted directly so it lines up with the slider columns.
 pub fn toggle_in(
     ui: &Ui,
@@ -647,12 +700,15 @@ pub const BAND_CARD_H: f32 = 168.0;
 ///
 /// `subtitle` is the band's crossover range and updates live as the user drags the
 /// crossover handles in the analyzer above.
+#[allow(clippy::too_many_arguments)]
 pub fn band_card(
     ui: &Ui,
     rect: Rect,
     id: Id,
     theme: &th::BandTheme,
     subtitle: &str,
+    solo: &BoolParam,
+    bypass: &BoolParam,
     setter: &ParamSetter,
     knobs: [(&str, &FloatParam); 3],
 ) {
@@ -693,6 +749,40 @@ pub fn band_card(
         ),
         0.0,
         theme.accent.linear_multiply(0.25),
+    );
+
+    // Compact audition chips in the top-right corner: S = solo, B = bypass.
+    let chip_w = 18.0;
+    let chip_h = 15.0;
+    let chip_gap = 3.0;
+    let chip_y = rect.top() + 6.0;
+    let bypass_rect = Rect::from_min_size(
+        Pos2::new(rect.right() - th::MARGIN as f32 - chip_w, chip_y),
+        Vec2::new(chip_w, chip_h),
+    );
+    let solo_rect = Rect::from_min_size(
+        Pos2::new(bypass_rect.left() - chip_gap - chip_w, chip_y),
+        Vec2::new(chip_w, chip_h),
+    );
+    mini_toggle(
+        ui,
+        solo_rect,
+        id.with("solo"),
+        "S",
+        solo,
+        setter,
+        theme.accent,
+        "Solo this band (non-exclusive)",
+    );
+    mini_toggle(
+        ui,
+        bypass_rect,
+        id.with("bypass"),
+        "B",
+        bypass,
+        setter,
+        theme.accent,
+        "Bypass shaping: hear this band raw at unity gain",
     );
 
     // Knob columns.

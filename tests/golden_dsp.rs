@@ -73,6 +73,8 @@ fn base_values() -> ProcessingValues {
         delta: false,
         safety_clip: false,
         dc_blocker: false,
+        solo: [false; 3],
+        bypass: [false; 3],
     }
 }
 
@@ -103,6 +105,8 @@ fn configs() -> Vec<Config> {
     push("high_sustain_m12", &|v| v.high_sustain = -12.0);
     push("web", &|v| v.web_mode = true);
     push("delta", &|v| v.delta = true);
+    push("solo_low", &|v| v.solo = [true, false, false]);
+    push("bypass_mid", &|v| v.bypass = [false, true, false]);
     push("mix_0", &|v| v.mix = 0.0);
     push("mix_50", &|v| v.mix = 0.5);
     push("safety_clip", &|v| v.safety_clip = true);

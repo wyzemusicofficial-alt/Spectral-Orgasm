@@ -188,6 +188,16 @@ impl Plugin for SpectralOrgasm {
             delta: self.params.delta.value(),
             safety_clip: self.params.safety_clip.value(),
             dc_blocker: self.params.dc_blocker.value(),
+            solo: [
+                self.params.low_solo.value(),
+                self.params.mid_solo.value(),
+                self.params.high_solo.value(),
+            ],
+            bypass: [
+                self.params.low_bypass.value(),
+                self.params.mid_bypass.value(),
+                self.params.high_bypass.value(),
+            ],
         };
 
         self.processor.prepare_block(&vals);

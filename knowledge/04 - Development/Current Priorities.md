@@ -8,13 +8,21 @@ sources: [PROMPT_FOR_NEXT_AGENT.md, gui_redesign2.md, target/, installer_output/
 
 # Current Priorities
 
-> **Hardening pass — 2026-12-10 (branch `hardening`).** Priorities 1, 3, 4, 5 and 7 below
+> **Hardening pass - 2026-12-10 (branch `hardening`).** Priorities 1, 3, 4, 5 and 7 below
 > are done: README/MEMORY refreshed, Windows CI added, editor-reopen claim refuted,
 > analyzer curves corrected, RT-allocation test added and `mod.rs.bak`/empty-file junk
 > removed. **2026-12-12:** comb delay is now fractional, interpolated and glided, with a
 > 19 201-sample buffer covering 50 ms @ 384 kHz ([[ADR-0008 Interpolated Smoothed Comb
 > Delay]]); priority 4 is closed. DAW/UI checks live in `MANUAL_TESTS.md`. See crate-root
 > `PROGRESS.md` and `READOUT_VERIFICATION.md`.
+>
+> **Post-hardening feature - 2026-12-15.** Proposal 02 (per-band solo/bypass) is
+> implemented: six bool parameters, a 15 ms routing crossfade, S/B chips in the band
+> cards, 47 parameters total, 41 tests passing. See
+> [[ADR-0010 Per-Band Solo and Bypass Routing]] and
+> `docs/proposals/02-band-solo-bypass.md` §10. The remaining proposals are still
+> unimplemented; priority 6 below (GUI for the 12 envelope multipliers) is now the
+> oldest open usability gap.
 
 **How this list was derived:** repo evidence (pending task files, built artifacts,
 recent prompt documents, missing infrastructure). It is `derived`, not an owner-authored

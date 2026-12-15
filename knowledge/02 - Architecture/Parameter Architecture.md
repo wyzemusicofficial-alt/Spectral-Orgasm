@@ -2,14 +2,14 @@
 title: Parameter Architecture
 role: architecture
 verification: verified
-verified_on: 2026-11-10
-sources: [src/params.rs, src/lib.rs, src/presets.rs]
+verified_on: 2026-12-15
+sources: [src/params.rs, src/lib.rs, src/presets.rs, src/dsp/chain.rs]
 ---
 
 # Parameter Architecture
 
 All host parameters of `SpectralOrgasmParams` (`src/params.rs`, `#[derive(Params)]`),
-as verified 2026-11-10. **41 parameters total: 37 `FloatParam` + 4 `BoolParam`.**
+as verified 2026-12-15. **47 parameters total: 37 `FloatParam` + 10 `BoolParam`.**
 
 Conventions (verified):
 - **IDs** are snake_case strings (`#[id = "low_freq"]`) — stable identifiers used by host
@@ -67,7 +67,22 @@ DAW automation/CC maps only.
 | ID | Default | Effect |
 |---|---|---|
 | `web_mode` | false | enables the per-band comb network ([[Web Mode Comb Filter]]) |
-| `delta` | false | output becomes wet − dry ([[Audio Signal Flow]]) |
+| `delta` | false | output becomes wet - dry ([[Audio Signal Flow]]) |
+
+## Per-band audition routing (6 bool)
+
+All default `false`; all-off reproduces the pre-routing output bit-for-bit
+([[ADR-0010 Per-Band Solo and Bypass Routing]]).
+
+| ID | Default | Effect |
+|---|---|---|
+| `low_solo` / `mid_solo` / `high_solo` | false | non-exclusive solo: any true makes only the soloed bands audible |
+| `low_bypass` / `mid_bypass` / `high_bypass` | false | that band bypasses shaping and gain, passing the raw crossover band at unity |
+
+Solo decides audibility, bypass selects content. Both are smoothed inside
+`ChannelProcessor` (15 ms linear ramp, per sample), because the declared
+`FloatParam` smoothers are never stepped by this plugin. The six flags are exposed
+as **S / B chips** in each band-card header (`src/gui/widgets.rs::mini_toggle`).
 
 ## Web / comb controls (9 float)
 
@@ -91,14 +106,16 @@ DAW automation/CC maps only.
 - `process()` rebuilds the whole `ProcessingValues` snapshot **every block** from atomic
   reads — no parameter is read per-sample from the atomics.
 - Gains/mix are converted to linear domain at snapshot time (`10^(dB/20)`, `% / 100`).
-- Bool flags are read raw (they switch stages that are then applied per sample).
+- Bool flags are read raw (they switch stages that are then applied per sample). The
+  solo/bypass flags are snapshotted per block and then ramped per sample in
+  `ChannelProcessor`.
 - The GUI never writes parameters directly: widgets go through
   `ParamSetter::begin_set_parameter` / `set_parameter` / `end_set_parameter`
   (host stays in the loop for automation/undo) — see [[Theme and Widgets]].
 
 ## Preset serialization
 
-Every one of the 41 IDs is written into JSON presets (`Preset::from_params`) and applied
+Every one of the 47 IDs is written into JSON presets (`Preset::from_params`) and applied
 back by ID (`Preset::apply`). The built-in **"Clean"** preset is generated from a fresh
 `SpectralOrgasmParams::default()` — so defaults documented here are what "Clean" restores.
 

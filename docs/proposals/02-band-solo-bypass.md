@@ -1,7 +1,8 @@
-# Proposal 02 — Per-Band Solo and Bypass
+# Proposal 02 - Per-Band Solo and Bypass
 
-**Status:** proposal (not implemented). Documentation only; no parameter ID or range changes, and
-no `src/` edits are made by this document.
+**Status:** **implemented 2026-12-15** (commit `feat(ui): add per-band solo and bypass`).
+The design below is kept as the original proposal; see §10 for what shipped and where it
+deviates. Implemented alongside [[ADR-0010 Per-Band Solo and Bypass Routing]].
 
 **Summary.** Add six additive `BoolParam`s — `low_solo`, `mid_solo`, `high_solo`, `low_bypass`,
 `mid_bypass`, `high_bypass`, defaulting to `false` — so any band can be auditioned alone or taken
@@ -128,3 +129,30 @@ never saved. Host state is ID-based, so old DAW sessions behave the same.
 - **Unverified:** whether hosts caching parameter enumeration need a rescan for six new IDs, and
   whether the generated "Clean" preset (`src/presets.rs:115-126`, built from defaults) picks up the
   new fields automatically.
+
+## 10. Implementation notes (2026-12-15)
+
+Shipped as designed, with these concrete choices:
+
+- **Params:** six `BoolParam`s after `delta`; `param_map.len()` is 47. `Preset::from_params` /
+  `apply` carry them; `PRESET_VERSION` stays `1`, so v1 files load with all flags `false`.
+  The `clean-v1.json` fixture test now checks 41 old keys against current defaults and asserts the
+  six new keys are absent (hence false).
+- **DSP:** `ProcessingValues` carries `solo` / `bypass` as `[bool; 3]`. `ChannelProcessor` owns
+  `band_gate` / `band_mix` (`f32` triples), the targets, a `routing_step` and `routing_active`.
+  `prepare_block` calls `set_routing`, which stays inactive while targets and current values are
+  all neutral. `process` advances a 15 ms linear ramp (`ROUTING_RAMP_MS`, ~662 samples at 44.1 kHz)
+  and uses `blend_band`, whose `mix == 1.0` / `0.0` branches keep the settled endpoints exact.
+  The default branch remains the original `p_low + p_mid + p_high`.
+- **GUI:** the unresolved placement question was answered with two 18×15 chips (`S`, `B`) in the
+  top-right of each band-card header, painted by `widgets::mini_toggle`. Existing rows and control
+  positions did not move.
+- **Tests:** truth table for all 8 solo masks, bypass/solo precedence, ramp endpoint snapping,
+  click bound over a solo transition, preset flag round-trip, RT-allocation with masks toggling
+  every block, and two new golden configs. Existing golden hashes are unchanged (80 added lines,
+  0 modified). `cargo test`: 41 passing / 2 ignored.
+- **Remaining risk:** the "Clean" preset is rebuilt at manager start; an existing `Clean.json`
+  written by an older build is **not** overwritten (by design), so it keeps 41 keys until the user
+  resets it. Loading it sets only the old keys, leaving the new flags at their current session
+  values - the same backward-compatibility rule as any v1 preset.
+

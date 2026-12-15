@@ -56,6 +56,8 @@ fn base_values() -> ProcessingValues {
         delta: false,
         safety_clip: false,
         dc_blocker: false,
+        solo: [false; 3],
+        bypass: [false; 3],
     }
 }
 

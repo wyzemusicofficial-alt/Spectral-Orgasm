@@ -2,8 +2,8 @@
 title: Benchmarks
 role: quality
 verification: verified
-verified_on: 2026-11-10
-last_run: "2026-11-10 — 7 benchmark cases (corrected methodology), machine i9-10850K; results below"
+verified_on: 2026-12-15
+last_run: "2026-12-15 — 7 benchmark cases after the solo/bypass feature, machine i9-10850K; results below"
 daw_snapshot: "2026-11-11 — FL Studio monitor A/B: Spectral Orgasm 1.3 % / 150 µs vs kHs 0.7 % / 78 µs per block (buffer inferred 512 @ 44.1 kHz)"
 sources: [benches/dsp_benchmarks.rs, Cargo.toml, target/criterion/, src/dsp/transientshaper.rs, src/dsp/combfilter.rs, src/dsp/chain.rs]
 ---
@@ -22,7 +22,20 @@ Criterion performance suite for the DSP hot path (verified against source 2026-1
 - Bench machine: Intel Core i9-10850K @ 3.60 GHz, Windows (10.0.26300), `rustc 1.99.1`
   (x86_64-pc-windows-msvc), benches configured at 44.1 kHz.
 
-## Current baseline — 2026-12-12 (after B1 comb interpolation)
+## Current baseline — 2026-12-15 (after per-band solo/bypass)
+
+Same setup; the routing check is skipped while all solo/bypass flags are off, so the
+numbers are within ±1 % of the 2026-12-14 run:
+
+| Bench | Time |
+|---|---:|
+| `full_process_stereo_sample` | **452.10 ns** |
+| `full_process_stereo_sample_web` | **470.70 ns** |
+| `full_processing_chain` | **168.94 ns** |
+
+All seven cases: `docs/bench_after.md` §"Re-run after per-band solo/bypass".
+
+## Previous baseline — 2026-12-12 (after B1 comb interpolation)
 
 Full numbers and deltas: `docs/bench_baseline.md` §"After B1". Summary on the same
 i9-10850K/44.1 kHz setup:
@@ -75,7 +88,7 @@ Interpretation (derived):
 
 At 44.1 kHz one sample lasts 22.7 µs. 463 ns / 22.7 µs ≈ **2.0 %** of one core for a
 stereo instance (web on: 484 ns ≈ 2.1 %); ≈ 2.2 % at 48 kHz. Excludes `prepare_block`,
-the 41-param snapshot per block, and the rtrb push — all per-block, normally well under
+the 47-param snapshot per block, and the rtrb push - all per-block, normally well under
 a microsecond. The owner's in-DAW reading below is **lower** (1.3 %), so treat the bench
 as a conservative upper bound (it also runs with the DC blocker enabled).
 

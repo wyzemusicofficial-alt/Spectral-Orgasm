@@ -107,6 +107,25 @@ pub struct SpectralOrgasmParams {
     #[id = "delta"]
     pub delta: BoolParam,
 
+    // Per-band audition routing (additive; all false = unchanged output)
+    #[id = "low_solo"]
+    pub low_solo: BoolParam,
+
+    #[id = "mid_solo"]
+    pub mid_solo: BoolParam,
+
+    #[id = "high_solo"]
+    pub high_solo: BoolParam,
+
+    #[id = "low_bypass"]
+    pub low_bypass: BoolParam,
+
+    #[id = "mid_bypass"]
+    pub mid_bypass: BoolParam,
+
+    #[id = "high_bypass"]
+    pub high_bypass: BoolParam,
+
     // Low band comb filter
     #[id = "web_low_delay"]
     pub web_low_delay: FloatParam,
@@ -236,6 +255,12 @@ impl Default for SpectralOrgasmParams {
             .with_value_to_string(value_formatter(1)),
             web_mode: BoolParam::new("Web Mode", false),
             delta: BoolParam::new("Delta", false),
+            low_solo: BoolParam::new("Low Solo", false),
+            mid_solo: BoolParam::new("Mid Solo", false),
+            high_solo: BoolParam::new("High Solo", false),
+            low_bypass: BoolParam::new("Low Bypass", false),
+            mid_bypass: BoolParam::new("Mid Bypass", false),
+            high_bypass: BoolParam::new("High Bypass", false),
             web_low_delay: delay_param("Web Low Delay", 5.0),
             web_low_feedback: feedback_param("Web Low Feedback", 0.5),
             web_low_mix: mix_percent_param("Web Low Mix", 50.0),
@@ -339,7 +364,7 @@ mod tests {
     fn param_text_conversion_is_stable() {
         let params = SpectralOrgasmParams::default();
         let param_map = params.param_map();
-        assert_eq!(param_map.len(), 41);
+        assert_eq!(param_map.len(), 47);
 
         for (id, ptr, _name) in param_map {
             if !matches!(ptr, ParamPtr::FloatParam(_)) {

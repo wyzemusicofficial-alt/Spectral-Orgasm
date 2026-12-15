@@ -2,18 +2,18 @@
 title: Audio Signal Flow
 role: architecture
 verification: verified
-verified_on: 2026-11-10
+verified_on: 2026-12-15
 sources: [src/lib.rs, src/dsp/chain.rs, src/dsp/crossover.rs, src/dsp/transientshaper.rs, src/dsp/combfilter.rs]
 ---
 
 # Audio Signal Flow
 
-The complete per-sample processing path, transcribed from source (2026-11-10).
+The complete per-sample processing path, transcribed from source (2026-12-15).
 Entry point: `SpectralOrgasm::process()` in `src/lib.rs`.
 
 ## Block level (once per `process()` call)
 
-1. **Parameter snapshot** — all 41 params are read (atomics via `FloatParam::value()` /
+1. **Parameter snapshot** - all 47 params are read (atomics via `FloatParam::value()` /
    `BoolParam::value()`) and converted into one `ProcessingValues` **`Copy` struct**:
    dB values → linear gains (`10^(dB/20)`), percentages → 0..1, comb settings into
    `CombParams { delay_ms, feedback, mix }`. No allocation.
@@ -22,8 +22,9 @@ Entry point: `SpectralOrgasm::process()` in `src/lib.rs`.
      coeffs only if the frequency moved > 0.1 Hz),
    - per-band envelope times = `env_attack_ms × fast_attack_mult` etc. (recompute only if
      time changed > 0.001 ms),
-   - comb delay/feedback/mix on all 6 combs **always** (so toggling Web on is instant —
-     code comment in `chain.rs`).
+   - comb delay/feedback/mix on all 6 combs **always** (so toggling Web on is instant -
+     code comment in `chain.rs`),
+   - audition routing targets and the per-sample ramp increment on both channels.
 3. **Per-sample loop** — `buffer.iter_samples()`; stereo frames take the
    `process_stereo_sample(l, r, &vals)` path, mono frames `process_mono_sample`.
 4. **Analysis tap** — each processed output sample (mono mix `(l+r)/2` for stereo) is
@@ -52,12 +53,16 @@ input sample
 ```
 
 Notes (verified):
-- The DC blocker sits **before** the crossover, so it shapes *both* wet and dry —
-  the GUI caption "applied at the output" is inaccurate (logged in
-  [[Documentation Discrepancy Log]]).
+- The DC blocker sits **before** the crossover, so it shapes *both* wet and dry; the GUI
+  caption now says "DC blocker at input · safety clip at output".
 - `dry` returned from `process()` is the **post-input-gain, pre-split** signal (post-DC
   if the blocker is on).
 - Mono mode uses only the `left` `ChannelProcessor`; the right one is idle.
+- **Audition routing** sits between each band's comb and the wet sum. Every band's
+  shaper, gain and comb still run (state stays warm); the router selects raw vs. shaped
+  content and applies a 15 ms per-sample gate. All-off takes the original
+  `p_low + p_mid + p_high` path, so default output is bit-identical
+  ([[ADR-0010 Per-Band Solo and Bypass Routing]]).
 
 ## Output stage (`process_stereo_sample` / `process_mono_sample`)
 
@@ -107,8 +112,10 @@ construction** — see [[Web Mode Comb Filter]] and
 ## Sample-rate handling
 
 - `activate()` → `update_sample_rate(sr)` recomputes: DC coefficient, both crossovers,
-  all 6 transient followers, all 6 comb delay lengths (comb preserves delay **time** in ms).
-- `reset()` zeroes crossover/envelope/comb/DC state on both channels.
+  all 6 transient followers, all 6 comb delay lengths (comb preserves delay **time** in ms),
+  and the audition-routing ramp increment.
+- `reset()` zeroes crossover/envelope/comb/DC state on both channels and returns the
+  audition gates to neutral.
 
 ## Analyze-only path (GUI thread, not in the audio path)
 

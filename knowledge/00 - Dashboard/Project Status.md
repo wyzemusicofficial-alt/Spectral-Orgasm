@@ -2,13 +2,13 @@
 title: Project Status
 role: status
 verification: verified
-verified_on: 2026-11-12
-sources: [Cargo.toml, src/lib.rs, src/dsp/, src/gui/, src/gui/settings.rs, target/release/, target/bundled/, benches/dsp_benchmarks.rs]
+verified_on: 2026-12-15
+sources: [Cargo.toml, src/lib.rs, src/dsp/, src/gui/, src/gui/settings.rs, src/presets.rs, target/release/, target/bundled/, benches/dsp_benchmarks.rs]
 ---
 
 # Project Status
 
-Snapshot of what exists in the repository, verified against source on **2026-11-12**.
+Snapshot of what exists in the repository, verified against source on **2026-12-15**.
 Update this note whenever the implementation meaningfully changes.
 
 > **Hardening update — 2026-12-10 (branch `hardening`).** The editor-reopen panic was
@@ -35,6 +35,14 @@ Update this note whenever the implementation meaningfully changes.
 > `LESSONS_NICE_PLUG.md` were added under `docs/proposals/` and the crate root. See
 > [[ADR-0009 Vendored nice-plug for CLAP state fixes]] and
 > `docs/hardening/ADVERSARIAL_REVIEW.md`.
+>
+> **Feature update - 2026-12-15 (branch `gui-neon`).** Per-band solo/bypass landed
+> (`docs/proposals/02-band-solo-bypass.md`): six additive bool parameters, a 15 ms
+> per-sample routing crossfade in `ChannelProcessor`, and compact **S / B** chips in each
+> band-card header. All-off keeps the original sum path, so every pre-existing golden hash
+> is unchanged; two new golden configs (`solo_low`, `bypass_mid`) add 80 cases. Parameter
+> count is **47 (37 float + 10 bool)** and `cargo test` is **41 passing** (2 ignored
+> generators). See [[ADR-0010 Per-Band Solo and Bypass Routing]].
 
 ## ✅ Implemented and present in source
 
@@ -43,22 +51,23 @@ Update this note whenever the implementation meaningfully changes.
   `nice_export_clap!` / `nice_export_vst3!`.
 - **DSP chain** (`src/dsp/`): input gain → optional DC blocker → LR4 3-band crossover →
   per-band dual-envelope transient shaper + band gain → optional per-band comb filters
-  ("Web mode") → wet/dry mix (or Delta) → output gain → optional safety clip → hard clamp.
-  See [[Audio Signal Flow]].
+  ("Web mode") → per-band solo/bypass router → wet/dry mix (or Delta) → output gain →
+  optional safety clip → hard clamp. See [[Audio Signal Flow]].
 - **Hot-path optimization (2026-11-10, output-identical):** `TransientProcessor` caches
   the dB→linear gains instead of calling `powf` per sample; `CombFilter` advances its
   write pointer with increment + compare instead of a runtime-divisor integer modulo.
   Bench (corrected methodology) puts the full stereo sample at **463 ns ≈ 2 % of a core
   at 44.1 kHz**, with the removed conversion estimated at ≈ 28 % of that path
   ([[Benchmarks]]). Tests green and bundle rebuilt after the change.
-- **41 host parameters** (`src/params.rs`): crossovers, per-band Attack/Sustain/Gain,
+- **47 host parameters** (`src/params.rs`): crossovers, per-band Attack/Sustain/Gain,
   envelope base times + 12 per-band multipliers, in/out gain, mix, Web mode, Delta,
-  3×3 comb controls, Safety Clip, DC Blocker. See [[Parameter Architecture]].
-- **GUI** (`src/gui/`): custom `egui` editor with header + preset bar, three band cards,
-  integrated spectrum/crossover analyzer with draggable handles, utility rack, collapsible
-  Web-mode and Advanced sections. Clicking the title opens a **GUI-scale menu**
-  (50–200 %, "Set N% as default"); the bottom-right **corner grip** scales continuously.
-  See [[UI Overview]] and [[ADR-0007 GUI Scale via Zoom Factor]].
+  3×3 comb controls, per-band Solo/Bypass, Safety Clip, DC Blocker.
+  See [[Parameter Architecture]].
+- **GUI** (`src/gui/`): custom `egui` editor with header + preset bar, three band cards
+  (each with S / B audition chips), integrated spectrum/crossover analyzer with draggable
+  handles, utility rack, collapsible Web-mode and Advanced sections. Clicking the title
+  opens a **GUI-scale menu** (50–200 %, "Set N% as default"); the bottom-right **corner
+  grip** scales continuously. See [[UI Overview]] and [[ADR-0007 GUI Scale via Zoom Factor]].
 - **Spectrum** (`src/spectrum.rs`): FFT-2048 Hann-windowed `realfft` analyzer fed by a
   lock-free `rtrb` ring buffer; runs on the GUI thread only. The rolling window is a
   fixed `[f32; 2048]` ring (no per-sample front removal or reallocation).
@@ -74,7 +83,7 @@ Update this note whenever the implementation meaningfully changes.
 - **Tests & benches**: inline `#[cfg(test)]` modules in `transientshaper`, `combfilter`,
   `biquad`, `presets`, `gui::widgets`, `gui::settings`, `gui::analyzer`, `spectrum`, plus
   integration tests `tests/golden_dsp.rs`, `tests/rt_alloc.rs`, `tests/robustness.rs` -
-  **35 passing tests** (`cargo test`, Rust 1.99.1 / MSVC, 2026-12-14; 2 ignored generators). Criterion bench
+  **41 passing tests** (`cargo test`, Rust 1.99.1 / MSVC, 2026-12-15; 2 ignored generators). Criterion bench
   `benches/dsp_benchmarks.rs` measures 7 cases including full stereo `process()`; the
   2026-12-10 baseline is in `docs/bench_baseline.md`. See [[Testing Overview]].
 

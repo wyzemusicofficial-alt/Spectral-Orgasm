@@ -18,7 +18,7 @@ Backend (`src/presets.rs`) + UI (`preset_bar` in `src/gui/mod.rs`), verified
   "version": 1,
   "name": "My Preset",
   "description": null,
-  "params": { "low_freq": 200.0, "web_mode": false, … }   // all 41 param IDs
+  "params": { "low_freq": 200.0, "web_mode": false, … }   // all 47 param IDs
 }
 ```
 
@@ -82,8 +82,9 @@ Layout L→R: **dropdown (170 px)** → name field (140 px) → **SAVE (52)** �
 
 ## Verified tests
 
-`src/presets.rs` has 5 unit tests: JSON roundtrip, filename sanitization, Clean ==
-factory defaults (param-by-param), Clean JSON roundtrip, seed-once/never-overwrite.
+`src/presets.rs` has 7 unit tests: JSON roundtrip, filename sanitization, Clean ==
+factory defaults (param-by-param), the pre-hardening v1 fixture load/round-trip, Clean
+JSON roundtrip, seed-once/never-overwrite, and solo/bypass flag persistence.
 
 ## Related
 

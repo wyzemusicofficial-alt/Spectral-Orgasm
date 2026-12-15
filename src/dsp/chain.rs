@@ -59,6 +59,10 @@ pub struct ProcessingValues {
     pub delta: bool,
     pub safety_clip: bool,
     pub dc_blocker: bool,
+
+    // Per-band audition routing. All false = shaped output, unchanged.
+    pub solo: [bool; 3],
+    pub bypass: [bool; 3],
 }
 
 pub struct ChannelProcessor {
@@ -73,6 +77,15 @@ pub struct ChannelProcessor {
     pub comb_high: CombFilter,
 
     pub dc_state: (f32, f32),
+
+    /// Smoothed audition routing: 1.0 = audible / processed, 0.0 = silent / raw.
+    /// Both triples settle at 1.0, which is the bit-exact default path.
+    band_gate: [f32; 3],
+    band_mix: [f32; 3],
+    solo: [bool; 3],
+    bypass: [bool; 3],
+    routing_step: f32,
+    routing_active: bool,
 }
 
 impl ChannelProcessor {
@@ -110,6 +123,37 @@ impl ChannelProcessor {
             comb_mid: CombFilter::new(sr),
             comb_high: CombFilter::new(sr),
             dc_state: (0.0, 0.0),
+            band_gate: [1.0; 3],
+            band_mix: [1.0; 3],
+            solo: [false; 3],
+            bypass: [false; 3],
+            routing_step: routing_step(sr),
+            routing_active: false,
+        }
+    }
+
+    /// Snapshot the audition routing for the coming block. `routing_active` stays
+    /// false while every target and every current value is the neutral 1.0, which
+    /// keeps the default render on the original `p_low + p_mid + p_high` path.
+    fn set_routing(&mut self, solo: [bool; 3], bypass: [bool; 3], sample_rate: f32) {
+        self.solo = solo;
+        self.bypass = bypass;
+        self.routing_step = routing_step(sample_rate);
+        self.routing_active = solo.iter().any(|&s| s)
+            || bypass.iter().any(|&b| b)
+            || self.band_gate != [1.0; 3]
+            || self.band_mix != [1.0; 3];
+    }
+
+    /// One step of the per-sample crossfade. Solo decides audibility, bypass selects
+    /// raw vs. shaped content; a band can be soloed *and* bypassed (heard clean).
+    fn advance_routing(&mut self) {
+        let any_solo = self.solo[0] || self.solo[1] || self.solo[2];
+        for band in 0..3 {
+            let gate_target = if any_solo && !self.solo[band] { 0.0 } else { 1.0 };
+            let mix_target = if self.bypass[band] { 0.0 } else { 1.0 };
+            self.band_gate[band] = approach(self.band_gate[band], gate_target, self.routing_step);
+            self.band_mix[band] = approach(self.band_mix[band], mix_target, self.routing_step);
         }
     }
 
@@ -122,6 +166,11 @@ impl ChannelProcessor {
         self.comb_mid.reset();
         self.comb_high.reset();
         self.dc_state = (0.0, 0.0);
+        self.band_gate = [1.0; 3];
+        self.band_mix = [1.0; 3];
+        self.solo = [false; 3];
+        self.bypass = [false; 3];
+        self.routing_active = false;
     }
 
     // Returns (Wet, Dry)
@@ -163,7 +212,17 @@ impl ChannelProcessor {
             p_high = self.comb_high.process(p_high);
         }
 
-        let wet = p_low + p_mid + p_high;
+        // Audition routing. The neutral path is the original sum so all-off output is
+        // bit-identical; when a gate or bypass is moving, blend raw vs. processed and
+        // fade the band in or out over ~15 ms.
+        let wet = if self.routing_active {
+            self.advance_routing();
+            blend_band(low, p_low, self.band_mix[0], self.band_gate[0])
+                + blend_band(mid, p_mid, self.band_mix[1], self.band_gate[1])
+                + blend_band(high, p_high, self.band_mix[2], self.band_gate[2])
+        } else {
+            p_low + p_mid + p_high
+        };
         (wet, dry)
     }
 }
@@ -210,6 +269,9 @@ impl SpectralProcessor {
         self.right.comb_low.update_sample_rate(sr);
         self.right.comb_mid.update_sample_rate(sr);
         self.right.comb_high.update_sample_rate(sr);
+
+        self.left.routing_step = routing_step(sr);
+        self.right.routing_step = routing_step(sr);
     }
 
     pub fn reset(&mut self) {
@@ -225,6 +287,10 @@ impl SpectralProcessor {
         self.right
             .crossover
             .set_frequencies(vals.low_freq, vals.high_freq);
+
+        self.left.set_routing(vals.solo, vals.bypass, self.sample_rate);
+        self.right
+            .set_routing(vals.solo, vals.bypass, self.sample_rate);
 
         // Update Envelope Times (per-band)
         // Low band
@@ -360,5 +426,216 @@ fn finite_or_zero(sample: f32) -> f32 {
         sample
     } else {
         0.0
+    }
+}
+
+/// Crossfade time for a solo/bypass toggle, in milliseconds.
+const ROUTING_RAMP_MS: f32 = 15.0;
+
+/// Per-sample increment that traverses 0.0 -> 1.0 in [`ROUTING_RAMP_MS`].
+#[inline]
+fn routing_step(sample_rate: f32) -> f32 {
+    let step = 1.0 / (ROUTING_RAMP_MS * 0.001 * sample_rate);
+    if step.is_finite() && step > 0.0 {
+        step
+    } else {
+        1.0
+    }
+}
+
+/// Move `current` towards `target` by at most `step`, snapping exactly on arrival so
+/// settled values are exactly `0.0`/`1.0`.
+#[inline]
+fn approach(current: f32, target: f32, step: f32) -> f32 {
+    let delta = target - current;
+    if delta.abs() <= step {
+        target
+    } else if delta > 0.0 {
+        current + step
+    } else {
+        current - step
+    }
+}
+
+/// Select raw or shaped band content, then apply the audibility gate.
+///
+/// The `mix == 1.0` / `mix == 0.0` branches make the settled endpoints exact, so a
+/// soloed band is bit-identical to its processed signal and a bypassed band to the raw
+/// crossover output.
+#[inline]
+fn blend_band(raw: f32, processed: f32, mix: f32, gate: f32) -> f32 {
+    let shaped = if mix == 1.0 {
+        processed
+    } else if mix == 0.0 {
+        raw
+    } else {
+        raw + (processed - raw) * mix
+    };
+    shaped * gate
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn base_values() -> ProcessingValues {
+        ProcessingValues {
+            input_gain: 1.0,
+            output_gain: 1.0,
+            mix: 1.0,
+            low_attack: 0.0,
+            low_sustain: 0.0,
+            mid_attack: 0.0,
+            mid_sustain: 0.0,
+            high_attack: 0.0,
+            high_sustain: 0.0,
+            low_gain: 1.0,
+            mid_gain: 1.0,
+            high_gain: 1.0,
+            low_freq: 200.0,
+            high_freq: 4000.0,
+            env_attack_ms: 5.0,
+            env_release_ms: 50.0,
+            low_fast_attack_mult: 1.0,
+            low_fast_release_mult: 1.0,
+            low_slow_attack_mult: 4.0,
+            low_slow_release_mult: 4.0,
+            mid_fast_attack_mult: 1.0,
+            mid_fast_release_mult: 1.0,
+            mid_slow_attack_mult: 4.0,
+            mid_slow_release_mult: 4.0,
+            high_fast_attack_mult: 1.0,
+            high_fast_release_mult: 1.0,
+            high_slow_attack_mult: 4.0,
+            high_slow_release_mult: 4.0,
+            web_low: CombParams {
+                delay_ms: 5.0,
+                feedback: 0.5,
+                mix: 0.5,
+            },
+            web_mid: CombParams {
+                delay_ms: 3.0,
+                feedback: 0.5,
+                mix: 0.5,
+            },
+            web_high: CombParams {
+                delay_ms: 1.5,
+                feedback: 0.5,
+                mix: 0.5,
+            },
+            web_mode: false,
+            delta: false,
+            safety_clip: false,
+            dc_blocker: false,
+            solo: [false; 3],
+            bypass: [false; 3],
+        }
+    }
+
+    fn run(processor: &mut ChannelProcessor, vals: &mut ProcessingValues, samples: usize, sr: f32) {
+        processor.set_routing(vals.solo, vals.bypass, sr);
+        for i in 0..samples {
+            let x = 0.5 * (std::f32::consts::TAU * 1_000.0 * i as f32 / sr).sin();
+            let _ = processor.process(x, vals, 0.0);
+        }
+    }
+
+    #[test]
+    fn neutral_routing_keeps_the_original_sum_path() {
+        let sr = 48_000.0;
+        let mut processor = ChannelProcessor::new(sr);
+        let mut vals = base_values();
+        processor.set_routing(vals.solo, vals.bypass, sr);
+        assert!(!processor.routing_active);
+        assert_eq!(processor.band_gate, [1.0; 3]);
+        assert_eq!(processor.band_mix, [1.0; 3]);
+
+        vals.solo = [true, false, true];
+        processor.set_routing(vals.solo, vals.bypass, sr);
+        assert!(processor.routing_active);
+    }
+
+    #[test]
+    fn solo_decides_audibility_for_every_combination() {
+        let sr = 48_000.0;
+        let mut vals = base_values();
+
+        for mask in 0..8u8 {
+            let solo = [
+                mask & 0b001 != 0,
+                mask & 0b010 != 0,
+                mask & 0b100 != 0,
+            ];
+            let mut processor = ChannelProcessor::new(sr);
+            vals.solo = solo;
+            run(&mut processor, &mut vals, 2_048, sr); // 42 ms > 15 ms ramp
+
+            let expected = if solo.iter().any(|&s| s) {
+                solo.map(|s| if s { 1.0 } else { 0.0 })
+            } else {
+                [1.0; 3]
+            };
+            assert_eq!(processor.band_gate, expected, "solo mask {mask:03b}");
+            assert_eq!(processor.band_mix, [1.0; 3], "solo must not bypass");
+        }
+    }
+
+    #[test]
+    fn bypass_selects_raw_content_and_solo_wins_over_bypass() {
+        let sr = 48_000.0;
+        let mut vals = base_values();
+
+        vals.bypass = [false, true, false];
+        let mut processor = ChannelProcessor::new(sr);
+        run(&mut processor, &mut vals, 2_048, sr);
+        assert_eq!(processor.band_gate, [1.0; 3]);
+        assert_eq!(processor.band_mix, [1.0, 0.0, 1.0]);
+
+        // A bypassed band can still be soloed: heard, but clean.
+        vals.solo = [false, true, false];
+        vals.bypass = [false, true, false];
+        run(&mut processor, &mut vals, 2_048, sr);
+        assert_eq!(processor.band_gate, [0.0, 1.0, 0.0]);
+        assert_eq!(processor.band_mix, [1.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn ramp_is_linear_and_snaps_to_the_endpoints() {
+        let step = 0.25;
+        assert_eq!(approach(1.0, 0.0, step), 0.75);
+        assert_eq!(approach(0.75, 0.0, step), 0.5);
+        assert_eq!(approach(0.2, 0.0, step), 0.0);
+        assert_eq!(approach(0.0, 1.0, step), 0.25);
+        assert_eq!(approach(0.9, 1.0, step), 1.0);
+    }
+
+    #[test]
+    fn toggling_solo_does_not_click() {
+        let sr = 48_000.0;
+        let mut processor = ChannelProcessor::new(sr);
+        let mut vals = base_values();
+
+        // 100 Hz lives in the low band. Start neutral, then solo mid so the low band
+        // fades out; a click would show as a sample-to-sample jump larger than the
+        // sine's own slope plus the ramp increment.
+        let mut previous = 0.0;
+        let mut max_delta: f32 = 0.0;
+        for i in 0..4_800 {
+            if i == 1_200 {
+                vals.solo = [false, true, false];
+                processor.set_routing(vals.solo, vals.bypass, sr);
+            }
+            let x = 0.5 * (std::f32::consts::TAU * 100.0 * i as f32 / sr).sin();
+            let (out, _) = processor.process(x, &vals, 0.0);
+            if i > 0 {
+                max_delta = max_delta.max((out - previous).abs());
+            }
+            previous = out;
+        }
+
+        // Steady-state 100 Hz slope at 0.5 amplitude is ~0.0065/sample; allow generous
+        // headroom for the crossover and the 15 ms fade, but reject a hard step.
+        assert!(max_delta < 0.02, "max sample-to-sample delta {max_delta}");
+        assert_eq!(processor.band_gate, [0.0, 1.0, 0.0]);
     }
 }

@@ -933,6 +933,8 @@ fn band_cards(
             salt,
             &th::LOW_BAND,
             &format!("20 - {low_freq:.0} Hz"),
+            &params.low_solo,
+            &params.low_bypass,
             setter,
             rows,
         );
@@ -950,6 +952,8 @@ fn band_cards(
             salt,
             &th::MID_BAND,
             &format!("{low_freq:.0} - {high_freq:.0} Hz"),
+            &params.mid_solo,
+            &params.mid_bypass,
             setter,
             rows,
         );
@@ -967,6 +971,8 @@ fn band_cards(
             salt,
             &th::HIGH_BAND,
             &format!("{high_freq:.0} - 20k Hz"),
+            &params.high_solo,
+            &params.high_bypass,
             setter,
             rows,
         );
