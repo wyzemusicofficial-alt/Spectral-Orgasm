@@ -42,7 +42,7 @@ Approved by / date = owner (this session), 2026-12-18
 | D3 deterministic preset recall (P1) | DONE+VERIFIED | T6 tests in `presets.rs`: 47 balanced gestures, defaults restored, fixture unchanged |
 | D5 flat three-band sum (A) | DONE+VERIFIED | allpass on low band; T1 real renders: 500/1000 -0.00013/-0.00019/-0.00013 dB; worst corner 20 Hz -0.07512 dB (<=0.10); 44.1k/96k pass |
 | D4 phase-matched Mix/Delta (A) | DONE+VERIFIED | reference = raw band sum; T2: Mix50 == wet within 0.001 dB (all 18 tones), neutral Delta 0; +6 dB attack residual 5.16e-4; Mix 0/100 flat |
-| D6 gain mute + ramp (M) | TODO | |
+| D6 gain mute + ramp (M) | DONE+VERIFIED | gain min true mute, formatter/parser, 10ms shared ramp; T9 pass; extra gain hashes match bb0528d worktree capture |
 | Tests T1–T9 (`tests/dsp_correctness.rs`, `rt_alloc`, fixtures) | ACTIVE | T3 done; T1/T2/T4-T9 TODO |
 | Golden regen for A (dedicated commit) + ADR | TODO | |
 | Docs sync + `NEXT_MEGAPROMPT.md` addendum + `MANUAL_TESTS.md` | TODO | |
@@ -75,7 +75,21 @@ and -92.62639 dB at 4182 (with D5 already applied; original prompt baseline
 fix: Mix50 == wet to <=0.001 dB for all 18 tones (e.g. 50 +0.00151, 195
 -0.00020, 4000 -0.00000, 4182 -0.00000), neutral Delta exactly 0 on tones,
 impulses and noise, +6 dB Attack delta residual 0.000516; Mix 0% flat and
-phase-shifted (not bypass). Next: D6 gain mute + ramp (GAIN M).
+phase-shifted (not bypass). D6 (GAIN M) is implemented: `GAIN_MIN_DB`/`GAIN_MAX_DB` in params.rs; only
+input_gain/output_gain use `gain_db_param` (range built from the constants,
+min formatter `-inf`, parser accepts -inf/-infinity/mute/off case-insensitively
+with or without unit; other values keep `:.1` and numeric parse); lib.rs maps
+the exact minimum to linear 0.0 via `gain_db_to_linear`. `SpectralProcessor`
+owns a shared `GainRamp` per gain: 10 ms = ceil(0.01*sr) samples linear ramp,
+exact target snap on final sample, activation/reset snap, unchanged targets
+bit-identical. T9 tests pass: exact silence at min (mix100/mix0/delta/web/dc,
+mono+stereo, in/out), ramp worst jumps 0.003273/0.003272 (output exact zero
+right after ramp; input filter tail nonzero until frame 52378 then zeros by
+settled 53952; recovered tail peaks 0.124994/0.124995), NaN-while-muted tail
+peak 0.100001, extra constant gains match pre-D6 worktree bb0528d hashes
+exactly (above/below -24 min, -23.99, -12, 0, +24). Note: after input-mute ramp,
+crossover filter ring-down adds ~67 ms before exact zero (output mute is exact
+immediately). Next: remaining tests T4, T7, T8/rt_alloc, ignored sweeps.
 
 ## Verified / UNVERIFIED / bugs found / failed approaches
 
@@ -103,6 +117,7 @@ phase-shifted (not bypass). Next: D6 gain mute + ramp (GAIN M).
 - `src/dsp/biquad.rs`, `src/dsp/crossover.rs` (D5 all-pass low compensation)
 - `tests/dsp_correctness.rs` (T1 tests)
 - `src/dsp/chain.rs`, `tests/dsp_correctness.rs` (D4 reference + T2 tests)
+- `src/params.rs`, `src/lib.rs`, `src/dsp/chain.rs`, `tests/dsp_correctness.rs` (D6 mute/ramp/T9)
 
 ## Gotchas
 

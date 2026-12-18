@@ -192,9 +192,21 @@ impl ChannelProcessor {
     // (unshaped, un-gained, pre-Web, pre-audition) crossover bands, so Mix and Delta
     // stay phase-aligned with the wet path at the crossovers.
     pub fn process(&mut self, input: f32, vals: &ProcessingValues, dc_coeff: f32) -> (f32, f32) {
+        self.process_with_input_gain(input, vals, dc_coeff, vals.input_gain)
+    }
+
+    /// Same as `process`, but with a per-sample input gain supplied by the shared
+    /// cross-channel ramp. The gain is applied first and the result sanitized.
+    fn process_with_input_gain(
+        &mut self,
+        input: f32,
+        vals: &ProcessingValues,
+        dc_coeff: f32,
+        input_gain: f32,
+    ) -> (f32, f32) {
         // Apply input gain first, then sanitize so NaN/Inf/overflow becomes silence
         // before it can poison the DC blocker or any downstream state (0.0 * NaN is NaN).
-        let mut dry = finite_or_zero(input * vals.input_gain);
+        let mut dry = finite_or_zero(input * input_gain);
 
         // DC Blocker
         if vals.dc_blocker {
@@ -282,20 +294,105 @@ impl ChannelProcessor {
     }
 }
 
+/// Per-sample linear gain ramp for the shared input/output gains.
+/// Changes ramp over `ramp_samples` samples, snapping to the exact target on the
+/// final sample. The first block after activation/reset jumps straight to target.
+struct GainRamp {
+    current: f32,
+    target: f32,
+    step: f32,
+    remaining: u32,
+    ramp_samples: u32,
+    primed: bool,
+}
+
+impl GainRamp {
+    fn new(ramp_samples: u32) -> Self {
+        Self {
+            current: 0.0,
+            target: 0.0,
+            step: 0.0,
+            remaining: 0,
+            ramp_samples: ramp_samples.max(1),
+            primed: false,
+        }
+    }
+
+    fn configure(&mut self, ramp_samples: u32) {
+        self.ramp_samples = ramp_samples.max(1);
+        self.reset();
+    }
+
+    fn reset(&mut self) {
+        self.current = 0.0;
+        self.target = 0.0;
+        self.step = 0.0;
+        self.remaining = 0;
+        self.primed = false;
+    }
+
+    /// Set the block target. Unchanged targets leave the gain bit-identical.
+    #[inline]
+    fn set_target(&mut self, target: f32) {
+        let target = if target.is_finite() { target } else { 0.0 };
+        if !self.primed {
+            self.primed = true;
+            self.current = target;
+            self.target = target;
+            self.remaining = 0;
+            self.step = 0.0;
+        } else if target != self.target {
+            self.target = target;
+            let samples = self.ramp_samples.max(1);
+            self.remaining = samples;
+            self.step = (target - self.current) / samples as f32;
+        }
+    }
+
+    #[inline]
+    fn next(&mut self) -> f32 {
+        if self.remaining > 0 {
+            self.remaining -= 1;
+            if self.remaining == 0 {
+                self.current = self.target;
+            } else {
+                self.current += self.step;
+            }
+        }
+        self.current
+    }
+}
+
+/// Ramp length for gain changes: ceil(10 ms * sample rate), minimum one sample.
+#[inline]
+fn gain_ramp_samples(sample_rate: f32) -> u32 {
+    let samples = (0.010_f64 * f64::from(sample_rate)).ceil();
+    if samples.is_finite() && samples >= 1.0 {
+        samples as u32
+    } else {
+        1
+    }
+}
+
 pub struct SpectralProcessor {
     pub left: ChannelProcessor,
     pub right: ChannelProcessor,
     pub sample_rate: f32,
     pub dc_coeff: f32,
+    input_gain_ramp: GainRamp,
+    output_gain_ramp: GainRamp,
 }
 
 impl SpectralProcessor {
     pub fn new(sr: f32) -> Self {
+        let ramp_samples = gain_ramp_samples(sr);
         let mut p = Self {
             left: ChannelProcessor::new(sr),
             right: ChannelProcessor::new(sr),
             sample_rate: sr,
             dc_coeff: 0.0,
+            input_gain_ramp: GainRamp::new(ramp_samples),
+            output_gain_ramp: GainRamp::new(ramp_samples),
         };
         p.update_sample_rate(sr);
         p
@@ -306,6 +403,10 @@ impl SpectralProcessor {
         // Calculate DC blocker coefficient for ~20Hz cutoff
         let fc = 20.0;
         self.dc_coeff = 1.0 - (std::f32::consts::TAU * fc / sr);
+        let ramp_samples = gain_ramp_samples(sr);
+        // Activation/rate setup snaps gains to their targets instead of ramping.
+        self.input_gain_ramp.configure(ramp_samples);
+        self.output_gain_ramp.configure(ramp_samples);
 
         // Propagate to all DSP blocks so coeffs track the new rate
         self.left.crossover.update_sample_rate(sr);
@@ -337,9 +438,14 @@ impl SpectralProcessor {
     pub fn reset(&mut self) {
         self.left.reset();
         self.right.reset();
+        self.input_gain_ramp.reset();
+        self.output_gain_ramp.reset();
     }
 
     pub fn prepare_block(&mut self, vals: &ProcessingValues) {
+        self.input_gain_ramp.set_target(vals.input_gain);
+        self.output_gain_ramp.set_target(vals.output_gain);
+
         // Update Crossover
         self.left
             .crossover
@@ -427,8 +533,13 @@ impl SpectralProcessor {
         r_in: f32,
         vals: &ProcessingValues,
     ) -> (f32, f32) {
-        let (wet_l, dry_l) = self.left.process(l_in, vals, self.dc_coeff);
-        let (wet_r, dry_r) = self.right.process(r_in, vals, self.dc_coeff);
+        let input_gain = self.input_gain_ramp.next();
+        let (wet_l, dry_l) = self
+            .left
+            .process_with_input_gain(l_in, vals, self.dc_coeff, input_gain);
+        let (wet_r, dry_r) = self
+            .right
+            .process_with_input_gain(r_in, vals, self.dc_coeff, input_gain);
 
         let (mut final_l, mut final_r) = if vals.delta {
             (wet_l - dry_l, wet_r - dry_r)
@@ -438,9 +549,10 @@ impl SpectralProcessor {
             (l_mixed, r_mixed)
         };
 
-        // Output Gain
-        final_l *= vals.output_gain;
-        final_r *= vals.output_gain;
+        // Output Gain (shared ramp)
+        let output_gain = self.output_gain_ramp.next();
+        final_l *= output_gain;
+        final_r *= output_gain;
 
         // A hostile host or upstream plugin can hand us NaN even though the DSP stages
         // themselves reject non-finite values. NaN survives the dry/wet crossfade and
@@ -458,7 +570,10 @@ impl SpectralProcessor {
     }
 
     pub fn process_mono_sample(&mut self, input: f32, vals: &ProcessingValues) -> f32 {
-        let (wet, dry) = self.left.process(input, vals, self.dc_coeff);
+        let input_gain = self.input_gain_ramp.next();
+        let (wet, dry) = self
+            .left
+            .process_with_input_gain(input, vals, self.dc_coeff, input_gain);
 
         let mut final_out = if vals.delta {
             wet - dry
@@ -466,7 +581,8 @@ impl SpectralProcessor {
             dry * (1.0 - vals.mix) + wet * vals.mix
         };
 
-        final_out *= vals.output_gain;
+        let output_gain = self.output_gain_ramp.next();
+        final_out *= output_gain;
 
         // See the stereo path: NaN can only arrive from outside the DSP stages here.
         final_out = finite_or_zero(final_out);
@@ -714,5 +830,46 @@ mod tests {
         // headroom for the crossover and the 15 ms fade, but reject a hard step.
         assert!(max_delta < 0.02, "max sample-to-sample delta {max_delta}");
         assert_eq!(processor.band_gate, [0.0, 1.0, 0.0]);
+    }
+
+    #[test]
+    fn gain_ramp_reaches_exact_target_in_ceil_10ms_samples() {
+        assert_eq!(gain_ramp_samples(48_000.0), 480);
+        assert_eq!(gain_ramp_samples(44_100.0), 441);
+        assert_eq!(gain_ramp_samples(96_000.0), 960);
+
+        let mut ramp = GainRamp::new(gain_ramp_samples(48_000.0));
+        ramp.set_target(1.0);
+        assert_eq!(ramp.next(), 1.0, "activation should snap to target");
+
+        ramp.set_target(0.0);
+        let mut previous = 1.0_f32;
+        for i in 0..479 {
+            let value = ramp.next();
+            assert!(value < previous, "ramp step {i} did not descend");
+            assert!(value > 0.0 || i == 478, "ramp reached zero early at {i}");
+            previous = value;
+        }
+        assert_eq!(ramp.next(), 0.0, "480th sample must snap to exact zero");
+        assert_eq!(ramp.next(), 0.0, "settled gain must stay exact zero");
+
+        ramp.set_target(1.0);
+        for _ in 0..479 {
+            let _ = ramp.next();
+        }
+        assert_eq!(ramp.next(), 1.0, "up-ramp must snap to exact target");
+
+        // Reversing mid-ramp starts from the current gain without a jump.
+        ramp.set_target(0.0);
+        for _ in 0..100 {
+            let _ = ramp.next();
+        }
+        let before = ramp.next();
+        ramp.set_target(1.0);
+        let after = ramp.next();
+        assert!(
+            (after - before).abs() < 0.01,
+            "mid-ramp reversal jumped from {before} to {after}"
+        );
     }
 }

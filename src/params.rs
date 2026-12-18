@@ -12,6 +12,53 @@ fn value_formatter(decimals: usize) -> Arc<dyn Fn(f32) -> String + Send + Sync> 
     Arc::new(move |value| format!("{value:.decimals$}"))
 }
 
+/// Minimum of the input/output gain ranges, in dB. The bottom position is a true
+/// mute (linear gain 0.0), not a finite attenuation.
+pub const GAIN_MIN_DB: f32 = -24.0;
+
+/// Maximum of the input/output gain ranges, in dB.
+pub const GAIN_MAX_DB: f32 = 24.0;
+
+/// Convert a gain in dB to linear gain for the audio path. The exact range minimum
+/// is true silence; every other value keeps the original `10^(dB/20)` conversion.
+#[inline]
+pub fn gain_db_to_linear(db: f32) -> f32 {
+    if db == GAIN_MIN_DB {
+        0.0
+    } else {
+        10.0_f32.powf(db / 20.0)
+    }
+}
+
+fn gain_db_formatter() -> Arc<dyn Fn(f32) -> String + Send + Sync> {
+    Arc::new(|value| {
+        if value == GAIN_MIN_DB {
+            "-inf".to_string()
+        } else {
+            format!("{value:.1}")
+        }
+    })
+}
+
+fn gain_db_parser() -> Arc<dyn Fn(&str) -> Option<f32> + Send + Sync> {
+    Arc::new(|text| {
+        let trimmed = text.trim();
+        // The host may or may not append the unit.
+        let without_unit = if trimmed.len() >= 2
+            && trimmed[trimmed.len() - 2..].eq_ignore_ascii_case("db")
+        {
+            trimmed[..trimmed.len() - 2].trim()
+        } else {
+            trimmed
+        };
+        let lower = without_unit.to_ascii_lowercase();
+        if matches!(lower.as_str(), "-inf" | "-infinity" | "mute" | "off") {
+            return Some(GAIN_MIN_DB);
+        }
+        without_unit.parse::<f32>().ok()
+    })
+}
+
 #[derive(Params)]
 pub struct SpectralOrgasmParams {
     // Crossover frequencies
@@ -240,8 +287,8 @@ impl Default for SpectralOrgasmParams {
             high_fast_release_mult: envelope_mult_param("High Fast Release Mult", 1.0),
             high_slow_attack_mult: envelope_mult_param("High Slow Attack Mult", 4.0),
             high_slow_release_mult: envelope_mult_param("High Slow Release Mult", 4.0),
-            input_gain: db_param("Input Gain", 0.0, 5.0),
-            output_gain: db_param("Output Gain", 0.0, 5.0),
+            input_gain: gain_db_param("Input Gain", 0.0),
+            output_gain: gain_db_param("Output Gain", 0.0),
             mix: FloatParam::new(
                 "Mix",
                 100.0,
@@ -274,6 +321,23 @@ impl Default for SpectralOrgasmParams {
             dc_blocker: BoolParam::new("DC Blocker", false),
         }
     }
+}
+
+/// Input/output gain in dB. The range minimum is a true mute (`-inf` readout and
+/// a linear gain of exactly 0.0) while every other value keeps the standard dB text.
+fn gain_db_param(name: &str, default: f32) -> FloatParam {
+    FloatParam::new(
+        name,
+        default,
+        FloatRange::Linear {
+            min: GAIN_MIN_DB,
+            max: GAIN_MAX_DB,
+        },
+    )
+    .with_smoother(SmoothingStyle::Linear(5.0))
+    .with_unit(" dB")
+    .with_value_to_string(gain_db_formatter())
+    .with_string_to_value(gain_db_parser())
 }
 
 /// A decibel parameter ranging from -24 dB to +24 dB.
@@ -381,5 +445,73 @@ mod tests {
                 assert_eq!(text, round_tripped, "parameter {id} is not stable");
             }
         }
+    }
+
+    #[test]
+    fn gain_text_reads_inf_at_minimum_and_parses_mute_words() {
+        let params = SpectralOrgasmParams::default();
+        for (id, param) in [
+            ("input_gain", &params.input_gain),
+            ("output_gain", &params.output_gain),
+        ] {
+            assert_eq!(param.value(), 0.0);
+            assert_eq!(param.normalized_value_to_string(0.0, false), "-inf");
+            assert_eq!(param.normalized_value_to_string(0.0, true), "-inf dB");
+            assert_eq!(
+                param.normalized_value_to_string(1.0, true),
+                "24.0 dB",
+                "{id} maximum text changed"
+            );
+            assert_eq!(
+                param.normalized_value_to_string(0.5, true),
+                "0.0 dB",
+                "{id} midpoint text changed"
+            );
+            for text in [
+                "-inf",
+                "-inf dB",
+                "-infinity",
+                "-Infinity dB",
+                "mute",
+                "MUTE",
+                "off",
+                "off dB",
+                "  -INF  ",
+            ] {
+                assert_eq!(
+                    param.string_to_normalized_value(text),
+                    Some(0.0),
+                    "{id} did not parse {text:?} as the minimum"
+                );
+            }
+            for (text, expected) in [
+                ("-23.99", -23.99_f32),
+                ("-23.99 dB", -23.99),
+                ("-12.0", -12.0),
+                ("0.0 dB", 0.0),
+                ("12.5 dB", 12.5),
+                ("24.0", 24.0),
+            ] {
+                let normalized = param
+                    .string_to_normalized_value(text)
+                    .unwrap_or_else(|| panic!("{id} failed to parse {text:?}"));
+                assert_eq!(
+                    param.preview_plain(normalized),
+                    expected,
+                    "{id} parsed {text:?} to the wrong plain value"
+                );
+            }
+            assert_eq!(param.string_to_normalized_value("not a gain"), None);
+        }
+
+        // A value just above the minimum prints a number and stays non-silent.
+        let just_above = -23.99_f32;
+        assert_ne!(just_above, GAIN_MIN_DB);
+        assert_eq!(gain_db_to_linear(GAIN_MIN_DB), 0.0);
+        assert_eq!(
+            gain_db_to_linear(just_above),
+            10.0_f32.powf(just_above / 20.0)
+        );
+        assert!(gain_db_to_linear(just_above) > 0.0);
     }
 }

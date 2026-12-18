@@ -141,8 +141,8 @@ impl Plugin for SpectralOrgasm {
         _context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
         let vals = ProcessingValues {
-            input_gain: 10.0_f32.powf(self.params.input_gain.value() / 20.0),
-            output_gain: 10.0_f32.powf(self.params.output_gain.value() / 20.0),
+            input_gain: params::gain_db_to_linear(self.params.input_gain.value()),
+            output_gain: params::gain_db_to_linear(self.params.output_gain.value()),
             mix: self.params.mix.value() / 100.0,
             low_attack: self.params.low_attack.value(),
             low_sustain: self.params.low_sustain.value(),
