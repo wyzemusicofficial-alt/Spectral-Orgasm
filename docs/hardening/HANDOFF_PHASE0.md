@@ -38,7 +38,7 @@ Approved by / date = owner (this session), 2026-12-18
 | Orient + handoff | DONE | handoff created 2026-12-18 against `08712a7` |
 | Baseline golden + test run | DONE | golden passes unchanged; baseline copy 45,911 B saved outside repo |
 | D1 invalid-sample recovery | DONE+VERIFIED | T3 5 tests pass; golden byte-identical; `cargo test` all pass |
-| D2 Web fade/clean buffers | TODO | |
+| D2 Web fade/clean buffers | DONE+VERIFIED | T5 4 tests pass; golden byte-identical; `cargo test` all pass |
 | D3 deterministic preset recall (P1) | TODO | |
 | D5 flat three-band sum (A) | TODO | |
 | D4 phase-matched Mix/Delta (A) | TODO | |
@@ -50,10 +50,11 @@ Approved by / date = owner (this session), 2026-12-18
 
 ## Current step and last verified result
 
-D1 is committed. T3 RED first (4/5 failed before fix); after fix `cargo test` all
-green (38 lib + 5 dsp_correctness + 1 golden + 2 robustness + 1 rt_alloc). Golden
-`hashes.golden` byte-identical to the saved baseline. Next: D2 RED test for stale
-echoes and live toggle.
+D1 (`7b886ec`) and D2 are committed. D2 RED first: stale echo peak 0.04239 and
+first-frame excess 0.00818; after the 10 ms fade + one-time buffer clear, history
+peak is 0 and worst first-frame excess is 0.000105 (512-block) / 0.000034 (120-frame
+reversals); worst adjacent error delta 0.00926 / 0.00375. Golden byte-identical.
+Next: D3 deterministic preset recall (P1).
 
 ## Verified / UNVERIFIED / bugs found / failed approaches
 

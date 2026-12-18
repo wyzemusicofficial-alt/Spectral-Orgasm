@@ -86,6 +86,14 @@ pub struct ChannelProcessor {
     bypass: [bool; 3],
     routing_step: f32,
     routing_active: bool,
+    /// Web-mode crossfade position: 0.0 = shaped dry, 1.0 = full comb output.
+    web_mix: f32,
+    /// Per-sample linear increment over the 10 ms Web fade.
+    web_step: f32,
+    /// False until the first processed sample; activation/reset snap to target.
+    web_primed: bool,
+    /// True while the comb delay lines hold signal that must be cleared once off.
+    comb_dirty: bool,
 }
 
 impl ChannelProcessor {
@@ -129,6 +137,10 @@ impl ChannelProcessor {
             bypass: [false; 3],
             routing_step: routing_step(sr),
             routing_active: false,
+            web_mix: 0.0,
+            web_step: web_fade_step(sr),
+            web_primed: false,
+            comb_dirty: false,
         }
     }
 
@@ -171,6 +183,9 @@ impl ChannelProcessor {
         self.solo = [false; 3];
         self.bypass = [false; 3];
         self.routing_active = false;
+        self.web_mix = 0.0;
+        self.web_primed = false;
+        self.comb_dirty = false;
     }
 
     // Returns (Wet, Dry)
@@ -216,11 +231,36 @@ impl ChannelProcessor {
             .process(high, vals.high_attack, vals.high_sustain)
             * vals.high_gain;
 
-        // Comb Filtering
-        if vals.web_mode {
+        // Web mode crossfade. Fully on keeps the original comb-only path; fully off
+        // skips the combs. Transitions ramp linearly over 10 ms from the current
+        // position, and a completed fade-out clears the delay lines once.
+        let web_target = if vals.web_mode { 1.0 } else { 0.0 };
+        if !self.web_primed {
+            self.web_mix = web_target;
+            self.web_primed = true;
+        }
+        if self.web_mix != web_target {
+            self.web_mix = approach(self.web_mix, web_target, self.web_step);
+        }
+        if self.web_mix == 1.0 {
             p_low = self.comb_low.process(p_low);
             p_mid = self.comb_mid.process(p_mid);
             p_high = self.comb_high.process(p_high);
+            self.comb_dirty = true;
+        } else if self.web_mix > 0.0 {
+            let wet_low = self.comb_low.process(p_low);
+            let wet_mid = self.comb_mid.process(p_mid);
+            let wet_high = self.comb_high.process(p_high);
+            self.comb_dirty = true;
+            let mix = self.web_mix;
+            p_low += (wet_low - p_low) * mix;
+            p_mid += (wet_mid - p_mid) * mix;
+            p_high += (wet_high - p_high) * mix;
+        } else if self.comb_dirty {
+            self.comb_low.clear_buffer();
+            self.comb_mid.clear_buffer();
+            self.comb_high.clear_buffer();
+            self.comb_dirty = false;
         }
 
         // Audition routing. The neutral path is the original sum so all-off output is
@@ -283,6 +323,11 @@ impl SpectralProcessor {
 
         self.left.routing_step = routing_step(sr);
         self.right.routing_step = routing_step(sr);
+        self.left.web_step = web_fade_step(sr);
+        self.right.web_step = web_fade_step(sr);
+        // Activation/reset snaps Web to its current target instead of fading.
+        self.left.web_primed = false;
+        self.right.web_primed = false;
     }
 
     pub fn reset(&mut self) {
@@ -442,6 +487,20 @@ fn finite_or_zero(sample: f32) -> f32 {
 
 /// Crossfade time for a solo/bypass toggle, in milliseconds.
 const ROUTING_RAMP_MS: f32 = 15.0;
+
+/// Crossfade time for switching Web mode on or off, in milliseconds.
+const WEB_FADE_MS: f32 = 10.0;
+
+/// Per-sample increment that traverses 0.0 -> 1.0 in [`WEB_FADE_MS`].
+#[inline]
+fn web_fade_step(sample_rate: f32) -> f32 {
+    let step = 1.0 / (WEB_FADE_MS * 0.001 * sample_rate);
+    if step.is_finite() && step > 0.0 {
+        step
+    } else {
+        1.0
+    }
+}
 
 /// Per-sample increment that traverses 0.0 -> 1.0 in [`ROUTING_RAMP_MS`].
 #[inline]

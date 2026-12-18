@@ -183,6 +183,12 @@ impl CombFilter {
         self.gliding = false;
         self.refresh_cache();
     }
+
+    /// Zero the delay line in place (a single fixed-size memset, no allocation).
+    /// Used once after a Web->dry fade completes so stale echoes cannot replay.
+    pub fn clear_buffer(&mut self) {
+        self.buffer.fill(0.0);
+    }
 }
 
 fn sanitize_sample_rate(sample_rate: f32) -> f32 {
