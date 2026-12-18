@@ -43,8 +43,8 @@ Approved by / date = owner (this session), 2026-12-18
 | D5 flat three-band sum (A) | DONE+VERIFIED | allpass on low band; T1 real renders 48k: 500/1000 -0.00013/-0.00019/-0.00013 dB; full sweep worst 48k -0.07512 dB, 44.1k -0.07145 dB (<=0.10); 96k f32 low-split corner -0.37010 dB logged separately |
 | D4 phase-matched Mix/Delta (A) | DONE+VERIFIED | reference = raw band sum; T2: Mix50 == wet within 0.001 dB (all 18 tones), neutral Delta 0; +6 dB attack residual 5.16e-4; Mix 0/100 flat |
 | D6 gain mute + ramp (M) | DONE+VERIFIED | gain min true mute, formatter/parser, 10ms shared ramp; T9 pass; extra gain hashes match bb0528d worktree capture |
-| Tests T1–T9 (`tests/dsp_correctness.rs`, `rt_alloc`, fixtures) | DONE+VERIFIED | T1/T2/T3/T4/T5/T7/T9 pass; `full_sweep` release 5.56s pass; T6 presets pass; T8 rt_alloc 2 tests 0 alloc; benches added; golden awaits dedicated regen |
-| Golden regen for A (dedicated commit) + ADR | TODO | |
+| Tests T1–T9 (`tests/dsp_correctness.rs`, `rt_alloc`, fixtures) | DONE+VERIFIED | T1/T2/T3/T4/T5/T7/T9 pass; `full_sweep` release 5.56s pass; T6 presets pass; T8 rt_alloc 2 tests 0 alloc; benches added |
+| Golden regen for A (dedicated commit) + ADR | DONE+VERIFIED | 704 non-silence hashes changed, 176 silence hashes identical; regen committed separately; ADR-0011 added |
 | Docs sync + `NEXT_MEGAPROMPT.md` addendum + `MANUAL_TESTS.md` | TODO | |
 | Release gates: test, clippy, bench, bundle, clap-validator, preview | TODO | |
 
@@ -113,7 +113,13 @@ real +0.04320/-0.07145; 96k model +0.28214/-0.36847, real +0.28316/-0.37010
 high-split allpass matches LR4 sum to 0.00046 dB; logged separately); 1 Hz tone sweep
 48k lows 20/21/22/41/200/500 all highs reproduces +0.06260 at 41/1280/20 and -0.07475
 at 20/1000/20; 48k boundary real matrix worst -0.07512; T2 98-tone sweep Mix50==wet
-(0.000e0 dB), neutral Delta residual 0.000e0. Golden regen is next.
+(0.000e0 dB), neutral Delta residual 0.000e0. Golden regen: predicted 704
+non-silence cases from D5/D4 and 176 unchanged silence cases; actual mismatch
+log showed exactly 704 (impulse/noiseburst/sine1k/square200 176 each, silence 0);
+regenerated `tests/golden/hashes.golden` (SHA-256 B88D553C...F968F, 45,911 B),
+compared line-by-line with the protected baseline copy: all 704 non-silence
+hashes changed, all 176 silence hashes identical, no key added/removed; golden
+test passes. ADR-0011 recorded and index updated (next free ADR-0012).
 
 ## Verified / UNVERIFIED / bugs found / failed approaches
 
@@ -144,6 +150,9 @@ at 20/1000/20; 48k boundary real matrix worst -0.07512; T2 98-tone sweep Mix50==
 - `src/params.rs`, `src/lib.rs`, `src/dsp/chain.rs`, `tests/dsp_correctness.rs` (D6 mute/ramp/T9)
 - `tests/dsp_correctness.rs` (T4/T7/T3 extras/full_sweep)
 - `tests/rt_alloc.rs`, `benches/dsp_benchmarks.rs` (T8)
+- `tests/golden/hashes.golden` (dedicated Phase 0 regen commit)
+- `knowledge/08 - Decisions/ADR-0011 Phase 0 DSP Correctness Hardening.md`,
+  `knowledge/08 - Decisions/ADR Index.md`
 
 ## Gotchas
 
