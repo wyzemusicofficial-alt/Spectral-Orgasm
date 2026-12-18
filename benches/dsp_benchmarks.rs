@@ -231,8 +231,8 @@ fn benchmark_corrected_paths(c: &mut Criterion) {
         let mut n = 0u32;
         c.bench_function("full_process_stereo_sample_gain_ramp", |b| {
             b.iter(|| {
-                if n % 441 == 0 {
-                    let high = (n / 441) % 2 == 0;
+                if n.is_multiple_of(441) {
+                    let high = (n / 441).is_multiple_of(2);
                     vals.input_gain = if high { 1.0 } else { 0.5 };
                     vals.output_gain = if high { 1.0 } else { 0.5 };
                     processor.prepare_block(&vals);
@@ -258,7 +258,7 @@ fn benchmark_corrected_paths(c: &mut Criterion) {
         let mut block_idx = 0u32;
         c.bench_function("full_process_stereo_block512_web_toggle", |b| {
             b.iter(|| {
-                vals.web_mode = block_idx % 2 == 0;
+                vals.web_mode = block_idx.is_multiple_of(2);
                 block_idx = block_idx.wrapping_add(1);
                 processor.prepare_block(&vals);
                 let mut acc = 0.0_f32;

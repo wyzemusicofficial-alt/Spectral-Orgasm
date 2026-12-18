@@ -874,7 +874,7 @@ fn t9_minimum_gain_renders_exact_silence() {
 
     for (name, cfg) in &configs {
         for side in ["in", "out"] {
-            let mut values = cfg.clone();
+            let mut values = *cfg;
             if side == "in" {
                 values.input_gain = 0.0;
             } else {
@@ -916,7 +916,7 @@ fn ramp_render(use_input_gain: bool) -> (Vec<f32>, usize, usize, usize) {
     let mut processor = SpectralProcessor::new(SR);
     let mut out = Vec::with_capacity(total);
     for block in 0..blocks {
-        let gain = if block < WARM || block >= WARM + HOLD {
+        let gain = if !(WARM..WARM + HOLD).contains(&block) {
             1.0
         } else {
             0.0
@@ -976,9 +976,14 @@ fn t9_gain_changes_ramp_without_clicks() {
             mute_start + ramp_len
         );
         let settled = mute_start + ramp_len + 4_800;
-        for i in settled..unmute_start {
+        for (i, &y) in out
+            .iter()
+            .enumerate()
+            .take(unmute_start)
+            .skip(settled)
+        {
             assert_eq!(
-                out[i], 0.0,
+                y, 0.0,
                 "{label} gain at minimum was not exact zero during hold at frame {i}"
             );
         }
@@ -1180,7 +1185,7 @@ fn t3_bad_sample_during_routing_ramp_recovers() {
         values.input_gain = 1.0;
         let mut processor = SpectralProcessor::new(SR);
         let mut out = Vec::with_capacity(TOTAL);
-        for block in 0..((TOTAL + 511) / 512) {
+        for block in 0..TOTAL.div_ceil(512) {
             let start = block * 512;
             let end = (start + 512).min(TOTAL);
             if start >= EVENT {
@@ -1503,7 +1508,7 @@ fn t7_render_gain() -> Vec<f32> {
     for block in 0..(T7_WARM_BLOCKS + T7_CHANGE_BLOCKS) {
         if block >= T7_WARM_BLOCKS {
             let change = block - T7_WARM_BLOCKS;
-            values.output_gain = if change % 2 == 0 { 2.0 } else { 1.0 };
+            values.output_gain = if change.is_multiple_of(2) { 2.0 } else { 1.0 };
         }
         processor.prepare_block(&values);
         let start = block * T7_BLOCK;
@@ -1523,7 +1528,7 @@ fn t7_render_mix() -> Vec<f32> {
     for block in 0..(T7_WARM_BLOCKS + T7_CHANGE_BLOCKS) {
         if block >= T7_WARM_BLOCKS {
             let change = block - T7_WARM_BLOCKS;
-            values.mix = if change % 2 == 0 { 0.0 } else { 1.0 };
+            values.mix = if change.is_multiple_of(2) { 0.0 } else { 1.0 };
         }
         processor.prepare_block(&values);
         let start = block * T7_BLOCK;
@@ -1543,7 +1548,7 @@ fn t7_render_split() -> Vec<f32> {
     for block in 0..(T7_WARM_BLOCKS + T7_CHANGE_BLOCKS) {
         if block >= T7_WARM_BLOCKS {
             let change = block - T7_WARM_BLOCKS;
-            values.low_freq = if change % 2 == 0 { 500.0 } else { 200.0 };
+            values.low_freq = if change.is_multiple_of(2) { 500.0 } else { 200.0 };
         }
         processor.prepare_block(&values);
         let start = block * T7_BLOCK;
@@ -1637,7 +1642,7 @@ fn t7_stepped_controls_stay_finite_and_bounded() {
         let mut peak = 0.0_f32;
         for block in 0..(T7_WARM_BLOCKS + T7_CHANGE_BLOCKS) {
             if block >= T7_WARM_BLOCKS {
-                let high = (block - T7_WARM_BLOCKS) % 2 == 0;
+                let high = (block - T7_WARM_BLOCKS).is_multiple_of(2);
                 match name {
                     "input_gain" => values.input_gain = if high { 2.0 } else { 0.5 },
                     "output_gain" => values.output_gain = if high { 2.0 } else { 0.5 },

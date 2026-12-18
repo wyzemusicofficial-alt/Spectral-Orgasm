@@ -30,7 +30,8 @@ impl ThreeBandCrossover {
     fn refresh_low_allpass(&mut self) {
         let freq = self.high_split.effective_frequency();
         // Same >0.1 Hz update rule as the crossover filters.
-        if !((self.allpass_freq - freq).abs() <= 0.1) {
+        let freq_delta = (self.allpass_freq - freq).abs();
+        if freq_delta > 0.1 || freq_delta.is_nan() {
             self.allpass_freq = freq;
             let q = std::f32::consts::FRAC_1_SQRT_2;
             self.low_allpass

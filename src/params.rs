@@ -40,7 +40,9 @@ fn gain_db_formatter() -> Arc<dyn Fn(f32) -> String + Send + Sync> {
     })
 }
 
-fn gain_db_parser() -> Arc<dyn Fn(&str) -> Option<f32> + Send + Sync> {
+type GainDbParser = Arc<dyn Fn(&str) -> Option<f32> + Send + Sync>;
+
+fn gain_db_parser() -> GainDbParser {
     Arc::new(|text| {
         let trimmed = text.trim();
         // The host may or may not append the unit.
