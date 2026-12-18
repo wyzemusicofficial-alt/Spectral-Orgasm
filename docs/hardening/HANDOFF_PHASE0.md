@@ -39,7 +39,7 @@ Approved by / date = owner (this session), 2026-12-18
 | Baseline golden + test run | DONE | golden passes unchanged; baseline copy 45,911 B saved outside repo |
 | D1 invalid-sample recovery | DONE+VERIFIED | T3 5 tests pass; golden byte-identical; `cargo test` all pass |
 | D2 Web fade/clean buffers | DONE+VERIFIED | T5 4 tests pass; golden byte-identical; `cargo test` all pass |
-| D3 deterministic preset recall (P1) | TODO | |
+| D3 deterministic preset recall (P1) | DONE+VERIFIED | T6 tests in `presets.rs`: 47 balanced gestures, defaults restored, fixture unchanged |
 | D5 flat three-band sum (A) | TODO | |
 | D4 phase-matched Mix/Delta (A) | TODO | |
 | D6 gain mute + ramp (M) | TODO | |
@@ -54,7 +54,13 @@ D1 (`7b886ec`) and D2 are committed. D2 RED first: stale echo peak 0.04239 and
 first-frame excess 0.00818; after the 10 ms fade + one-time buffer clear, history
 peak is 0 and worst first-frame excess is 0.000105 (512-block) / 0.000034 (120-frame
 reversals); worst adjacent error delta 0.00926 / 0.00375. Golden byte-identical.
-Next: D3 deterministic preset recall (P1).
+D3 (P1) is implemented: `Preset::apply` now writes a target for all 47 parameters
+(preset value when present with matching type, otherwise the declared factory
+default), each with one balanced begin/set/end. RED first: 2 new tests failed
+(`applying_legacy_fixture_is_deterministic_p1` expected 47 gestures,
+`partial_preset_overlays_explicit_values_and_resets_omitted_keys` failed on
+normalized default check); after fix all 9 presets tests pass and the 41-key
+fixture bytes are asserted unchanged. Next: D5 flat three-band sum (SOUND A).
 
 ## Verified / UNVERIFIED / bugs found / failed approaches
 
@@ -77,6 +83,8 @@ Next: D3 deterministic preset recall (P1).
 - `src/dsp/chain.rs`, `src/dsp/transientshaper.rs`, `src/dsp/biquad.rs`,
   `src/dsp/combfilter.rs` (D1)
 - `tests/dsp_correctness.rs` (T3 tests)
+- `src/dsp/chain.rs`, `src/dsp/combfilter.rs` (D2)
+- `src/presets.rs` (D3 P1 apply + T6 tests)
 
 ## Gotchas
 
