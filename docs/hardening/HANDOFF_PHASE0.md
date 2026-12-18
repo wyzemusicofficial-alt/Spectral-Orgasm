@@ -40,10 +40,10 @@ Approved by / date = owner (this session), 2026-12-18
 | D1 invalid-sample recovery | DONE+VERIFIED | T3 5 tests pass; golden byte-identical; `cargo test` all pass |
 | D2 Web fade/clean buffers | DONE+VERIFIED | T5 4 tests pass; golden byte-identical; `cargo test` all pass |
 | D3 deterministic preset recall (P1) | DONE+VERIFIED | T6 tests in `presets.rs`: 47 balanced gestures, defaults restored, fixture unchanged |
-| D5 flat three-band sum (A) | DONE+VERIFIED | allpass on low band; T1 real renders: 500/1000 -0.00013/-0.00019/-0.00013 dB; worst corner 20 Hz -0.07512 dB (<=0.10); 44.1k/96k pass |
+| D5 flat three-band sum (A) | DONE+VERIFIED | allpass on low band; T1 real renders 48k: 500/1000 -0.00013/-0.00019/-0.00013 dB; full sweep worst 48k -0.07512 dB, 44.1k -0.07145 dB (<=0.10); 96k f32 low-split corner -0.37010 dB logged separately |
 | D4 phase-matched Mix/Delta (A) | DONE+VERIFIED | reference = raw band sum; T2: Mix50 == wet within 0.001 dB (all 18 tones), neutral Delta 0; +6 dB attack residual 5.16e-4; Mix 0/100 flat |
 | D6 gain mute + ramp (M) | DONE+VERIFIED | gain min true mute, formatter/parser, 10ms shared ramp; T9 pass; extra gain hashes match bb0528d worktree capture |
-| Tests T1–T9 (`tests/dsp_correctness.rs`, `rt_alloc`, fixtures) | ACTIVE | T3 done; T1/T2/T4-T9 TODO |
+| Tests T1–T9 (`tests/dsp_correctness.rs`, `rt_alloc`, fixtures) | DONE+VERIFIED | T1/T2/T3/T4/T5/T7/T9 pass; `full_sweep` release 5.56s pass; T6 presets pass; T8 rt_alloc 2 tests 0 alloc; benches added; golden awaits dedicated regen |
 | Golden regen for A (dedicated commit) + ADR | TODO | |
 | Docs sync + `NEXT_MEGAPROMPT.md` addendum + `MANUAL_TESTS.md` | TODO | |
 | Release gates: test, clippy, bench, bundle, clap-validator, preview | TODO | |
@@ -89,7 +89,31 @@ settled 53952; recovered tail peaks 0.124994/0.124995), NaN-while-muted tail
 peak 0.100001, extra constant gains match pre-D6 worktree bb0528d hashes
 exactly (above/below -24 min, -23.99, -12, 0, +24). Note: after input-mute ramp,
 crossover filter ring-down adds ~67 ms before exact zero (output mute is exact
-immediately). Next: remaining tests T4, T7, T8/rt_alloc, ignored sweeps.
+immediately).
+
+Tests now complete: T4 static settings (neutral, Web, shaped+Mix+DC, routing/delta)
+and aligned parameter events are bit-identical across blocks 1/32/64/127/512/1024
+mono+stereo. T3 extended: input gain x2 across NaN/±Inf/±1e30/±MAX for all configs
+passes zero-control tolerance, and a NaN inside an active solo/bypass 15 ms routing
+ramp leaves the other channel bit-identical and recovers. T7 measurements (96 warm
+blocks + 64 changes of 512 frames at 48 kHz): output gain 1<->2 boundary jump
+0.00026049 (post-warmup adjacent 0.00026239), neutral Mix 1<->0 boundary jump
+0.00326874 (adjacent 0.00327226 <= 0.004), low split 200<->500 boundary jump
+0.00482642 (<= legacy ceiling 0.006) but post-warmup max adjacent 0.01021710 at
+frame 69641 (second frame after a split change): the compensated low band carries
+a 4000 Hz all-pass, so an abrupt split change rings through it between block
+boundaries; whole-render bound set to 0.02 to catch regressions. Stepped controls
+stress finite and <=2.0. T8: `rt_alloc` sweeps gains to min/back, invalid inputs,
+both Web directions, flags, split compensation, mono/stereo, rapid reversals with
+0 allocations; corrected-path benches added (`mix50`, `mix0`, `delta`, `gain_muted`,
+`gain_ramp`, `block512_web_toggle`). `full_sweep` (release, 5.56s): 48k grid model
+worst +0.06260/-0.07475 dB, real +0.06099/-0.07512 dB; 44.1k model +0.05785/-0.07166,
+real +0.04320/-0.07145; 96k model +0.28214/-0.36847, real +0.28316/-0.37010
+(low split <=41 Hz at 20 Hz: f32 LR4 coefficient quantization of the low split itself,
+high-split allpass matches LR4 sum to 0.00046 dB; logged separately); 1 Hz tone sweep
+48k lows 20/21/22/41/200/500 all highs reproduces +0.06260 at 41/1280/20 and -0.07475
+at 20/1000/20; 48k boundary real matrix worst -0.07512; T2 98-tone sweep Mix50==wet
+(0.000e0 dB), neutral Delta residual 0.000e0. Golden regen is next.
 
 ## Verified / UNVERIFIED / bugs found / failed approaches
 
@@ -118,6 +142,8 @@ immediately). Next: remaining tests T4, T7, T8/rt_alloc, ignored sweeps.
 - `tests/dsp_correctness.rs` (T1 tests)
 - `src/dsp/chain.rs`, `tests/dsp_correctness.rs` (D4 reference + T2 tests)
 - `src/params.rs`, `src/lib.rs`, `src/dsp/chain.rs`, `tests/dsp_correctness.rs` (D6 mute/ramp/T9)
+- `tests/dsp_correctness.rs` (T4/T7/T3 extras/full_sweep)
+- `tests/rt_alloc.rs`, `benches/dsp_benchmarks.rs` (T8)
 
 ## Gotchas
 

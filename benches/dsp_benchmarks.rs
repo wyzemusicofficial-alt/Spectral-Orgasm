@@ -177,6 +177,102 @@ fn benchmark_full_process(c: &mut Criterion) {
     }
 }
 
+/// Corrected paths exercised by the Phase 0 fixes (D1-D6): Mix/Delta reference
+/// (D4), true-mute gains (D6), active per-sample gain ramps (D6), and Web fade
+/// toggling including the one-time comb buffer clear (D2). The measured path is
+/// the full per-sample `SpectralProcessor` stereo chain as in `benchmark_full_process`.
+fn benchmark_corrected_paths(c: &mut Criterion) {
+    let variants: [(&str, ProcessingValues); 4] = [
+        ("full_process_stereo_sample_mix50", {
+            let mut vals = bench_values(false);
+            vals.mix = 0.5;
+            vals
+        }),
+        ("full_process_stereo_sample_delta", {
+            let mut vals = bench_values(false);
+            vals.delta = true;
+            vals
+        }),
+        ("full_process_stereo_sample_gain_muted", {
+            let mut vals = bench_values(false);
+            vals.input_gain = 0.0;
+            vals.output_gain = 0.0;
+            vals
+        }),
+        ("full_process_stereo_sample_mix0", {
+            let mut vals = bench_values(false);
+            vals.mix = 0.0;
+            vals
+        }),
+    ];
+
+    for (name, vals) in variants {
+        let mut processor = SpectralProcessor::new(44_100.0);
+        processor.prepare_block(&vals);
+        c.bench_function(name, |b| {
+            b.iter(|| {
+                let out = processor.process_stereo_sample(
+                    black_box(0.5),
+                    black_box(0.5),
+                    black_box(&vals),
+                );
+                black_box(out)
+            })
+        });
+    }
+
+    // Active 10 ms gain ramps (ceil(0.010 * 44100) = 441 samples). The target reverses
+    // every ramp length, so the per-sample ramp step is traversed nearly continuously.
+    // `prepare_block` is called once per 441 samples (amortized, includes re-arm work).
+    {
+        let mut processor = SpectralProcessor::new(44_100.0);
+        let mut vals = bench_values(false);
+        processor.prepare_block(&vals);
+        let mut n = 0u32;
+        c.bench_function("full_process_stereo_sample_gain_ramp", |b| {
+            b.iter(|| {
+                if n % 441 == 0 {
+                    let high = (n / 441) % 2 == 0;
+                    vals.input_gain = if high { 1.0 } else { 0.5 };
+                    vals.output_gain = if high { 1.0 } else { 0.5 };
+                    processor.prepare_block(&vals);
+                }
+                n = n.wrapping_add(1);
+                let out = processor.process_stereo_sample(
+                    black_box(0.5),
+                    black_box(0.5),
+                    black_box(&vals),
+                );
+                black_box(out)
+            })
+        });
+    }
+
+    // Web toggle fade and comb clear (D2): each iteration processes a 512-frame
+    // block and toggles Web at the block edge, exercising the 10 ms fade in both
+    // directions and the buffer clear once each off-fade settles. Reports time per
+    // 512-frame block (divide by 512 for the per-sample equivalent).
+    {
+        let mut processor = SpectralProcessor::new(44_100.0);
+        let mut vals = bench_values(true);
+        let mut block_idx = 0u32;
+        c.bench_function("full_process_stereo_block512_web_toggle", |b| {
+            b.iter(|| {
+                vals.web_mode = block_idx % 2 == 0;
+                block_idx = block_idx.wrapping_add(1);
+                processor.prepare_block(&vals);
+                let mut acc = 0.0_f32;
+                for _ in 0..512 {
+                    let x = black_box(0.5_f32);
+                    let (l, _) = processor.process_stereo_sample(x, x, black_box(&vals));
+                    acc += l * 0.001_953_125;
+                }
+                black_box(acc)
+            })
+        });
+    }
+}
+
 criterion_group!(
     benches,
     benchmark_transient_shaper,
@@ -184,6 +280,7 @@ criterion_group!(
     benchmark_crossover,
     benchmark_comb,
     benchmark_full_chain,
-    benchmark_full_process
+    benchmark_full_process,
+    benchmark_corrected_paths
 );
 criterion_main!(benches);

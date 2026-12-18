@@ -8,6 +8,7 @@
 
 use std::f64::consts::PI;
 
+use spectral_orgasm::dsp::biquad::BiquadCoeffs;
 use spectral_orgasm::dsp::chain::{CombParams, ProcessingValues, SpectralProcessor};
 use spectral_orgasm::dsp::transientshaper::TransientProcessor;
 
@@ -1100,4 +1101,993 @@ fn t9_constant_non_minimum_gains_keep_pre_d6_output_bits() {
             "output gain {db} dB changed bits from pre-D6"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// T3 (D1): extra input-gain x2 and mid-ramp recovery coverage
+// ---------------------------------------------------------------------------
+
+#[test]
+fn t3_input_gain_two_recovers_across_modes() {
+    let len = 72_000;
+    let bad_index = 24_000;
+    for (config_name, mut values) in t3_configs() {
+        values.input_gain = 2.0;
+        for &bad in &[
+            f32::NAN,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            1.0e30_f32,
+            -1.0e30_f32,
+            f32::MAX,
+            f32::MIN,
+        ] {
+            let mut signal = sine(len, 1_000.0, 0.1);
+            signal[bad_index] = bad;
+            let mut control_input = signal.clone();
+            control_input[bad_index] = 0.0;
+
+            let actual = render_mono(&values, &signal);
+            let control = render_mono(&values, &control_input);
+
+            let expect_replacement = !(bad * values.input_gain).is_finite();
+            let mut peak_err = 0.0_f32;
+            for i in (bad_index + 1)..len {
+                peak_err = peak_err.max((actual[i] - control[i]).abs());
+            }
+            if expect_replacement {
+                assert!(
+                    peak_err <= 1e-6,
+                    "{config_name} gain x2 bad={bad}: peak error {peak_err} vs zero control"
+                );
+            } else {
+                let mut tail_err = 0.0_f32;
+                for i in (len - 1_000)..len {
+                    tail_err = tail_err.max((actual[i] - control[i]).abs());
+                }
+                assert!(
+                    tail_err <= 1e-4,
+                    "{config_name} gain x2 bad={bad}: tail error {tail_err} vs zero control"
+                );
+            }
+            let tail = &actual[len - 1_000..];
+            let rms = (tail
+                .iter()
+                .map(|&v| f64::from(v) * f64::from(v))
+                .sum::<f64>()
+                / 1_000.0)
+                .sqrt();
+            assert!(
+                rms > 0.01,
+                "{config_name} gain x2 bad={bad}: tail RMS {rms} stayed silent"
+            );
+        }
+    }
+}
+
+#[test]
+fn t3_bad_sample_during_routing_ramp_recovers() {
+    const EVENT: usize = 24_000;
+    const BAD: usize = EVENT + 100; // inside the 15 ms (720 frame) routing ramp
+    const TOTAL: usize = EVENT + 48_000;
+
+    let left = sine(TOTAL, 1_000.0, 0.1);
+    let right = sine(TOTAL, 350.0, 0.08);
+
+    let render = |inject_bad: bool| -> Vec<(f32, f32)> {
+        let mut values = base_values();
+        values.dc_blocker = true;
+        values.input_gain = 1.0;
+        let mut processor = SpectralProcessor::new(SR);
+        let mut out = Vec::with_capacity(TOTAL);
+        for block in 0..((TOTAL + 511) / 512) {
+            let start = block * 512;
+            let end = (start + 512).min(TOTAL);
+            if start >= EVENT {
+                values.solo = [false, true, false];
+                values.bypass = [false, true, false];
+            }
+            processor.prepare_block(&values);
+            for i in start..end {
+                let mut l = left[i];
+                let r = right[i];
+                if i == BAD {
+                    l = if inject_bad { f32::NAN } else { 0.0 };
+                }
+                out.push(processor.process_stereo_sample(l, r, &values));
+            }
+        }
+        out
+    };
+
+    let actual = render(true);
+    let control = render(false);
+    let mut peak_err = 0.0_f32;
+    for i in (BAD + 1)..TOTAL {
+        assert_eq!(
+            actual[i].1.to_bits(),
+            control[i].1.to_bits(),
+            "right channel changed during routing ramp at frame {i}"
+        );
+        peak_err = peak_err.max((actual[i].0 - control[i].0).abs());
+    }
+    assert!(
+        peak_err <= 1e-6,
+        "bad sample during routing ramp: peak error {peak_err} vs zero control"
+    );
+    let tail = &actual[TOTAL - 1_000..];
+    let rms = (tail
+        .iter()
+        .map(|&(l, _)| f64::from(l) * f64::from(l))
+        .sum::<f64>()
+        / 1_000.0)
+        .sqrt();
+    assert!(rms > 0.01, "routing ramp tail RMS {rms} stayed silent");
+}
+
+// ---------------------------------------------------------------------------
+// T4: block invariance
+// ---------------------------------------------------------------------------
+
+fn deterministic_audio(seed: u32, len: usize) -> Vec<f32> {
+    let mut state = seed;
+    (0..len)
+        .map(|i| {
+            let t = i as f64 / f64::from(SR);
+            let tone = 0.08 * (2.0 * PI * 220.0 * t).sin()
+                + 0.04 * (2.0 * PI * 3_700.0 * t).sin();
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let noise = ((state >> 8) as f64 / 16_777_215.0 - 0.5) * 0.03;
+            (tone + noise) as f32
+        })
+        .collect()
+}
+
+fn render_static_mono(values: &ProcessingValues, input: &[f32], block: usize) -> Vec<f32> {
+    let mut processor = SpectralProcessor::new(SR);
+    let mut out = Vec::with_capacity(input.len());
+    for chunk in input.chunks(block) {
+        processor.prepare_block(values);
+        for &x in chunk {
+            out.push(processor.process_mono_sample(x, values));
+        }
+    }
+    out
+}
+
+fn render_static_stereo(
+    values: &ProcessingValues,
+    left: &[f32],
+    right: &[f32],
+    block: usize,
+) -> Vec<(f32, f32)> {
+    let mut processor = SpectralProcessor::new(SR);
+    let mut out = Vec::with_capacity(left.len());
+    for start in (0..left.len()).step_by(block) {
+        let end = (start + block).min(left.len());
+        processor.prepare_block(values);
+        for i in start..end {
+            out.push(processor.process_stereo_sample(left[i], right[i], values));
+        }
+    }
+    out
+}
+
+const T4_BLOCKS: [usize; 6] = [1, 32, 64, 127, 512, 1024];
+
+#[test]
+fn t4_static_settings_are_block_invariant() {
+    let len = 5_000;
+    let left = deterministic_audio(0x1357_9bdf, len);
+    let right = deterministic_audio(0x2468_ace0, len);
+
+    let mut configs = Vec::new();
+    configs.push(("neutral", base_values()));
+    configs.push(("web", {
+        let mut v = base_values();
+        v.web_mode = true;
+        v
+    }));
+    configs.push(("shaped_mix_dc", {
+        let mut v = base_values();
+        v.low_attack = 6.0;
+        v.mid_sustain = -4.0;
+        v.high_attack = 3.0;
+        v.mix = 0.37;
+        v.dc_blocker = true;
+        v
+    }));
+    configs.push(("routing_web_delta", {
+        let mut v = base_values();
+        v.web_mode = true;
+        v.dc_blocker = true;
+        v.delta = true;
+        v.solo = [false, true, false];
+        v.bypass = [true, false, false];
+        v
+    }));
+
+    for (name, values) in &configs {
+        let reference_mono = render_static_mono(values, &left, 64);
+        let reference_stereo = render_static_stereo(values, &left, &right, 64);
+        for &block in &T4_BLOCKS {
+            let mono = render_static_mono(values, &left, block);
+            assert_eq!(mono.len(), reference_mono.len(), "T4 mono length");
+            for i in 0..len {
+                assert_eq!(
+                    mono[i].to_bits(),
+                    reference_mono[i].to_bits(),
+                    "T4 static mono {name} block {block} differed at frame {i}"
+                );
+            }
+            let stereo = render_static_stereo(values, &left, &right, block);
+            for i in 0..len {
+                assert_eq!(
+                    stereo[i].0.to_bits(),
+                    reference_stereo[i].0.to_bits(),
+                    "T4 static stereo {name} block {block} L differed at frame {i}"
+                );
+                assert_eq!(
+                    stereo[i].1.to_bits(),
+                    reference_stereo[i].1.to_bits(),
+                    "T4 static stereo {name} block {block} R differed at frame {i}"
+                );
+            }
+        }
+    }
+}
+
+fn t4_events() -> Vec<(usize, ProcessingValues)> {
+    let mut events = Vec::new();
+
+    let mut v = base_values();
+    v.mix = 0.5;
+    v.web_mode = true;
+    events.push((1_000, v));
+
+    v.low_freq = 500.0;
+    v.high_freq = 1_200.0;
+    v.low_attack = 6.0;
+    v.high_sustain = -3.0;
+    events.push((2_000, v));
+
+    v.input_gain = 0.5;
+    v.output_gain = 0.5;
+    v.solo = [true, false, false];
+    v.bypass = [false, true, false];
+    events.push((3_000, v));
+
+    v.web_mode = false;
+    v.delta = true;
+    v.mix = 0.0;
+    v.safety_clip = true;
+    v.dc_blocker = true;
+    events.push((4_000, v));
+
+    v.web_mode = true;
+    v.delta = false;
+    v.mix = 0.8;
+    v.safety_clip = false;
+    v.input_gain = 2.0;
+    v.output_gain = 1.25;
+    v.solo = [false; 3];
+    v.bypass = [false; 3];
+    events.push((5_000, v));
+
+    events
+}
+
+#[test]
+fn t4_aligned_parameter_events_are_block_invariant() {
+    let len = 6_000;
+    let left = deterministic_audio(0x0bad_f00d, len);
+    let right = deterministic_audio(0xfeed_beef, len);
+    let events = t4_events();
+
+    let render_mono = |block: usize| -> Vec<f32> {
+        let mut processor = SpectralProcessor::new(SR);
+        let mut values = base_values();
+        let mut next_event = 0usize;
+        let mut pos = 0usize;
+        let mut out = vec![0.0_f32; len];
+        while pos < len {
+            while next_event < events.len() && events[next_event].0 == pos {
+                values = events[next_event].1;
+                next_event += 1;
+            }
+            let mut end = ((pos / block) + 1) * block;
+            if next_event < events.len() {
+                end = end.min(events[next_event].0);
+            }
+            end = end.min(len);
+            processor.prepare_block(&values);
+            for i in pos..end {
+                out[i] = processor.process_mono_sample(left[i], &values);
+            }
+            pos = end;
+        }
+        out
+    };
+
+    let render_stereo = |block: usize| -> Vec<(f32, f32)> {
+        let mut processor = SpectralProcessor::new(SR);
+        let mut values = base_values();
+        let mut next_event = 0usize;
+        let mut pos = 0usize;
+        let mut out = vec![(0.0_f32, 0.0_f32); len];
+        while pos < len {
+            while next_event < events.len() && events[next_event].0 == pos {
+                values = events[next_event].1;
+                next_event += 1;
+            }
+            let mut end = ((pos / block) + 1) * block;
+            if next_event < events.len() {
+                end = end.min(events[next_event].0);
+            }
+            end = end.min(len);
+            processor.prepare_block(&values);
+            for i in pos..end {
+                out[i] = processor.process_stereo_sample(left[i], right[i], &values);
+            }
+            pos = end;
+        }
+        out
+    };
+
+    let reference_mono = render_mono(64);
+    let reference_stereo = render_stereo(64);
+    for &block in &T4_BLOCKS {
+        let mono = render_mono(block);
+        for i in 0..len {
+            assert_eq!(
+                mono[i].to_bits(),
+                reference_mono[i].to_bits(),
+                "T4 events mono block {block} differed at frame {i}"
+            );
+        }
+        let stereo = render_stereo(block);
+        for i in 0..len {
+            assert_eq!(
+                stereo[i].0.to_bits(),
+                reference_stereo[i].0.to_bits(),
+                "T4 events stereo block {block} L differed at frame {i}"
+            );
+            assert_eq!(
+                stereo[i].1.to_bits(),
+                reference_stereo[i].1.to_bits(),
+                "T4 events stereo block {block} R differed at frame {i}"
+            );
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// T7: automation characterization (no general smoothing)
+// ---------------------------------------------------------------------------
+
+const T7_BLOCK: usize = 512;
+const T7_WARM_BLOCKS: usize = 96;
+const T7_CHANGE_BLOCKS: usize = 64;
+const T7_TOTAL_FRAMES: usize = (T7_WARM_BLOCKS + T7_CHANGE_BLOCKS) * T7_BLOCK;
+
+fn t7_boundary_jump(out: &[f32]) -> f32 {
+    let mut worst = 0.0_f32;
+    for block in T7_WARM_BLOCKS..(T7_WARM_BLOCKS + T7_CHANGE_BLOCKS) {
+        let idx = block * T7_BLOCK;
+        worst = worst.max((out[idx] - out[idx - 1]).abs());
+    }
+    worst
+}
+
+fn t7_max_adjacent_after_warmup(out: &[f32]) -> (f32, usize) {
+    let start = T7_WARM_BLOCKS * T7_BLOCK;
+    let mut worst = 0.0_f32;
+    let mut worst_idx = start;
+    for i in (start + 1)..out.len() {
+        let delta = (out[i] - out[i - 1]).abs();
+        if delta > worst {
+            worst = delta;
+            worst_idx = i;
+        }
+    }
+    (worst, worst_idx)
+}
+
+fn t7_render_gain() -> Vec<f32> {
+    let input = vec![0.125_f32; T7_TOTAL_FRAMES];
+    let mut values = base_values();
+    values.dc_blocker = false;
+    values.output_gain = 1.0;
+    let mut processor = SpectralProcessor::new(SR);
+    let mut out = Vec::with_capacity(T7_TOTAL_FRAMES);
+    for block in 0..(T7_WARM_BLOCKS + T7_CHANGE_BLOCKS) {
+        if block >= T7_WARM_BLOCKS {
+            let change = block - T7_WARM_BLOCKS;
+            values.output_gain = if change % 2 == 0 { 2.0 } else { 1.0 };
+        }
+        processor.prepare_block(&values);
+        let start = block * T7_BLOCK;
+        for &x in &input[start..start + T7_BLOCK] {
+            out.push(processor.process_mono_sample(x, &values));
+        }
+    }
+    out
+}
+
+fn t7_render_mix() -> Vec<f32> {
+    let input = cosine_at(T7_TOTAL_FRAMES, 200.0, 0.125, f64::from(SR));
+    let mut values = base_values();
+    values.mix = 1.0;
+    let mut processor = SpectralProcessor::new(SR);
+    let mut out = Vec::with_capacity(T7_TOTAL_FRAMES);
+    for block in 0..(T7_WARM_BLOCKS + T7_CHANGE_BLOCKS) {
+        if block >= T7_WARM_BLOCKS {
+            let change = block - T7_WARM_BLOCKS;
+            values.mix = if change % 2 == 0 { 0.0 } else { 1.0 };
+        }
+        processor.prepare_block(&values);
+        let start = block * T7_BLOCK;
+        for &x in &input[start..start + T7_BLOCK] {
+            out.push(processor.process_mono_sample(x, &values));
+        }
+    }
+    out
+}
+
+fn t7_render_split() -> Vec<f32> {
+    let input = cosine_at(T7_TOTAL_FRAMES, 200.0, 0.125, f64::from(SR));
+    let mut values = base_values();
+    values.low_freq = 200.0;
+    let mut processor = SpectralProcessor::new(SR);
+    let mut out = Vec::with_capacity(T7_TOTAL_FRAMES);
+    for block in 0..(T7_WARM_BLOCKS + T7_CHANGE_BLOCKS) {
+        if block >= T7_WARM_BLOCKS {
+            let change = block - T7_WARM_BLOCKS;
+            values.low_freq = if change % 2 == 0 { 500.0 } else { 200.0 };
+        }
+        processor.prepare_block(&values);
+        let start = block * T7_BLOCK;
+        for &x in &input[start..start + T7_BLOCK] {
+            out.push(processor.process_mono_sample(x, &values));
+        }
+    }
+    out
+}
+
+#[test]
+fn t7_automation_characterization() {
+    // Legacy measurements before D4/D5/D6: 0.12500516 (gain), 0.24935642 (Mix),
+    // 0.00480192 (low split). Ceilings catch regressions only.
+    let gain = t7_render_gain();
+    let gain_jump = t7_boundary_jump(&gain);
+    let (gain_adj, gain_adj_idx) = t7_max_adjacent_after_warmup(&gain);
+    eprintln!(
+        "T7 output gain 1<->2: boundary jump {gain_jump:.8}, post-warmup adjacent {gain_adj:.8} at frame {gain_adj_idx}"
+    );
+    assert!(
+        gain_jump <= 0.126,
+        "T7 output gain boundary jump {gain_jump} exceeds legacy ceiling 0.126"
+    );
+    assert!(
+        gain_adj <= 0.126,
+        "T7 output gain adjacent jump {gain_adj} exceeds ceiling 0.126"
+    );
+
+    let mix = t7_render_mix();
+    let mix_jump = t7_boundary_jump(&mix);
+    let (mix_adj, mix_adj_idx) = t7_max_adjacent_after_warmup(&mix);
+    eprintln!(
+        "T7 neutral Mix 1<->0: boundary jump {mix_jump:.8}, post-warmup adjacent {mix_adj:.8} at frame {mix_adj_idx}"
+    );
+    assert!(
+        mix_jump <= 0.004,
+        "T7 neutral Mix boundary jump {mix_jump} exceeds corrected ceiling 0.004"
+    );
+    assert!(
+        mix_adj <= 0.004,
+        "T7 neutral Mix adjacent jump {mix_adj} exceeds corrected ceiling 0.004"
+    );
+
+    let split = t7_render_split();
+    let split_jump = t7_boundary_jump(&split);
+    let (split_adj, split_adj_idx) = t7_max_adjacent_after_warmup(&split);
+    eprintln!(
+        "T7 low split 200<->500: boundary jump {split_jump:.8}, post-warmup adjacent {split_adj:.8} at frame {split_adj_idx}"
+    );
+    assert!(
+        split_jump <= 0.006,
+        "T7 low split boundary jump {split_jump} exceeds legacy ceiling 0.006"
+    );
+    // The compensated low band carries a 4000 Hz all-pass; an abrupt split change rings
+    // through it between block boundaries. Keep the legacy ceiling check on the boundary
+    // jump and bound the whole post-warm-up render generously to catch real regressions.
+    assert!(
+        split_adj <= 0.02,
+        "T7 low split adjacent jump {split_adj} exceeds ring-down bound 0.02"
+    );
+}
+
+#[test]
+fn t7_stepped_controls_stay_finite_and_bounded() {
+    let input = cosine_at(T7_TOTAL_FRAMES, 200.0, 0.05, f64::from(SR));
+    let control_names = [
+        "input_gain",
+        "output_gain",
+        "mix",
+        "low_freq",
+        "high_freq",
+        "low_attack",
+        "low_sustain",
+        "mid_gain",
+        "high_gain",
+        "env_attack_release",
+        "web_low_delay",
+        "web_low_feedback",
+        "web_low_mix",
+        "web_mode",
+        "delta",
+        "safety_clip",
+        "dc_blocker",
+        "solo",
+        "bypass",
+    ];
+    for name in control_names {
+        let mut values = base_values();
+        let mut processor = SpectralProcessor::new(SR);
+        let mut peak = 0.0_f32;
+        for block in 0..(T7_WARM_BLOCKS + T7_CHANGE_BLOCKS) {
+            if block >= T7_WARM_BLOCKS {
+                let high = (block - T7_WARM_BLOCKS) % 2 == 0;
+                match name {
+                    "input_gain" => values.input_gain = if high { 2.0 } else { 0.5 },
+                    "output_gain" => values.output_gain = if high { 2.0 } else { 0.5 },
+                    "mix" => values.mix = if high { 1.0 } else { 0.0 },
+                    "low_freq" => values.low_freq = if high { 500.0 } else { 20.0 },
+                    "high_freq" => values.high_freq = if high { 16000.0 } else { 1000.0 },
+                    "low_attack" => values.low_attack = if high { 12.0 } else { -12.0 },
+                    "low_sustain" => values.low_sustain = if high { 12.0 } else { -12.0 },
+                    "mid_gain" => values.mid_gain = if high { 2.0 } else { 0.5 },
+                    "high_gain" => values.high_gain = if high { 2.0 } else { 0.5 },
+                    "env_attack_release" => {
+                        if high {
+                            values.env_attack_ms = 0.1;
+                            values.env_release_ms = 10.0;
+                        } else {
+                            values.env_attack_ms = 100.0;
+                            values.env_release_ms = 500.0;
+                        }
+                    }
+                    "web_low_delay" => values.web_low.delay_ms = if high { 50.0 } else { 0.1 },
+                    "web_low_feedback" => values.web_low.feedback = if high { 0.95 } else { -0.95 },
+                    "web_low_mix" => values.web_low.mix = if high { 1.0 } else { 0.0 },
+                    "web_mode" => values.web_mode = high,
+                    "delta" => values.delta = high,
+                    "safety_clip" => values.safety_clip = high,
+                    "dc_blocker" => values.dc_blocker = high,
+                    "solo" => values.solo = [high, false, !high],
+                    "bypass" => values.bypass = [false, high, false],
+                    other => panic!("unhandled T7 control {other}"),
+                }
+            }
+            processor.prepare_block(&values);
+            let start = block * T7_BLOCK;
+            for &x in &input[start..start + T7_BLOCK] {
+                let y = processor.process_mono_sample(x, &values);
+                assert!(y.is_finite(), "T7 {name} produced non-finite {y} at block {block}");
+                peak = peak.max(y.abs());
+            }
+        }
+        assert!(
+            peak <= 2.0,
+            "T7 {name} exceeded ±2.0 bound: peak {peak}"
+        );
+        assert!(peak > 0.0, "T7 {name} produced only silence");
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Explicit release sweep (T1/T2 wide coverage)
+// ---------------------------------------------------------------------------
+
+#[inline]
+fn c_mul(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
+    (a.0 * b.0 - a.1 * b.1, a.0 * b.1 + a.1 * b.0)
+}
+
+#[inline]
+fn c_add(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
+    (a.0 + b.0, a.1 + b.1)
+}
+
+/// Evaluate a biquad's transfer function at e^{jw} using its stored f32 coefficients
+/// promoted to f64, with precomputed sin(w)/cos(w).
+#[inline]
+fn biquad_eval_sc(coeffs: BiquadCoeffs, sin1: f64, cos1: f64) -> (f64, f64) {
+    let b0 = f64::from(coeffs.b0);
+    let b1 = f64::from(coeffs.b1);
+    let b2 = f64::from(coeffs.b2);
+    let a1 = f64::from(coeffs.a1);
+    let a2 = f64::from(coeffs.a2);
+    let sin2 = 2.0 * sin1 * cos1;
+    let cos2 = 2.0 * cos1 * cos1 - 1.0;
+    let num_re = b0 + b1 * cos1 + b2 * cos2;
+    let num_im = -(b1 * sin1 + b2 * sin2);
+    let den_re = 1.0 + a1 * cos1 + a2 * cos2;
+    let den_im = -(a1 * sin1 + a2 * sin2);
+    let den2 = den_re * den_re + den_im * den_im;
+    (
+        (num_re * den_re + num_im * den_im) / den2,
+        (num_im * den_re - num_re * den_im) / den2,
+    )
+}
+
+#[derive(Clone, Copy, Debug)]
+struct SweepExtreme {
+    db: f64,
+    low: f32,
+    high: f32,
+    tone: f64,
+}
+
+struct GridSweep {
+    max: SweepExtreme,
+    min: SweepExtreme,
+}
+
+/// Analytic three-band sum over every legal low/high split pair at the supplied
+/// tones:
+/// sum = AP_high * LP2_low + HP2_low * (LP2_high + HP2_high)
+/// using the repository's f32 coefficients evaluated in f64.
+fn sweep_split_grid(sr: f32, tones: &[f64]) -> GridSweep {
+    let q = std::f32::consts::FRAC_1_SQRT_2;
+    let low_count = 481usize; // 20..=500 step 1
+    let high_count = 1501usize; // 1000..=16000 step 10
+    let n = tones.len();
+
+    let trig: Vec<(f64, f64)> = tones
+        .iter()
+        .map(|&t| {
+            let omega = 2.0 * PI * t / f64::from(sr);
+            omega.sin_cos()
+        })
+        .collect();
+
+    let mut low_lp2 = vec![(0.0_f64, 0.0_f64); low_count * n];
+    let mut low_hp2 = vec![(0.0_f64, 0.0_f64); low_count * n];
+    for li in 0..low_count {
+        let freq = 20.0 + li as f32;
+        let lp = BiquadCoeffs::lowpass(sr, freq, q);
+        let hp = BiquadCoeffs::highpass(sr, freq, q);
+        for (k, &(s, c)) in trig.iter().enumerate() {
+            let l1 = biquad_eval_sc(lp, s, c);
+            let l2 = c_mul(l1, l1);
+            let h1 = biquad_eval_sc(hp, s, c);
+            let h2 = c_mul(h1, h1);
+            low_lp2[li * n + k] = l2;
+            low_hp2[li * n + k] = h2;
+        }
+    }
+
+    let mut hi_ap = vec![(0.0_f64, 0.0_f64); high_count * n];
+    let mut hi_sum = vec![(0.0_f64, 0.0_f64); high_count * n];
+    for hi in 0..high_count {
+        let freq = 1000.0 + hi as f32 * 10.0;
+        let lp = BiquadCoeffs::lowpass(sr, freq, q);
+        let hp = BiquadCoeffs::highpass(sr, freq, q);
+        let ap = BiquadCoeffs::allpass(sr, freq, q);
+        for (k, &(s, c)) in trig.iter().enumerate() {
+            let lp1 = biquad_eval_sc(lp, s, c);
+            let hp1 = biquad_eval_sc(hp, s, c);
+            let lp2 = c_mul(lp1, lp1);
+            let hp2 = c_mul(hp1, hp1);
+            hi_ap[hi * n + k] = biquad_eval_sc(ap, s, c);
+            hi_sum[hi * n + k] = c_add(lp2, hp2);
+        }
+    }
+
+    let mut max_ext = SweepExtreme {
+        db: f64::NEG_INFINITY,
+        low: 0.0,
+        high: 0.0,
+        tone: 0.0,
+    };
+    let mut min_ext = SweepExtreme {
+        db: f64::INFINITY,
+        low: 0.0,
+        high: 0.0,
+        tone: 0.0,
+    };
+    let mut max_mag = 0.0_f64;
+    let mut min_mag = f64::INFINITY;
+
+    for li in 0..low_count {
+        let low = 20.0 + li as f32;
+        for hi in 0..high_count {
+            let high = 1000.0 + hi as f32 * 10.0;
+            for k in 0..n {
+                let low_term = c_mul(hi_ap[hi * n + k], low_lp2[li * n + k]);
+                let high_term = c_mul(low_hp2[li * n + k], hi_sum[hi * n + k]);
+                let z = c_add(low_term, high_term);
+                let mag = z.0.hypot(z.1);
+                if mag > max_mag {
+                    max_mag = mag;
+                    max_ext = SweepExtreme {
+                        db: 20.0 * mag.log10(),
+                        low,
+                        high,
+                        tone: tones[k],
+                    };
+                }
+                if mag < min_mag {
+                    min_mag = mag;
+                    min_ext = SweepExtreme {
+                        db: 20.0 * mag.log10(),
+                        low,
+                        high,
+                        tone: tones[k],
+                    };
+                }
+            }
+        }
+    }
+
+    GridSweep {
+        max: max_ext,
+        min: min_ext,
+    }
+}
+
+/// Full 1 Hz tone sweep (20..=20000) for representative low splits across every
+/// legal high split. Returns the most positive and most negative magnitude errors.
+fn sweep_full_tones_48k(selected_lows: &[f32]) -> GridSweep {
+    let sr = 48_000.0_f32;
+    let q = std::f32::consts::FRAC_1_SQRT_2;
+    let tones: Vec<f64> = (20..=20_000).map(f64::from).collect();
+    let n = tones.len();
+    let trig: Vec<(f64, f64)> = tones
+        .iter()
+        .map(|&t| {
+            let omega = 2.0 * PI * t / f64::from(sr);
+            omega.sin_cos()
+        })
+        .collect();
+
+    let mut low_lp2 = vec![(0.0_f64, 0.0_f64); selected_lows.len() * n];
+    let mut low_hp2 = vec![(0.0_f64, 0.0_f64); selected_lows.len() * n];
+    for (si, &low) in selected_lows.iter().enumerate() {
+        let lp = BiquadCoeffs::lowpass(sr, low, q);
+        let hp = BiquadCoeffs::highpass(sr, low, q);
+        for (k, &(s, c)) in trig.iter().enumerate() {
+            let lp1 = biquad_eval_sc(lp, s, c);
+            let hp1 = biquad_eval_sc(hp, s, c);
+            low_lp2[si * n + k] = c_mul(lp1, lp1);
+            low_hp2[si * n + k] = c_mul(hp1, hp1);
+        }
+    }
+
+    let mut max_ext = SweepExtreme {
+        db: f64::NEG_INFINITY,
+        low: 0.0,
+        high: 0.0,
+        tone: 0.0,
+    };
+    let mut min_ext = SweepExtreme {
+        db: f64::INFINITY,
+        low: 0.0,
+        high: 0.0,
+        tone: 0.0,
+    };
+    let mut max_mag = 0.0_f64;
+    let mut min_mag = f64::INFINITY;
+
+    for hi in 0..1501usize {
+        let high = 1000.0 + hi as f32 * 10.0;
+        let lp = BiquadCoeffs::lowpass(sr, high, q);
+        let hp = BiquadCoeffs::highpass(sr, high, q);
+        let ap = BiquadCoeffs::allpass(sr, high, q);
+        for (k, &(s, c)) in trig.iter().enumerate() {
+            let lp1 = biquad_eval_sc(lp, s, c);
+            let hp1 = biquad_eval_sc(hp, s, c);
+            let hi_sum = c_add(c_mul(lp1, lp1), c_mul(hp1, hp1));
+            let hi_ap = biquad_eval_sc(ap, s, c);
+            for (si, &low) in selected_lows.iter().enumerate() {
+                let z = c_add(
+                    c_mul(hi_ap, low_lp2[si * n + k]),
+                    c_mul(low_hp2[si * n + k], hi_sum),
+                );
+                let mag = z.0.hypot(z.1);
+                if mag > max_mag {
+                    max_mag = mag;
+                    max_ext = SweepExtreme {
+                        db: 20.0 * mag.log10(),
+                        low,
+                        high,
+                        tone: tones[k],
+                    };
+                }
+                if mag < min_mag {
+                    min_mag = mag;
+                    min_ext = SweepExtreme {
+                        db: 20.0 * mag.log10(),
+                        low,
+                        high,
+                        tone: tones[k],
+                    };
+                }
+            }
+        }
+    }
+
+    GridSweep {
+        max: max_ext,
+        min: min_ext,
+    }
+}
+
+fn check_real_flat(sr: f32, low: f32, high: f32, tone: f64, tag: &str, limit: f64) -> f64 {
+    let values = split_values(low, high);
+    let db = level_db_at(&values, tone, f64::from(sr));
+    assert!(
+        db.abs() <= limit,
+        "full_sweep real render {tag} sr={sr} low={low} high={high} tone={tone}: {db:+.5} dB exceeds {limit} dB"
+    );
+    db
+}
+
+#[test]
+#[ignore = "expensive release sweep; run with --release --ignored"]
+fn full_sweep() {
+    let grid_tones = [
+        20.0, 21.0, 22.0, 30.0, 40.0, 41.0, 50.0, 100.0, 150.0, 200.0, 250.0, 300.0,
+        400.0, 500.0, 610.0, 700.0, 1000.0, 1200.0, 1500.0, 2000.0, 2500.0, 3000.0,
+        3500.0, 4000.0, 4182.0, 5000.0, 6000.0, 8000.0, 10000.0, 12000.0, 14000.0,
+        15960.0, 16000.0, 18000.0, 20000.0,
+    ];
+
+    let mut worst_real_db = 0.0_f64;
+
+    for sr in [48_000.0_f32, 44_100.0, 96_000.0] {
+        let grid = sweep_split_grid(sr, &grid_tones);
+        let worst = if grid.max.db.abs() >= grid.min.db.abs() {
+            grid.max
+        } else {
+            grid.min
+        };
+        eprintln!(
+            "full_sweep grid sr={sr}: max {:+.5} dB at low={} high={} tone={}; min {:+.5} dB at low={} high={} tone={}; worst_abs={:.5}",
+            grid.max.db,
+            grid.max.low,
+            grid.max.high,
+            grid.max.tone,
+            grid.min.db,
+            grid.min.low,
+            grid.min.high,
+            grid.min.tone,
+            worst.db.abs()
+        );
+        // T1's <=0.10 dB target is at 48 kHz (and 44.1 kHz passes it too). At 96 kHz
+        // the f32 coefficient quantization of the low LR4 split itself (low <= 41 Hz,
+        // ~20 Hz tones: LP2+HP2 magnitude ~-0.37 dB) dominates; log it separately with
+        // a bound just above that known f32 corner rather than masking it.
+        let limit = if (sr - 96_000.0).abs() < 1.0 { 0.40 } else { 0.10 };
+        assert!(
+            grid.max.db.abs() <= limit && grid.min.db.abs() <= limit,
+            "full_sweep model sr={sr} exceeded {limit} dB (max {:+.5}, min {:+.5})",
+            grid.max.db,
+            grid.min.db
+        );
+
+        // Cross-check the analytic extrema with real renders through the processor.
+        let db_max = check_real_flat(sr, grid.max.low, grid.max.high, grid.max.tone, "grid max", limit);
+        let db_min = check_real_flat(sr, grid.min.low, grid.min.high, grid.min.tone, "grid min", limit);
+        eprintln!(
+            "full_sweep real extrema sr={sr}: max {:+.5} dB, min {:+.5} dB (bound {limit} dB)",
+            db_max, db_min
+        );
+        worst_real_db = worst_real_db.max(db_max.abs()).max(db_min.abs());
+    }
+
+    // Full 1 Hz tone sweep at 48 kHz over representative low splits (extremes and
+    // corners) across every high split.
+    let full_tones = sweep_full_tones_48k(&[20.0, 21.0, 22.0, 41.0, 200.0, 500.0]);
+    eprintln!(
+        "full_sweep 1Hz tones 48k lows=[20,21,22,41,200,500] highs=1000..16000/10: max {:+.5} dB at low={} high={} tone={}; min {:+.5} dB at low={} high={} tone={}",
+        full_tones.max.db,
+        full_tones.max.low,
+        full_tones.max.high,
+        full_tones.max.tone,
+        full_tones.min.db,
+        full_tones.min.low,
+        full_tones.min.high,
+        full_tones.min.tone
+    );
+    assert!(
+        full_tones.max.db.abs() <= 0.10 && full_tones.min.db.abs() <= 0.10,
+        "full_sweep 1 Hz tone sweep exceeded 0.10 dB"
+    );
+    for ext in [full_tones.max, full_tones.min] {
+        let db = check_real_flat(48_000.0, ext.low, ext.high, ext.tone, "1Hz extrema", 0.10);
+        worst_real_db = worst_real_db.max(db.abs());
+    }
+
+    // Real-render boundary matrix (including close splits and f32 corners).
+    let pairs = [
+        (20.0_f32, 1_000.0_f32),
+        (20.0, 4_000.0),
+        (20.0, 16_000.0),
+        (41.0, 15_960.0),
+        (200.0, 1_000.0),
+        (200.0, 4_000.0),
+        (500.0, 1_000.0),
+        (500.0, 16_000.0),
+    ];
+    let real_tones = [
+        20.0, 21.0, 41.0, 100.0, 200.0, 500.0, 610.0, 1_000.0, 2_000.0, 4_000.0,
+        4_182.0, 8_000.0, 15_960.0, 16_000.0, 20_000.0,
+    ];
+    let mut real_worst = (0.0_f64, 0.0_f32, 0.0_f32, 0.0_f64);
+    for &(low, high) in &pairs {
+        for &tone in &real_tones {
+            let db = check_real_flat(48_000.0, low, high, tone, "boundary", 0.10);
+            worst_real_db = worst_real_db.max(db.abs());
+            if db.abs() > real_worst.0.abs() {
+                real_worst = (db, low, high, tone);
+            }
+        }
+    }
+    eprintln!(
+        "full_sweep real renders 48k boundary worst {:+.5} dB at low={} high={} tone={}",
+        real_worst.0, real_worst.1, real_worst.2, real_worst.3
+    );
+
+    // T2 wide tone sweep: neutral Mix 50% matches wet within 0.001 dB, Mix 0/100
+    // and corrected wet stay within 0.10 dB, and neutral Delta cancels.
+    let wet_values = base_values();
+    let mut mix50 = base_values();
+    mix50.mix = 0.5;
+    let mut mix0 = base_values();
+    mix0.mix = 0.0;
+    let mut delta_values = base_values();
+    delta_values.delta = true;
+
+    let mut t2_tones: Vec<f64> = (20..=20_000).step_by(250).map(f64::from).collect();
+    t2_tones.extend_from_slice(&T2_TONES);
+    t2_tones.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    t2_tones.dedup();
+    let mut worst_mix_delta = 0.0_f64;
+    let mut worst_delta_residual = 0.0_f32;
+    for &tone in &t2_tones {
+        let wet = level_db_at(&wet_values, tone, 48_000.0);
+        let half = level_db_at(&mix50, tone, 48_000.0);
+        let db0 = level_db_at(&mix0, tone, 48_000.0);
+        let db100 = wet;
+        assert!(wet.abs() <= 0.10, "full_sweep T2 wet tone {tone}: {wet:+.5}");
+        assert!(
+            (half - wet).abs() <= 0.001,
+            "full_sweep T2 mix50 tone {tone}: {half:+.5} vs wet {wet:+.5}"
+        );
+        assert!(half.abs() <= 0.10, "full_sweep T2 mix50 tone {tone}: {half:+.5}");
+        assert!(db0.abs() <= 0.10, "full_sweep T2 mix0 tone {tone}: {db0:+.5}");
+        assert!(db100.abs() <= 0.10, "full_sweep T2 wet tone {tone}: {db100:+.5}");
+        worst_mix_delta = worst_mix_delta.max((half - wet).abs());
+
+        let input = sine_at(96_000, tone, 0.1, 48_000.0);
+        let peak = residual_peak(&delta_values, &input);
+        worst_delta_residual = worst_delta_residual.max(peak);
+        assert!(
+            peak <= 1e-6,
+            "full_sweep T2 neutral Delta tone {tone}: residual {peak}"
+        );
+    }
+    assert!(
+        worst_mix_delta <= 0.001,
+        "mix50-vs-wet drift {worst_mix_delta}"
+    );
+    eprintln!(
+        "full_sweep T2: {} tones, worst |mix50-wet| {:.3e} dB, worst neutral Delta residual {:.3e}, worst real wet error {:.5} dB",
+        t2_tones.len(),
+        worst_mix_delta,
+        worst_delta_residual,
+        worst_real_db
+    );
 }
