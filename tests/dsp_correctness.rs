@@ -99,10 +99,32 @@ fn render_stereo(
 }
 
 fn level_db(values: &ProcessingValues, freq: f64) -> f64 {
+    level_db_at(values, freq, f64::from(SR))
+}
+
+fn sine_at(len: usize, freq: f64, peak: f64, sample_rate: f64) -> Vec<f32> {
+    (0..len)
+        .map(|i| {
+            let phase = 2.0 * PI * freq * i as f64 / sample_rate;
+            (peak * phase.sin()) as f32
+        })
+        .collect()
+}
+
+fn render_mono_at(values: &ProcessingValues, input: &[f32], sample_rate: f32) -> Vec<f32> {
+    let mut processor = SpectralProcessor::new(sample_rate);
+    processor.prepare_block(values);
+    input
+        .iter()
+        .map(|&sample| processor.process_mono_sample(sample, values))
+        .collect()
+}
+
+fn level_db_at(values: &ProcessingValues, freq: f64, sample_rate: f64) -> f64 {
     const DISCARD: usize = 48_000;
     const MEASURE: usize = 48_000;
-    let input = sine(DISCARD + MEASURE, freq, 0.1);
-    let output = render_mono(values, &input);
+    let input = sine_at(DISCARD + MEASURE, freq, 0.1, sample_rate);
+    let output = render_mono_at(values, &input, sample_rate as f32);
     let mut y2 = 0.0_f64;
     let mut x2 = 0.0_f64;
     for i in DISCARD..DISCARD + MEASURE {
@@ -602,4 +624,82 @@ fn t5_web_on_at_activation_and_reset_does_not_fade() {
             "reset with Web on differed at frame {i}"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// T1 (D5): wet flatness through real renders (SOUND A)
+// ---------------------------------------------------------------------------
+
+fn split_values(low_freq: f32, high_freq: f32) -> ProcessingValues {
+    let mut values = base_values();
+    values.low_freq = low_freq;
+    values.high_freq = high_freq;
+    values
+}
+
+fn measure_flat(values: &ProcessingValues, tone: f64, sample_rate: f64, label: &str) -> f64 {
+    let db = level_db_at(values, tone, sample_rate);
+    eprintln!(
+        "T1 {label} sr={sample_rate} low={} high={} tone={tone} -> {db:+.5} dB",
+        values.low_freq, values.high_freq
+    );
+    db
+}
+
+#[test]
+fn t1_wet_flatness_close_splits_and_corners() {
+    // Baseline before D5: 500/1000 at 500/610/1000 Hz = -2.75491/-3.55960/-1.08260 dB.
+    let cases: &[(f32, f32, &[f64])] = &[
+        (500.0, 1000.0, &[500.0, 610.0, 1000.0]),
+        (200.0, 4000.0, &[195.0, 200.0, 1000.0, 4000.0, 4182.0]),
+        (20.0, 1000.0, &[20.0, 500.0, 1000.0]),
+        (21.0, 1000.0, &[21.0, 500.0, 1000.0]),
+        (22.0, 4000.0, &[22.0, 1000.0, 4000.0]),
+        (41.0, 15960.0, &[41.0, 1000.0, 15960.0]),
+        (20.0, 16000.0, &[20.0, 1000.0, 16000.0]),
+        (200.0, 1000.0, &[200.0, 1000.0]),
+        (500.0, 4000.0, &[500.0, 4000.0]),
+        (200.0, 15960.0, &[200.0, 15960.0]),
+        (500.0, 16000.0, &[500.0, 16000.0]),
+    ];
+
+    let mut failures = Vec::new();
+    for &(low, high, tones) in cases {
+        let values = split_values(low, high);
+        for &tone in tones {
+            let db = measure_flat(&values, tone, 48_000.0, "fast");
+            if db.abs() > 0.10 {
+                failures.push(format!("low={low} high={high} tone={tone}: {db:+.5} dB"));
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "flatness target exceeded (|error| <= 0.10 dB):\n{}",
+        failures.join("\n")
+    );
+}
+
+#[test]
+fn t1_wet_flatness_other_sample_rates() {
+    let mut failures = Vec::new();
+    for &(sr, low, high, tones) in &[
+        (44_100.0_f64, 500.0_f32, 1000.0_f32, &[500.0, 610.0, 1000.0][..]),
+        (44_100.0, 200.0, 4000.0, &[200.0, 4000.0]),
+        (96_000.0, 500.0, 1000.0, &[500.0, 610.0, 1000.0]),
+        (96_000.0, 200.0, 4000.0, &[200.0, 4000.0]),
+    ] {
+        let values = split_values(low, high);
+        for &tone in tones {
+            let db = measure_flat(&values, tone, sr, "rate");
+            if db.abs() > 0.10 {
+                failures.push(format!("sr={sr} low={low} high={high} tone={tone}: {db:+.5} dB"));
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "flatness target exceeded at other sample rates:\n{}",
+        failures.join("\n")
+    );
 }

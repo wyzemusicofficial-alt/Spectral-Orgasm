@@ -40,7 +40,7 @@ Approved by / date = owner (this session), 2026-12-18
 | D1 invalid-sample recovery | DONE+VERIFIED | T3 5 tests pass; golden byte-identical; `cargo test` all pass |
 | D2 Web fade/clean buffers | DONE+VERIFIED | T5 4 tests pass; golden byte-identical; `cargo test` all pass |
 | D3 deterministic preset recall (P1) | DONE+VERIFIED | T6 tests in `presets.rs`: 47 balanced gestures, defaults restored, fixture unchanged |
-| D5 flat three-band sum (A) | TODO | |
+| D5 flat three-band sum (A) | DONE+VERIFIED | allpass on low band; T1 real renders: 500/1000 -0.00013/-0.00019/-0.00013 dB; worst corner 20 Hz -0.07512 dB (<=0.10); 44.1k/96k pass |
 | D4 phase-matched Mix/Delta (A) | TODO | |
 | D6 gain mute + ramp (M) | TODO | |
 | Tests T1–T9 (`tests/dsp_correctness.rs`, `rt_alloc`, fixtures) | ACTIVE | T3 done; T1/T2/T4-T9 TODO |
@@ -60,7 +60,15 @@ default), each with one balanced begin/set/end. RED first: 2 new tests failed
 (`applying_legacy_fixture_is_deterministic_p1` expected 47 gestures,
 `partial_preset_overlays_explicit_values_and_resets_omitted_keys` failed on
 normalized default check); after fix all 9 presets tests pass and the 41-key
-fixture bytes are asserted unchanged. Next: D5 flat three-band sum (SOUND A).
+fixture bytes are asserted unchanged. D5 (SOUND A) is implemented: `BiquadCoeffs::allpass` + `BiquadFilter` on the low
+band at the high split frequency (refreshed with the crossover >0.1 Hz rule and
+reset with it). f32-coefficient check against the legal high-split range
+(1k-16k) over 20 Hz-20 kHz: worst magnitude 0.000128 dB, phase 0 rad. T1 RED
+before fix (500/1000 at 500/610/1000 = -2.75491/-3.55960/-1.08260 dB); after fix
+-0.00013/-0.00019/-0.00013 dB. Worst real-render corner low=20 Hz tone=20 Hz:
+-0.07512 dB (baseline -0.07859), all cases <=0.10 dB at 48k; 44.1k/96k pass.
+Note: golden hashes intentionally change under SOUND A from here until the
+dedicated regeneration commit after D4/D6. Next: D4 phase-matched Mix/Delta (A).
 
 ## Verified / UNVERIFIED / bugs found / failed approaches
 
@@ -85,6 +93,8 @@ fixture bytes are asserted unchanged. Next: D5 flat three-band sum (SOUND A).
 - `tests/dsp_correctness.rs` (T3 tests)
 - `src/dsp/chain.rs`, `src/dsp/combfilter.rs` (D2)
 - `src/presets.rs` (D3 P1 apply + T6 tests)
+- `src/dsp/biquad.rs`, `src/dsp/crossover.rs` (D5 all-pass low compensation)
+- `tests/dsp_correctness.rs` (T1 tests)
 
 ## Gotchas
 

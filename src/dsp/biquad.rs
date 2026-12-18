@@ -95,6 +95,42 @@ impl BiquadCoeffs {
             a2: a2 / a0,
         }
     }
+
+    /// Second-order RBJ all-pass biquad.
+    #[must_use]
+    pub fn allpass(sample_rate: f32, freq: f32, q: f32) -> Self {
+        // Match the guard and clamping rules of `lowpass`/`highpass`.
+        if !sample_rate.is_finite() || sample_rate <= 0.0 || !freq.is_finite() || freq <= 0.0 {
+            return Self::default();
+        }
+
+        let freq = freq.clamp(1.0, sample_rate * 0.49);
+        let q = q.clamp(0.1, 10.0);
+
+        let omega = 2.0 * PI * freq / sample_rate;
+        let sin_omega = omega.sin();
+        let cos_omega = omega.cos();
+        let alpha = sin_omega / (2.0 * q);
+
+        let b0 = 1.0 - alpha;
+        let b1 = -2.0 * cos_omega;
+        let b2 = 1.0 + alpha;
+        let a0 = 1.0 + alpha;
+        let a1 = -2.0 * cos_omega;
+        let a2 = 1.0 - alpha;
+
+        if a0.abs() < 1e-10 {
+            return Self::default();
+        }
+
+        Self {
+            b0: b0 / a0,
+            b1: b1 / a0,
+            b2: b2 / a0,
+            a1: a1 / a0,
+            a2: a2 / a0,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -188,6 +224,19 @@ impl LinkwitzRileyFilter {
         self.hp2.set_coeffs(hp_coeffs);
     }
 
+    /// Effective cutoff after the frequency/sample-rate safeguards, matching the
+    /// value the LP/HP coefficient builders use.
+    #[must_use]
+    pub fn effective_frequency(&self) -> f32 {
+        if !self.sample_rate.is_finite() || self.sample_rate <= 0.0 {
+            return 0.0;
+        }
+        if !self.freq.is_finite() || self.freq <= 0.0 {
+            return 0.0;
+        }
+        self.freq.clamp(1.0, self.sample_rate * 0.49)
+    }
+
     pub fn set_frequency(&mut self, freq: f32) {
         // Only update if frequency changed significantly
         if (self.freq - freq).abs() > 0.1 {
@@ -235,6 +284,67 @@ mod tests {
 
         // Allow some tolerance due to phase shift
         assert!((sum - input).abs() < 0.5);
+    }
+
+    #[test]
+    fn allpass_matches_lr4_low_plus_high_sum() {
+        fn eval(coeffs: BiquadCoeffs, omega: f64) -> (f64, f64) {
+            // Return (re, im) of H(e^jw) using the f32 coefficients as stored.
+            let b0 = f64::from(coeffs.b0);
+            let b1 = f64::from(coeffs.b1);
+            let b2 = f64::from(coeffs.b2);
+            let a1 = f64::from(coeffs.a1);
+            let a2 = f64::from(coeffs.a2);
+            let (sin1, cos1) = omega.sin_cos();
+            let (sin2, cos2) = (2.0 * omega).sin_cos();
+            let num_re = b0 + b1 * cos1 + b2 * cos2;
+            let num_im = -(b1 * sin1 + b2 * sin2);
+            let den_re = 1.0 + a1 * cos1 + a2 * cos2;
+            let den_im = -(a1 * sin1 + a2 * sin2);
+            let den2 = den_re * den_re + den_im * den_im;
+            (
+                (num_re * den_re + num_im * den_im) / den2,
+                (num_im * den_re - num_re * den_im) / den2,
+            )
+        }
+        fn mul(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
+            (a.0 * b.0 - a.1 * b.1, a.0 * b.1 + a.1 * b.0)
+        }
+
+        let q = 1.0 / 2.0_f32.sqrt();
+        let sr = 48_000.0_f32;
+        let mut worst_db = 0.0_f64;
+        let mut worst_phase = 0.0_f64;
+        for &freq in &[1000.0_f32, 4000.0, 15960.0, 16000.0] {
+            let lp = BiquadCoeffs::lowpass(sr, freq, q);
+            let hp = BiquadCoeffs::highpass(sr, freq, q);
+            let ap = BiquadCoeffs::allpass(sr, freq, q);
+            for tone in (20..=20_000).step_by(17) {
+                let omega = 2.0 * std::f64::consts::PI * f64::from(tone) / f64::from(sr);
+                let lp2 = mul(eval(lp, omega), eval(lp, omega));
+                let hp2 = mul(eval(hp, omega), eval(hp, omega));
+                let sum = (lp2.0 + hp2.0, lp2.1 + hp2.1);
+                let all = eval(ap, omega);
+                let sum_mag = sum.0.hypot(sum.1);
+                let all_mag = all.0.hypot(all.1);
+                // |sum / all| in dB (all-pass magnitude is 1).
+                let db = 20.0 * (sum_mag / all_mag).log10();
+                worst_db = worst_db.max(db.abs());
+                let phase_sum = sum.1.atan2(sum.0);
+                let phase_all = all.1.atan2(all.0);
+                let mut diff = (phase_sum - phase_all).abs();
+                if diff > std::f64::consts::PI {
+                    diff = 2.0 * std::f64::consts::PI - diff;
+                }
+                worst_phase = worst_phase.max(diff);
+            }
+        }
+        eprintln!(
+            "LR4 sum vs allpass: worst magnitude {worst_db:.6} dB, worst phase {:.6} rad",
+            worst_phase
+        );
+        assert!(worst_db <= 0.001, "magnitude mismatch {worst_db} dB");
+        assert!(worst_phase <= 0.01, "phase mismatch {worst_phase} rad");
     }
 
     #[test]
