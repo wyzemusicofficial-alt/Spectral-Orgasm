@@ -41,7 +41,7 @@ Approved by / date = owner (this session), 2026-12-18
 | D2 Web fade/clean buffers | DONE+VERIFIED | T5 4 tests pass; golden byte-identical; `cargo test` all pass |
 | D3 deterministic preset recall (P1) | DONE+VERIFIED | T6 tests in `presets.rs`: 47 balanced gestures, defaults restored, fixture unchanged |
 | D5 flat three-band sum (A) | DONE+VERIFIED | allpass on low band; T1 real renders: 500/1000 -0.00013/-0.00019/-0.00013 dB; worst corner 20 Hz -0.07512 dB (<=0.10); 44.1k/96k pass |
-| D4 phase-matched Mix/Delta (A) | TODO | |
+| D4 phase-matched Mix/Delta (A) | DONE+VERIFIED | reference = raw band sum; T2: Mix50 == wet within 0.001 dB (all 18 tones), neutral Delta 0; +6 dB attack residual 5.16e-4; Mix 0/100 flat |
 | D6 gain mute + ramp (M) | TODO | |
 | Tests T1–T9 (`tests/dsp_correctness.rs`, `rt_alloc`, fixtures) | ACTIVE | T3 done; T1/T2/T4-T9 TODO |
 | Golden regen for A (dedicated commit) + ADR | TODO | |
@@ -67,8 +67,15 @@ reset with it). f32-coefficient check against the legal high-split range
 before fix (500/1000 at 500/610/1000 = -2.75491/-3.55960/-1.08260 dB); after fix
 -0.00013/-0.00019/-0.00013 dB. Worst real-render corner low=20 Hz tone=20 Hz:
 -0.07512 dB (baseline -0.07859), all cases <=0.10 dB at 48k; 44.1k/96k pass.
-Note: golden hashes intentionally change under SOUND A from here until the
-dedicated regeneration commit after D4/D6. Next: D4 phase-matched Mix/Delta (A).
+D4 (SOUND A) is implemented: `ChannelProcessor::process` returns the raw band
+reference `low + mid + high` (post-D5 compensated) as the second value instead
+of the post-DC dry signal. T2 RED first: Mix50 notches up to -29.98083 dB at 195
+and -92.62639 dB at 4182 (with D5 already applied; original prompt baseline
+-48.215/-92.548 predates D5), neutral Delta residual 0.073807 at 50 Hz. After
+fix: Mix50 == wet to <=0.001 dB for all 18 tones (e.g. 50 +0.00151, 195
+-0.00020, 4000 -0.00000, 4182 -0.00000), neutral Delta exactly 0 on tones,
+impulses and noise, +6 dB Attack delta residual 0.000516; Mix 0% flat and
+phase-shifted (not bypass). Next: D6 gain mute + ramp (GAIN M).
 
 ## Verified / UNVERIFIED / bugs found / failed approaches
 
@@ -95,6 +102,7 @@ dedicated regeneration commit after D4/D6. Next: D4 phase-matched Mix/Delta (A).
 - `src/presets.rs` (D3 P1 apply + T6 tests)
 - `src/dsp/biquad.rs`, `src/dsp/crossover.rs` (D5 all-pass low compensation)
 - `tests/dsp_correctness.rs` (T1 tests)
+- `src/dsp/chain.rs`, `tests/dsp_correctness.rs` (D4 reference + T2 tests)
 
 ## Gotchas
 

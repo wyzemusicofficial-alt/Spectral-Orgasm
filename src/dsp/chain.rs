@@ -188,7 +188,9 @@ impl ChannelProcessor {
         self.comb_dirty = false;
     }
 
-    // Returns (Wet, Dry)
+    // Returns (Wet, Reference). The reference is the phase-matched sum of the raw
+    // (unshaped, un-gained, pre-Web, pre-audition) crossover bands, so Mix and Delta
+    // stay phase-aligned with the wet path at the crossovers.
     pub fn process(&mut self, input: f32, vals: &ProcessingValues, dc_coeff: f32) -> (f32, f32) {
         // Apply input gain first, then sanitize so NaN/Inf/overflow becomes silence
         // before it can poison the DC blocker or any downstream state (0.0 * NaN is NaN).
@@ -216,6 +218,8 @@ impl ChannelProcessor {
 
         // Crossover
         let (low, mid, high) = self.crossover.process(dry);
+        // Raw band reference captured before shaping, band gain, Web or audition.
+        let reference = low + mid + high;
 
         // Transient Shaping
         let mut p_low = self
@@ -274,7 +278,7 @@ impl ChannelProcessor {
         } else {
             p_low + p_mid + p_high
         };
-        (wet, dry)
+        (wet, reference)
     }
 }
 

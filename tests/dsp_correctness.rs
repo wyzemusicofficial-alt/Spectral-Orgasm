@@ -703,3 +703,119 @@ fn t1_wet_flatness_other_sample_rates() {
         failures.join("\n")
     );
 }
+
+// ---------------------------------------------------------------------------
+// T2 (D4): phase-matched Mix and Delta
+// ---------------------------------------------------------------------------
+
+const T2_TONES: [f64; 18] = [
+    50.0, 100.0, 150.0, 175.0, 195.0, 200.0, 225.0, 250.0, 400.0, 1000.0, 2000.0,
+    3500.0, 4000.0, 4182.0, 4250.0, 4500.0, 8000.0, 16000.0,
+];
+
+fn max_abs(samples: &[f32]) -> f32 {
+    samples.iter().fold(0.0_f32, |acc, &v| acc.max(v.abs()))
+}
+
+fn residual_peak(values: &ProcessingValues, input: &[f32]) -> f32 {
+    max_abs(&render_mono_at(values, input, SR))
+}
+
+#[test]
+fn t2_neutral_mix_matches_wet_and_is_flat() {
+    let wet_values = base_values();
+    let mut mix50 = base_values();
+    mix50.mix = 0.5;
+
+    let mut failures = Vec::new();
+    for &tone in &T2_TONES {
+        let wet = level_db_at(&wet_values, tone, 48_000.0);
+        let half = level_db_at(&mix50, tone, 48_000.0);
+        eprintln!("T2 tone {tone}: wet {wet:+.5} dB, mix50 {half:+.5} dB");
+        if (half - wet).abs() > 0.001 {
+            failures.push(format!("tone {tone}: mix50 {half:+.5} vs wet {wet:+.5} dB"));
+        }
+        if half.abs() > 0.10 {
+            failures.push(format!("tone {tone}: mix50 {half:+.5} dB is not flat"));
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "Mix 50% is not phase-matched to the neutral wet path:\n{}",
+        failures.join("\n")
+    );
+
+    // Mix 0% is the crossover all-pass of the input: flat magnitude, shifted phase
+    // (not a bit-exact bypass). Mix 100% is the wet path.
+    let mut mix0 = base_values();
+    mix0.mix = 0.0;
+    let mut mix100 = base_values();
+    mix100.mix = 1.0;
+    for &tone in &[50.0, 195.0, 200.0, 1000.0, 4000.0, 4182.0, 16000.0] {
+        let db0 = level_db_at(&mix0, tone, 48_000.0);
+        let db100 = level_db_at(&mix100, tone, 48_000.0);
+        assert!(db0.abs() <= 0.10, "Mix 0% tone {tone}: {db0:+.5} dB not flat");
+        assert!(
+            db100.abs() <= 0.10,
+            "Mix 100% tone {tone}: {db100:+.5} dB not flat"
+        );
+    }
+    let input = sine(4_096, 200.0, 0.1);
+    let out = render_mono_at(&mix0, &input, SR);
+    let shifted = input
+        .iter()
+        .zip(&out)
+        .map(|(&x, &y)| (x - y).abs())
+        .fold(0.0_f32, f32::max);
+    assert!(
+        shifted > 1e-3,
+        "Mix 0% looked like a bit-exact bypass instead of the crossover all-pass (max diff {shifted})"
+    );
+}
+
+#[test]
+fn t2_neutral_delta_is_silent_but_shaping_leaves_residual() {
+    let mut delta = base_values();
+    delta.delta = true;
+
+    // Tones across the range.
+    for &tone in &T2_TONES {
+        let input = sine_at(96_000, tone, 0.1, 48_000.0);
+        let peak = residual_peak(&delta, &input);
+        assert!(
+            peak <= 1e-6,
+            "neutral Delta residual {peak} at tone {tone} Hz"
+        );
+    }
+
+    // Low-level impulses.
+    let mut impulses = vec![0.0_f32; 24_000];
+    for i in (0..impulses.len()).step_by(997) {
+        impulses[i] = if i % 2 == 0 { 1e-3 } else { -5e-4 };
+    }
+    let peak = residual_peak(&delta, &impulses);
+    assert!(peak <= 1e-6, "neutral Delta residual {peak} on impulses");
+
+    // Deterministic noise (LCG).
+    let mut seed = 0x1234_5678_u32;
+    let noise: Vec<f32> = (0..24_000)
+        .map(|_| {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            ((seed >> 8) as f32 / 16_777_215.0 - 0.5) * 0.2
+        })
+        .collect();
+    let peak = residual_peak(&delta, &noise);
+    assert!(peak <= 1e-6, "neutral Delta residual {peak} on noise");
+
+    // A non-neutral control must leave a real residual.
+    let mut boosted = delta;
+    boosted.low_attack = 6.0;
+    boosted.mid_attack = 6.0;
+    boosted.high_attack = 6.0;
+    let boosted_peak = residual_peak(&boosted, &impulses);
+    assert!(
+        boosted_peak > 1e-4,
+        "Delta with +6 dB Attack boost stayed silent ({boosted_peak})"
+    );
+    eprintln!("T2 neutral delta <= 1e-6; +6 dB attack residual peak {boosted_peak}");
+}
