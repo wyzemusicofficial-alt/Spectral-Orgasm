@@ -175,15 +175,26 @@ impl ChannelProcessor {
 
     // Returns (Wet, Dry)
     pub fn process(&mut self, input: f32, vals: &ProcessingValues, dc_coeff: f32) -> (f32, f32) {
-        let mut dry = input * vals.input_gain;
+        // Apply input gain first, then sanitize so NaN/Inf/overflow becomes silence
+        // before it can poison the DC blocker or any downstream state (0.0 * NaN is NaN).
+        let mut dry = finite_or_zero(input * vals.input_gain);
 
         // DC Blocker
         if vals.dc_blocker {
+            let (mut x1, mut y1) = self.dc_state;
+            if !x1.is_finite() || !y1.is_finite() {
+                x1 = 0.0;
+                y1 = 0.0;
+            }
             let x0 = dry;
-            let (x1, y1) = self.dc_state;
-            let y0 = x0 - x1 + dc_coeff * y1;
+            let mut y0 = x0 - x1 + dc_coeff * y1;
+            if !y0.is_finite() {
+                y0 = 0.0;
+            }
             // Denormal
-            let y0 = if y0.abs() < 1e-20 { 0.0 } else { y0 };
+            if y0.abs() < 1e-20 {
+                y0 = 0.0;
+            }
             self.dc_state = (x0, y0);
             dry = y0;
         }
@@ -447,6 +458,9 @@ fn routing_step(sample_rate: f32) -> f32 {
 /// settled values are exactly `0.0`/`1.0`.
 #[inline]
 fn approach(current: f32, target: f32, step: f32) -> f32 {
+    if !current.is_finite() {
+        return target;
+    }
     let delta = target - current;
     if delta.abs() <= step {
         target

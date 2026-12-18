@@ -124,6 +124,9 @@ impl CombFilter {
 
     #[inline]
     pub fn process(&mut self, input: f32) -> f32 {
+        // Non-finite input is treated as silence before it can enter the delay line.
+        let input = if input.is_finite() { input } else { 0.0 };
+
         // Glide the read position instead of jumping between integer offsets.
         if self.gliding {
             self.delay_current += (self.delay_target - self.delay_current) * self.delay_coeff;

@@ -117,6 +117,9 @@ impl BiquadFilter {
     #[inline]
     pub fn process(&mut self, input: f32) -> f32 {
         // Direct Form II Transposed implementation
+        if !self.z1.is_finite() || !self.z2.is_finite() {
+            self.reset();
+        }
         let output = self.coeffs.b0 * input + self.z1;
         self.z1 = self.coeffs.b1 * input - self.coeffs.a1 * output + self.z2;
         self.z2 = self.coeffs.b2 * input - self.coeffs.a2 * output;
@@ -134,7 +137,7 @@ impl BiquadFilter {
         self.z2 = flush_denormal(self.z2);
 
         // Safety check
-        if output.is_finite() {
+        if output.is_finite() && self.z1.is_finite() && self.z2.is_finite() {
             output
         } else {
             self.reset();

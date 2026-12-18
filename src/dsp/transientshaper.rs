@@ -54,7 +54,11 @@ impl EnvelopeFollower {
 
     #[inline]
     pub fn process(&mut self, input: f32) -> f32 {
-        let input_abs = input.abs();
+        // Non-finite input is treated as silence so it cannot poison the envelope.
+        let input_abs = if input.is_finite() { input.abs() } else { 0.0 };
+        if !self.envelope.is_finite() {
+            self.envelope = 0.0;
+        }
 
         let coeff = if input_abs > self.envelope {
             self.attack_coeff
@@ -62,10 +66,13 @@ impl EnvelopeFollower {
             self.release_coeff
         };
 
-        self.envelope = input_abs + coeff * (self.envelope - input_abs);
+        let mut envelope = input_abs + coeff * (self.envelope - input_abs);
+        if !envelope.is_finite() {
+            envelope = 0.0;
+        }
 
         // Safety: clamp envelope to prevent extreme values
-        self.envelope = self.envelope.clamp(0.0, 10.0);
+        self.envelope = envelope.clamp(0.0, 10.0);
         self.envelope
     }
 
@@ -142,6 +149,14 @@ impl TransientProcessor {
 
     #[inline]
     pub fn process(&mut self, input: f32, attack_db: f32, sustain_db: f32) -> f32 {
+        // Reject non-finite input: tick both envelopes with zero so they decay instead
+        // of latching NaN, and contribute silence for this sample.
+        if !input.is_finite() {
+            let _ = self.fast_envelope.process(0.0);
+            let _ = self.slow_envelope.process(0.0);
+            return 0.0;
+        }
+
         // Keep envelopes decaying during silence so the first transient after silence is correct.
         if input.abs() < 1e-10 {
             // Still tick envelopes with zero to let them decay.
@@ -222,6 +237,18 @@ mod tests {
         // Envelope should decay
         let result2 = env.process(0.0);
         assert!(result2 < result);
+    }
+
+    #[test]
+    fn envelope_rejects_non_finite_input() {
+        let mut env = EnvelopeFollower::new(48_000.0, 5.0, 50.0);
+        let poisoned = env.process(f32::NAN);
+        assert!(poisoned.is_finite(), "NaN input produced {poisoned}");
+        let recovered = env.process(0.5);
+        assert!(
+            recovered.is_finite() && recovered > 0.0,
+            "envelope stayed broken after NaN: {recovered}"
+        );
     }
 
     #[test]
