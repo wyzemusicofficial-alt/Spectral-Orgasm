@@ -15,6 +15,7 @@ use nice_plug::context::gui::ParamSetter;
 use nice_plug::prelude::{BoolParam, FloatParam, Param};
 
 use super::theme as th;
+use crate::params::format_gain_db;
 
 // ── Metrics ───────────────────────────────────────────────────────────────────
 
@@ -50,6 +51,16 @@ fn reset_to_default(setter: &ParamSetter, param: &FloatParam) {
 /// Format a FloatParam value for display with 2 decimal places.
 fn format_param_value(param: &FloatParam) -> String {
     format!("{:.2}", param.value())
+}
+
+/// Slider value readout. Gain sliders share the host formatter's true-mute rule, so the
+/// bottom of Input/Output reads `-inf` instead of `-24.00`.
+fn format_slider_value(param: &FloatParam, gain_db: bool) -> String {
+    if gain_db {
+        format_gain_db(param.value(), 2)
+    } else {
+        format_param_value(param)
+    }
 }
 
 // ── Frame-rate independent dragging ──────────────────────────────────────────
@@ -323,6 +334,9 @@ pub struct SliderConfig<'a> {
     pub param: &'a FloatParam,
     pub track_w: f32,
     pub badge_w: f32,
+    /// True for the Input/Output gain sliders, whose range minimum is true silence and
+    /// displays as `-inf`.
+    pub gain_db: bool,
 }
 
 /// Slider row laid out inside `row`: `[label][track][badge]`.
@@ -362,8 +376,7 @@ pub fn slider(
 
     if response.double_clicked() {
         reset_to_default(setter, config.param);
-    }
-    if response.dragged() {
+    } else if response.clicked() || response.dragged() {
         if let Some(pos) = response.interact_pointer_pos() {
             let t = ((pos.x - track.left()) / track.width()).clamp(0.0, 1.0);
             set_normalized(setter, config.param, t);
@@ -408,7 +421,12 @@ pub fn slider(
     );
     painter.circle_filled(handle, 2.0, th::SLIDER_HANDLE_CORE);
 
-    paint_badge(ui, badge, &format_param_value(config.param), th::NEON_BORDER);
+    paint_badge(
+        ui,
+        badge,
+        &format_slider_value(config.param, config.gain_db),
+        th::NEON_BORDER,
+    );
 }
 
 // ── Toggle button ─────────────────────────────────────────────────────────────
@@ -540,6 +558,7 @@ pub struct Row<'a> {
     pub label_w: f32,
     pub param: &'a FloatParam,
     pub badge_w: f32,
+    pub gain_db: bool,
 }
 
 /// Reserve a full-width strip and split it into three equal column rects, drawing a
@@ -613,6 +632,7 @@ pub fn slider_column(
             param: row.param,
             track_w,
             badge_w: row.badge_w,
+            gain_db: row.gain_db,
         };
         slider(
             ui,
@@ -844,7 +864,10 @@ mod tests {
     use nice_plug::plugin::PluginState;
     use nice_plug::prelude::{FloatParam, FloatRange};
 
-    use super::{KNOB_SIZE, KNOB_SPAN_PX, knob, set_normalized};
+    use super::{
+        KNOB_SIZE, KNOB_SPAN_PX, SliderConfig, format_slider_value, knob, set_normalized, slider,
+    };
+    use crate::params::GAIN_MIN_DB;
 
     /// Stand-in host that writes parameter edits straight into the parameter's own
     /// storage, exactly like the `preview` harness does.
@@ -1113,5 +1136,201 @@ mod tests {
             "double-click should reset the knob to its default, got {}",
             param.value()
         );
+    }
+
+    // ── Slider interaction ──────────────────────────────────────────────────
+
+    const SLIDER_LABEL_W: f32 = 56.0;
+    const SLIDER_TRACK_W: f32 = 200.0;
+    const SLIDER_BADGE_W: f32 = 62.0;
+
+    fn slider_row_rect() -> Rect {
+        Rect::from_min_size(Pos2::new(10.0, 100.0), Vec2::new(360.0, 22.0))
+    }
+
+    fn slider_track_x(norm: f32) -> f32 {
+        let row = slider_row_rect();
+        row.left() + SLIDER_LABEL_W + 8.0 + norm * SLIDER_TRACK_W
+    }
+
+    /// Run one frame of a window containing only the slider under test.
+    fn run_slider_frame(
+        ctx: &egui::Context,
+        host: &GuiContext,
+        param: &FloatParam,
+        gain_db: bool,
+        events: Vec<Event>,
+        time: f64,
+    ) {
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::splat(400.0))),
+            time: Some(time),
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            let setter = host.param_setter();
+            let config = SliderConfig {
+                label: "Test",
+                label_w: SLIDER_LABEL_W,
+                param,
+                track_w: SLIDER_TRACK_W,
+                badge_w: SLIDER_BADGE_W,
+                gain_db,
+            };
+            slider(
+                ui,
+                slider_row_rect(),
+                Id::new("test-slider"),
+                &config,
+                &setter,
+                Color32::WHITE,
+            );
+        });
+        output.textures_delta.clear();
+    }
+
+    fn setup_slider() -> (egui::Context, GuiContext, FloatParam) {
+        let ctx = egui::Context::default();
+        let host = GuiContext::new(Arc::new(TestHost));
+        let param = FloatParam::new(
+            "Test",
+            0.5,
+            FloatRange::Linear {
+                min: 0.0,
+                max: 1.0,
+            },
+        );
+
+        // First frame registers the slider rect with egui's hit tester.
+        run_slider_frame(&ctx, &host, &param, false, vec![], 10.0);
+        set_normalized(&host.param_setter(), &param, 0.9);
+        assert!((param.value() - 0.9).abs() < 1e-4, "setup: move off default");
+
+        (ctx, host, param)
+    }
+
+    fn slider_click(
+        ctx: &egui::Context,
+        host: &GuiContext,
+        param: &FloatParam,
+        pos: Pos2,
+        press_time: f64,
+    ) {
+        run_slider_frame(
+            ctx,
+            host,
+            param,
+            false,
+            vec![
+                Event::PointerMoved(pos),
+                button_event(pos, egui::PointerButton::Primary, true),
+            ],
+            press_time,
+        );
+        run_slider_frame(
+            ctx,
+            host,
+            param,
+            false,
+            vec![button_event(pos, egui::PointerButton::Primary, false)],
+            press_time + 0.016,
+        );
+    }
+
+    #[test]
+    fn slider_click_jumps_to_pointer_position() {
+        let (ctx, host, param) = setup_slider();
+        let pos = Pos2::new(slider_track_x(0.25), slider_row_rect().center().y);
+
+        slider_click(&ctx, &host, &param, pos, 10.016);
+
+        assert!(
+            (param.value() - 0.25).abs() < 1e-3,
+            "click on the track should jump to the clicked position, got {}",
+            param.value()
+        );
+    }
+
+    #[test]
+    fn slider_drag_follows_pointer() {
+        let (ctx, host, param) = setup_slider();
+        let cy = slider_row_rect().center().y;
+        let start = Pos2::new(slider_track_x(0.25), cy);
+        let end = Pos2::new(slider_track_x(0.75), cy);
+
+        run_slider_frame(
+            &ctx,
+            &host,
+            &param,
+            false,
+            vec![
+                Event::PointerMoved(start),
+                button_event(start, egui::PointerButton::Primary, true),
+            ],
+            10.016,
+        );
+        run_slider_frame(
+            &ctx,
+            &host,
+            &param,
+            false,
+            vec![Event::PointerMoved(end)],
+            10.032,
+        );
+        assert!(
+            (param.value() - 0.75).abs() < 1e-3,
+            "dragging should follow the pointer, got {}",
+            param.value()
+        );
+
+        run_slider_frame(
+            &ctx,
+            &host,
+            &param,
+            false,
+            vec![button_event(end, egui::PointerButton::Primary, false)],
+            10.048,
+        );
+        assert!(
+            (param.value() - 0.75).abs() < 1e-3,
+            "releasing a drag should not jump, got {}",
+            param.value()
+        );
+    }
+
+    #[test]
+    fn slider_double_click_resets_to_default() {
+        let (ctx, host, param) = setup_slider();
+        let pos = Pos2::new(slider_track_x(0.25), slider_row_rect().center().y);
+
+        // First click jumps to the pointer (0.25), then a quick second click resets.
+        slider_click(&ctx, &host, &param, pos, 10.016);
+        slider_click(&ctx, &host, &param, pos, 10.1);
+
+        assert!(
+            (param.value() - 0.5).abs() < 1e-4,
+            "double-click should reset the slider to its default, got {}",
+            param.value()
+        );
+    }
+
+    #[test]
+    fn slider_gain_badge_uses_inf_at_minimum() {
+        let host = GuiContext::new(Arc::new(TestHost));
+        let param = FloatParam::new(
+            "Gain",
+            0.0,
+            FloatRange::Linear {
+                min: GAIN_MIN_DB,
+                max: 24.0,
+            },
+        );
+
+        assert_eq!(format_slider_value(&param, true), "0.00");
+        set_normalized(&host.param_setter(), &param, 0.0);
+        assert!(param.value() == GAIN_MIN_DB);
+        assert_eq!(format_slider_value(&param, true), "-inf");
+        assert_eq!(format_slider_value(&param, false), "-24.00");
     }
 }

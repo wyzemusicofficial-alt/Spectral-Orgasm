@@ -30,14 +30,19 @@ pub fn gain_db_to_linear(db: f32) -> f32 {
     }
 }
 
+/// Format a gain in dB for display. The range minimum is the true mute (`-inf`) in both
+/// the host value formatter and the plugin editor's value badges; other values keep a
+/// fixed-decimal readout.
+pub fn format_gain_db(value: f32, decimals: usize) -> String {
+    if value == GAIN_MIN_DB {
+        "-inf".to_string()
+    } else {
+        format!("{value:.decimals$}")
+    }
+}
+
 fn gain_db_formatter() -> Arc<dyn Fn(f32) -> String + Send + Sync> {
-    Arc::new(|value| {
-        if value == GAIN_MIN_DB {
-            "-inf".to_string()
-        } else {
-            format!("{value:.1}")
-        }
-    })
+    Arc::new(|value| format_gain_db(value, 1))
 }
 
 type GainDbParser = Arc<dyn Fn(&str) -> Option<f32> + Send + Sync>;
@@ -515,5 +520,14 @@ mod tests {
             10.0_f32.powf(just_above / 20.0)
         );
         assert!(gain_db_to_linear(just_above) > 0.0);
+    }
+
+    #[test]
+    fn format_gain_db_shares_the_mute_rule() {
+        assert_eq!(format_gain_db(GAIN_MIN_DB, 1), "-inf");
+        assert_eq!(format_gain_db(GAIN_MIN_DB, 2), "-inf");
+        assert_eq!(format_gain_db(-23.99, 2), "-23.99");
+        assert_eq!(format_gain_db(0.0, 1), "0.0");
+        assert_eq!(format_gain_db(24.0, 2), "24.00");
     }
 }
