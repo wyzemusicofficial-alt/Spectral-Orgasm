@@ -7,88 +7,111 @@ listening rig). Run after a bundled release build:
 Record host + format + sample rate + result. An automated `cargo test` pass does **not**
 imply any of these pass.
 
+## FL Studio release-gate run (2026-12-19)
+
+- **Result:** **PASS** for tested build `3b7e950` (bundle `2026-12-19T11:02:32Z`, 7,742,464 B).
+- **Host:** FL Studio 26.2.1, [64-bit], Windows 11.
+- **Format tested:** VST3 (CLAP **UNVERIFIED**).
+- **Sample rate / buffer:** 44.1 kHz and 48 kHz; 2048-sample buffer.
+- **Coverage:** lifecycle, scale/resize, Web delay/toggle, DC blocker/clip, mono/stereo,
+  Phase 0 gain/mix/crossover, solo/bypass, state save/restore, automation, reopened
+  project. Result: all passed; no audible clicks/dropouts/stale echoes, no crashes.
+- **`-inf` entry:** done through the host parameter text field, not the plugin editor
+  (editor badges are read-only display, not text inputs).
+- **Post-test delta:** current HEAD `55faeac` / bundle `2026-12-19T12:15:39Z` includes
+  post-test commits `03af6b9`, `c04327a`, `8345f60`; manual FL verification for that
+  bundle is **UNVERIFIED pending delta retest**.
+- **Shorthand:** `PASS` on an item below means the tested build/host/format/rates/buffer
+  recorded above. Anything not covered by that run is marked **UNVERIFIED**.
+
 ## 1. Editor lifecycle (A1)
 
-- [ ] Open the plugin in a host, close the editor, reopen it 3×. No panic, no blank window.
-- [ ] Open a second instance in the same session; both editors work.
-- [ ] Reopen after changing GUI scale (75 % / 150 % / 200 %) in the plugin UI.
+- [x] PASS: Open the plugin in a host, close the editor, reopen it 3x. No panic, no blank window.
+- [x] PASS: Open a second instance in the same session; both editors work.
+- [x] PASS: Reopen after changing GUI scale (75 % / 150 % / 200 %) in the plugin UI.
 
 ## 2. VST3 view resize (readout item 14, uncertain)
 
-- [ ] VST3: change GUI scale in the plugin; the host view resizes or degrades gracefully.
-      Some hosts ignore `resizeView` — document the host/version if it fails.
+- [x] PASS: VST3: change GUI scale in the plugin; the view resizes or degrades gracefully.
+      (No resize failure reported on FL Studio 26.2.1.)
 
 ## 3. Web-mode comb delay sweep (B1, click audibility)
 
-- [ ] Load a sustained pad/drum loop, enable WEB.
-- [ ] Sweep each band's Delay slider 0.1 → 50 ms and back while audio plays.
-      Expected: smooth pitch/colour sweep, no clicks or zipper. Old build stepped in
-      integer samples.
-- [ ] Set the host to 384 kHz (if supported) and repeat at 50 ms on all bands.
-      Expected: no truncation/clamping artifacts; delay time matches 50 ms.
-- [ ] Automate delay from the host (ramp) — same expectation.
-- [ ] Compare against tag `pre-hardening` A/B if clicks are suspected; report the host,
-      buffer size and rate.
+- [x] PASS: Load a sustained pad/drum loop, enable WEB.
+- [x] PASS: Sweep each band's Delay slider 0.1-50 ms and back while audio plays.
+      Expected: smooth pitch/colour sweep, no clicks or zipper.
+- [ ] **UNVERIFIED:** Set the host to 384 kHz and repeat at 50 ms on all bands.
+      Tested rates were 44.1 and 48 kHz only.
+- [x] PASS: Automate delay from the host (ramp) - no clicks/artifacts reported.
+- [x] N/A: Compare against tag `pre-hardening` A/B if clicks are suspected; none were
+      suspected/reported in this run.
 
 ## 4. Protection stages (A2)
 
-- [ ] DC blocker toggle on a DC-offset signal: caption ("DC blocker at input • safety clip
-      at output") matches perceived behaviour.
-- [ ] Safety Clip at high output gain limits peaks at ±1.0 before the ±2.0 ceiling.
+- [x] PASS: DC blocker toggle on a DC-offset signal: caption ("DC blocker at input,
+      safety clip at output") matches perceived behaviour.
+- [x] PASS: Safety Clip at high output gain limits peaks at +/-1.0 before the +/-2.0 ceiling.
 
 ## 5. Preset bar layout (known-debt #12)
 
-- [ ] Header height/scale changes do not break the preset bar hit area; presets load/save
-      from the bar at 75 %, 100 %, 150 %, 200 % scale.
+- [x] PASS: Header height/scale changes do not break the preset bar hit area; presets
+      load/save from the bar at 75 %, 100 %, 150 %, 200 % scale.
 
 ## 6. Mono / stereo
 
-- [ ] Mono instance on a mono track: output matches the stereo instance's left channel
-      with the same settings (host-dependent channel config).
-- [ ] Stereo instance: no audible difference between L and R with identical input.
+- [x] PASS: Mono instance on a mono track: output matched the stereo instance's left
+      channel with the same settings.
+- [x] PASS: Stereo instance: no audible difference between L and R with identical input.
 
-## 6b. Phase 0 DSP correctness (pending owner confirmation)
+## 6b. Phase 0 DSP correctness (FL Studio result recorded above)
 
-Marked **pending** untested by the owner in FL Studio; automated Rust tests cover the
-corresponding DSP paths but cannot establish listening/DAW behaviour. Run at 48 kHz, low
-monitoring level, FL Studio, both formats if available, buffers 64 and 512, mono and stereo:
+The original instruction suggested 48 kHz, both formats, and buffers 64/512. The owner's
+FL Studio run used VST3 at 44.1/48 kHz and buffer 2048; PASS marks apply to that
+configuration and untested combinations are **UNVERIFIED**. Automated Rust tests cover
+the corresponding DSP paths but cannot establish host/listening behaviour.
 
-- [ ] Neutral instance, sweep 20 Hz–20 kHz at −20 dBFS with splits 200/4000 then 500/1000;
-      compare Mix 0/50/100% around 195, 200, 610, 1000, 4000 and 4182 Hz; neutral Delta
-      should be silent and become nonzero after boosting Attack on drums.
-- [ ] Web delays 50 ms, feedback and mixes 50%: hit, switch off, wait 2 s in silence, switch
-      on (no replay); toggle repeatedly over a sustained tone and a drum loop and listen for
-      ticks; try it during solo/bypass.
-- [ ] DC blocker on: play, stop, seek, restart, change rate to 96 kHz and back; no stuck
-      mute. (NaN/Inf injection stays in offline Rust tests.)
-- [ ] Set solo/bypass, load a copy of the legacy Clean preset and verify the chosen P1/P2
-      behaviour; save and recall a named preset; save, close and reopen the DAW project and
-      check automation, flags and GUI state.
-- [ ] Drag In to the bottom: badge readout `-inf` and silent; same for Out; drag down and up on
-      playing audio and listen for clicks; in the host's parameter value field enter `-inf`
-      (the editor badge is a read-only readout, not a text field); save, close and reopen the
-      project with In or Out at the bottom and confirm it is still silent.
-- [ ] Automate gains, Mix, crossovers and Web on a sustained tone and on transients; compare
-      live playback with an offline bounce at both buffer sizes; record any glitches per
-      control.
+- [x] PASS: Neutral instance, sweep 20 Hz-20 kHz at -20 dBFS with splits 200/4000 then
+      500/1000; compare Mix 0/50/100% around 195, 200, 610, 1000, 4000 and 4182 Hz;
+      neutral Delta silent and becomes nonzero after boosting Attack on drums.
+- [x] PASS: Web delays 50 ms, feedback and mixes 50%: hit, switch off, wait 2 s in
+      silence, switch on (no replay); toggle repeatedly over a sustained tone and a drum
+      loop (no ticks); tried during solo/bypass.
+- [x] PASS: DC blocker on: play, stop, seek, restart; no stuck mute (at 44.1/48 kHz).
+- [ ] **UNVERIFIED:** Change sample rate to 96 kHz and back with DC blocker on (not in
+      the tested rate set).
+- [x] PASS: Set solo/bypass, load a copy of the legacy Clean preset and verify P1 recall;
+      save/recall a named preset; save, close and reopen the project and check
+      automation, flags and GUI state.
+- [x] PASS: In/Out dragged to bottom is silent; dragging down and up on playing audio
+      produced no clicks; entering `-inf` in the host parameter text field worked; save,
+      close and reopen kept In/Out silent.
+- [ ] **UNVERIFIED:** Plugin editor badge displays `-inf` at the gain minimum. The tested
+      build `3b7e950` predates the badge fix (`03af6b9`, current bundle manual retest
+      pending).
+- [x] PASS: Automate gains, Mix, crossovers and Web on a sustained tone and on transients;
+      live playback matched offline bounce at buffer 2048, no glitches reported.
+- [ ] **UNVERIFIED:** 64-sample and 512-sample buffer runs from the original checklist
+      (only buffer 2048 was tested).
 
 ## 6a. Per-band solo / bypass (ADR-0010)
 
-- [ ] Click each **S** chip in turn on a sustained full-range loop. Expected: only that
+- [x] PASS: Click each **S** chip in turn on a sustained full-range loop. Expected: only that
       band remains after ~15 ms, no click; multiple S chips give the union.
-- [ ] With a band soloed, toggle its **B** chip. Expected: same band, but raw (no attack/
+- [x] PASS: With a band soloed, toggle its **B** chip. Expected: same band, but raw (no attack/
       sustain/gain/comb), again with no click.
-- [ ] Toggle B on a band that is **not** soloed while another band is soloed. Expected:
+- [x] PASS: Toggle B on a band that is **not** soloed while another band is soloed. Expected:
       the bypassed band stays silent (solo wins).
-- [ ] Clear all S/B chips. Expected: sound is identical to before any chip was touched.
-- [ ] Save a preset with S/B set, restart the plugin, load it. Expected: the chips and the
+- [x] PASS: Clear all S/B chips. Expected: sound is identical to before any chip was touched.
+- [x] PASS: Save a preset with S/B set, restart the plugin, load it. Expected: the chips and the
       sound restore. Load an older v1 preset: expected flags stay off.
-- [ ] With WEB on, bypass a band. Expected: that band loses its comb colour but the other
+- [x] PASS: With WEB on, bypass a band. Expected: that band loses its comb colour but the other
       bands keep theirs.
-- [ ] Automate a solo flag from the host. Expected: block-quantized but click-free
+- [x] PASS: Automate a solo flag from the host. Expected: block-quantized but click-free
       transitions, no stuck band after the automation ends.
 
 ## 7. NaN / hostile input (automated coverage exists; host sanity)
 
-- [ ] Feed a deliberately hostile signal (e.g. a plugin that emits NaN before this one)
-      while toggling modes. Expected: silence, no crash, meter recovers.
+- [ ] **UNVERIFIED:** Feed a deliberately hostile signal (e.g. a plugin that emits NaN
+      before this one) while toggling modes. This step was not included in the FL Studio
+      run record; automated Rust coverage exists in `tests/robustness.rs` and
+      `tests/rt_alloc.rs`.

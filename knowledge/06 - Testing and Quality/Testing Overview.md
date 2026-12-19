@@ -2,8 +2,8 @@
 title: Testing Overview
 role: quality
 verification: verified
-verified_on: 2026-12-18
-test_run: "2026-12-18 - cargo test PASS: 71 passed, 0 failed, 3 ignored (rustc 1.99.1, x86_64-pc-windows-msvc)"
+verified_on: 2026-12-19
+test_run: "2026-12-19 - cargo test PASS: 77 passed, 0 failed, 3 ignored (rustc 1.99.1, x86_64-pc-windows-msvc)"
 bench_run: "2026-12-18 - 13 criterion cases; full stereo 298.59 ns, web 317.53 ns, full chain 122.39 ns (docs/bench_after.md)"
 sources: [src/dsp/, src/presets.rs, src/gui/, src/params.rs, tests/, benches/, .github/workflows/]
 ---
@@ -11,7 +11,7 @@ sources: [src/dsp/, src/presets.rs, src/gui/, src/params.rs, tests/, benches/, .
 # Testing Overview
 
 What test coverage exists, what it proves, and what it doesn't. Verified against source
-**2026-12-18**. `cargo test` on this machine: **71 passed, 0 failed, 3 ignored** (the
+**2026-12-19**. `cargo test` on this machine: **77 passed, 0 failed, 3 ignored** (the
 ignored tests are the golden/fixture generators and the expensive release `full_sweep`).
 
 ## Unit tests (inline `#[cfg(test)]`, `cargo test --lib`)
@@ -20,11 +20,11 @@ ignored tests are the golden/fixture generators and the expensive release `full_
 |---|---|---|
 | `dsp::transientshaper` | `test_envelope_follower`, `test_transient_processor`, `envelope_rejects_non_finite_input` | impulse raises/decays the envelope; silence → 0; `process(1.0, 6 dB, 0)` ≤ 0.9; non-finite guard |
 | `dsp::biquad` | 3 | `test_linkwitz_riley_flat_response`, `test_biquad_stability`, `allpass_matches_lr4_low_plus_high_sum`; LR4 sum flatness; 10 000 LP samples stay finite; low-band all-pass compensation |
-| `dsp::combfilter` | 8 | impulse/finite output, no runaway, fractional interpolation, glide on delay change, 384 kHz max delay, rate-change delay preservation, invalid input, 384 kHz glide termination |
+| `dsp::combfilter` | 9 | impulse/finite output, no runaway, fractional interpolation, glide on delay change, 384 kHz max delay, rate-change delay preservation, invalid input, 384 kHz glide termination, invalidated history matches fresh zeroed comb at 44.1/48/96/384 kHz |
 | `dsp::chain` | 6 | neutral routing keeps original sum; all 8 solo masks; bypass/solo precedence; ramp linearity + endpoint snapping; click bound; gain ramp exact endpoint |
-| `params` | 2 | text round-trip for all 37 float params × 101 steps; gain `-inf`/`mute`/`off` parsing and near-min value |
+| `params` | 3 | text round-trip for all 37 float params x 101 steps; gain `-inf`/`mute`/`off` parsing and near-min value; shared gain formatter `-inf` mute rule |
 | `presets` | 9 (+1 ignored) | JSON round-trip, filename sanitization, Clean == factory defaults, Clean JSON, seed-once/never-overwrite, pre-hardening v1 fixture, solo/bypass flag persistence, deterministic P1 recall (47 balanced gestures), partial overlay/reset |
-| `gui::widgets` | 4 | drag changes the knob; right-click / double-click reset; right-drag does not move it |
+| `gui::widgets` | 8 | knob drag/right-click/double-click/shift; slider click-jump, drag follow, double-click reset and `-inf` gain badge formatting |
 | `gui::settings` | 5 | round-trip, missing file default, malformed file rejected, scale clamped, out-of-range clamp |
 | `gui::analyzer` | 1 | real `BiquadCoeffs` LR4 curve −6.02 dB at cutoff, ~24 dB/oct, flat three-band sum |
 | `spectrum` | 2 | ring order of most-recent samples; no spectrum before the window fills |
@@ -51,15 +51,18 @@ Mix 50% 298.16 ns, Delta 298.19 ns, muted gain 102.47 ns, active gain ramp 136.9
 - **Host wrapper not covered by the RT test** — `tests/rt_alloc.rs` exercises
   `SpectralProcessor`, not the nice-plug `Buffer` iteration and rtrb push in
   `SpectralOrgasm::process()`.
-- **No DAW/plugin-load smoke test by an agent** — FL Studio load is only observed through
-  owner screenshots. `clap-validator` is run manually (green as of 2026-12-14: 33/0/0/11).
-- **GUI interactions beyond knobs** - analyzer drag clamps, preset-bar clicks and the S/B
-  chips have no automated interaction test; `MANUAL_TESTS.md` covers the S/B chips.
+- **Owner manual FL Studio gate passed (2026-12-19)** for tested build `3b7e950` / VST3
+  bundle `2026-12-19T11:02:32Z` at 44.1/48 kHz, buffer 2048; CLAP, 384 kHz, 64/512 buffers,
+  96 kHz step, §7 hostile input and the current post-review bundle remain UNVERIFIED.
+  `clap-validator` is run manually (green for current bundle: 33/0/0/11).
+- **GUI interactions beyond knobs** - slider click/drag/double-click and `-inf` badge have
+  egui tests; analyzer drag clamps, preset-bar clicks and the S/B chips remain manual/manual
+  coverage in `MANUAL_TESTS.md`.
 - **Host `ParamSetter` wiring in presets** - `src/presets.rs` tests deterministic P1
   apply (47 balanced begin/set/end gestures) through a fake `ParamSetter`, and flag
   round-trip at the JSON layer; the real GUI-to-host callback path remains a manual test.
-- **CI** runs build/test/bench-compile/clippy on Windows (`.github/workflows/ci.yml`) but
-  not clap-validator or the macOS workflow.
+- **CI** runs fmt/build/test/bench-compile/clippy on Windows (`.github/workflows/ci.yml`)
+  but not clap-validator or the macOS workflow.
 
 ## How to run
 
@@ -70,18 +73,18 @@ cargo test --release --test dsp_correctness full_sweep -- --ignored --nocapture
 cargo bench                # criterion (see [[Benchmarks]])
 ```
 
-## Test run record (2026-12-18)
+## Test run record (2026-12-19)
 
 Environment: Rust **1.99.1**, target `x86_64-pc-windows-msvc`.
 
 ```
 cargo test
-running 44 tests   (lib; 43 pass, 1 ignored fixture generator)
+running 50 tests   (lib; 49 pass, 1 ignored fixture generator)
 running 24 tests   (dsp_correctness; 23 pass, 1 ignored full_sweep)
 running 2 tests    (golden; 1 pass, 1 ignored generator)
 running 2 tests    (robustness; 2 pass)
 running 2 tests    (rt_alloc; 2 pass)
-test result: ok. 71 passed; 0 failed; 3 ignored
+test result: ok. 77 passed; 0 failed; 3 ignored
 ```
 
 The explicit release sweep `cargo test --release --test dsp_correctness full_sweep --

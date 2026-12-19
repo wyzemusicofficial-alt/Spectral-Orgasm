@@ -31,7 +31,10 @@ sources: [PROMPT_FOR_NEXT_AGENT.md, gui_redesign2.md, target/, installer_output/
 > (`-inf`) with a shared 10 ms ramp, 10 ms Web fade + clean comb buffers, deterministic
 > P1 preset recall, and invalid-sample recovery. Golden hashes regenerated in a dedicated
 > commit; `cargo test`: **71 passed / 0 failed / 3 ignored**. Next DSP work (soft-limiter
-> phase) is intentionally paused pending owner FL Studio checks in `MANUAL_TESTS.md` §6b.
+> phase) is intentionally paused; owner FL Studio manual testing passed on 2026-12-19 for
+> tested build `3b7e950` (44.1/48 kHz, buffer 2048, VST3; see `MANUAL_TESTS.md`), while the
+> current post-review bundle's manual delta retest remains UNVERIFIED. Soft-limiter work
+> has not started.
 
 > **Post-Phase-0 review fixes - 2026-12-19.** `docs/overview/` review actions applied:
 > O(1) comb history invalidation replaces the Web-off full-buffer clear

@@ -31,6 +31,25 @@ Approved by / date = owner (this session), 2026-12-18
   same IDs/range; no new params.
 - Web switching (D2) approved as W1: no `WEB: VETO`.
 
+## Human release-gate evidence (owner, 2026-12-19)
+
+- **Result: PASS** for tested build **`3b7e950`**, VST3, bundle timestamp
+  `2026-12-19T11:02:32Z` (7,742,464 B).
+- **Host / environment:** FL Studio 26.2.1, [64-bit], Windows 11.
+- **Rates / buffer:** 44.1 kHz and 48 kHz; 2048-sample buffer.
+- **Scope:** `MANUAL_TESTS.md` covered in full per owner record: lifecycle, scale/resize,
+  Web delay/toggle, DC blocker/clip, mono/stereo, Phase 0 gain/mix/crossover, solo/bypass,
+  state save/restore, automation and reopened project. All passed; no audible clicks,
+  dropouts or stale echoes; no crashes.
+- **Host `-inf` entry:** done in the host parameter text field; editor badges are read-only
+  display, not text inputs.
+- **UNVERIFIED / not tested:** CLAP format; 384 kHz Web delay check; 64/512-sample buffers;
+  96 kHz DC-blocker rate-change step; §7 hostile/NaN host input; `-inf` editor badge on
+  the current bundle (post-test `03af6b9`).
+- **Post-test delta:** current HEAD `55faeac` / bundle `2026-12-19T12:15:39Z` includes
+  `03af6b9` (GUI), `c04327a` (O(1) comb invalidation), `ee2c1ef`/`8345f60` (tests/fmt).
+  Manual FL verification for the current bundle is **UNVERIFIED pending delta retest**.
+
 ## Step checklist
 
 | Step | Status | Evidence |
@@ -45,16 +64,26 @@ Approved by / date = owner (this session), 2026-12-18
 | D6 gain mute + ramp (M) | DONE+VERIFIED | gain min true mute, formatter/parser, 10ms shared ramp; T9 pass; extra gain hashes match bb0528d worktree capture |
 | Tests T1–T9 (`tests/dsp_correctness.rs`, `rt_alloc`, fixtures) | DONE+VERIFIED | T1/T2/T3/T4/T5/T7/T9 pass; `full_sweep` release 5.56s pass; T6 presets pass; T8 rt_alloc 2 tests 0 alloc; benches added |
 | Golden regen for A (dedicated commit) + ADR | DONE+VERIFIED | 704 non-silence hashes changed, 176 silence hashes identical; regen committed separately; ADR-0011 added |
-| Docs sync + `NEXT_MEGAPROMPT.md` addendum + `MANUAL_TESTS.md` | DONE+VERIFIED | `PROGRESS.md`, `MANUAL_TESTS.md` §6b (pending owner checks), 15 vault notes, ADR index; `docs/NEXT_MEGAPROMPT.md:272` addendum; `docs/bench_after.md` Phase 0 gate section; `git diff --check` exit 0 |
-| Release gates: test, clippy, bench, bundle, clap-validator, preview | DONE+VERIFIED | `cargo check --all-targets` pass; `cargo clippy --all-targets -- -D warnings` pass; `cargo test` 71 passed / 0 failed / 3 ignored; release `full_sweep` 1 passed; bench `--no-run` pass; `cargo bench` pass (full stereo 324.65 ns / web 346.19 ns / chain 129.70 ns; see `docs/bench_after.md`); bundle both artifacts fresh 2026-12-19 10:57:12Z 7742464 B; clap-validator 33/0/0/11; preview alive >12 s then stopped; gates executed on code tip `8b6e425`; docs-only commits through `e299e27` |
+| Docs sync + `NEXT_MEGAPROMPT.md` addendum + `MANUAL_TESTS.md` | DONE+VERIFIED | `PROGRESS.md`, `MANUAL_TESTS.md` §6b (owner FL run recorded 2026-12-19), 15 vault notes, ADR index; `docs/NEXT_MEGAPROMPT.md:272` addendum; `docs/bench_after.md` Phase 0 gate section; `git diff --check` exit 0 |
+| Phase 0 release gates: test, clippy, bench, bundle, clap-validator, preview | DONE+VERIFIED | At Phase 0 code tip `8b6e425` (docs-only through `e299e27`): `cargo check --all-targets` pass; `cargo clippy --all-targets -- -D warnings` pass; `cargo test` 71 passed / 0 failed / 3 ignored; release `full_sweep` 1 passed; bench `--no-run` pass; `cargo bench` pass (full stereo 324.65 ns / web 346.19 ns / chain 129.70 ns; see `docs/bench_after.md`); bundle both artifacts fresh 2026-12-19 10:57:12Z 7742464 B; clap-validator 33/0/0/11; preview alive >12 s then stopped |
+| Owner FL Studio manual release gate | PASS (tested build `3b7e950`) | 2026-12-19: FL Studio 26.2.1 [64-bit], Windows 11, VST3, 44.1/48 kHz, buffer 2048; recorded in `MANUAL_TESTS.md`; current `55faeac` bundle manual retest **UNVERIFIED** |
+| Post-Phase-0 overview review + current gates | DONE+VERIFIED (automated); manual current bundle UNVERIFIED | `03af6b9` GUI `-inf`/click-jump, `c04327a` O(1) comb invalidation + ADR-0012, `ee2c1ef` rate tests, `8345f60` fmt, `e14006c` CI, `55faeac` docs; 2026-12-19 `cargo test` 77 passed / 0 failed / 3 ignored; clippy `-D warnings` pass; `cargo fmt --all -- --check` pass; current bundle `12:15:39Z` 7,743,488 B; clap-validator 33/0/0/11 |
 
 ## Current step and last verified result
 
-All authorized Phase 0 items (D1, D2, D3, D5, D4, D6) and tests T1–T9 are DONE+VERIFIED;
-docs sync through `e299e27` and all release gates passed on code tip `8b6e425` (see rows above and
-`docs/bench_after.md` §"Re-run after Phase 0 DSP correctness"). Next action: await
-owner FL Studio checks in `MANUAL_TESTS.md` §6b before starting the soft-limiter phase.
-No soft-limiter code was started.
+All authorized Phase 0 items (D1, D2, D3, D5, D4, D6) and tests T1-T9 are DONE+VERIFIED;
+Phase 0 automated release gates passed on code tip `8b6e425` and docs through `e299e27`
+(see rows above and `docs/bench_after.md` §"Re-run after Phase 0 DSP correctness").
+Owner FL Studio manual testing **PASSED** for tested build `3b7e950` / VST3 bundle
+`2026-12-19T11:02:32Z` (FL Studio 26.2.1 [64-bit], Windows 11, 44.1 & 48 kHz, buffer 2048);
+details and unverified items are recorded in `MANUAL_TESTS.md` and above.
+
+Current HEAD `55faeac` includes post-test review changes (`03af6b9`, `c04327a`, `ee2c1ef`,
+`8345f60`, CI `e14006c`, docs `55faeac`). Automated gates on current source pass
+(2026-12-19: `cargo test` 77 passed / 0 failed / 3 ignored, clippy `-D warnings`, fmt check)
+and `target/bundled/` + `target/release/spectral_orgasm.dll` were rebuilt at
+`2026-12-19T12:15:39Z` (7,743,488 B; clap-validator 33/0/0/11). Manual FL verification for
+this current bundle is **UNVERIFIED pending delta retest**. No soft-limiter code was started.
 
 D1 (`7b886ec`) and D2 are committed. D2 RED first: stale echo peak 0.04239 and
 first-frame excess 0.00818; after the 10 ms fade + one-time buffer clear, history
@@ -141,7 +170,9 @@ test passes. ADR-0011 recorded and index updated (next free ADR-0012).
 - Verified final gates (run on code tip `8b6e425` (docs-only tip `e299e27`), 2026-12-19): `cargo check --all-targets`,
   `cargo clippy --all-targets -- -D warnings`, `cargo test` (71/0/3), release `full_sweep`,
   `cargo bench --no-run`, `cargo bench`, fresh CLAP/VST3 bundle, clap-validator 33/0/0/11,
-  preview smoke >12 s; `git diff --check` exit 0. Owner FL Studio checks remain pending
+  preview smoke >12 s; `git diff --check` exit 0. Owner FL Studio checks were pending at
+  this commit; they were later recorded as PASS for tested build `3b7e950` on 2026-12-19
+  (current `55faeac` bundle delta retest UNVERIFIED)
   (`MANUAL_TESTS.md` §6b).
 
 ## Subagent log

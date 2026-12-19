@@ -144,10 +144,13 @@ exact minimum = true mute / `-inf`, 10 ms linear ramp, no new params).
   sweep (`cargo test --release --test dsp_correctness full_sweep -- --ignored --nocapture`,
   pass 5.56 s; 48k real worst 0.075 dB, 44.1k 0.071 dB, 96k corner 0.370 dB).
 - **Golden regen + ADR** (`50f8ced`): 704 non-silence hashes changed, 176 silence hashes
-  identical, no keys added/removed, dedicated commit; `ADR-0011`. Full `cargo test`:
-  **71 passed / 0 failed / 3 ignored** (golden, fixture and `full_sweep` generators).
-- Pending owner FL Studio checks added to `MANUAL_TESTS.md` §6b. Do not start the
-  soft-limiter phase until Phase 0 owner listening checks are confirmed.
+  identical, no keys added/removed, dedicated commit; `ADR-0011`. Full `cargo test` at
+  Phase 0: **71 passed / 0 failed / 3 ignored** (golden, fixture and `full_sweep` generators).
+- Owner FL Studio manual release-gate testing completed **PASS** on 2026-12-19 for tested
+  build `3b7e950` / VST3 bundle `2026-12-19T11:02:32Z`: FL Studio 26.2.1 [64-bit],
+  Windows 11, 44.1 & 48 kHz, buffer 2048; full record and unverified items in
+  `MANUAL_TESTS.md`. Current post-review `55faeac` / bundle `12:15:39Z` manual delta
+  verification remains **UNVERIFIED**. Soft-limiter phase not started.
 
 ## Post-Phase-0 overview review - 2026-12-19
 
@@ -164,10 +167,17 @@ Follow-up from `docs/overview/` (untracked owner reports):
   formatted in a dedicated commit after the feature commits.
 - Remaining review proposals (split `tests/dsp_correctness.rs`, pair per-band DSP values/state,
   deeper GUI section modules, held/pressed paint feedback, multiplier GUI) are not done.
+- Current release-gate status (2026-12-19): `cargo test` **77 passed / 0 failed / 3 ignored**;
+  `cargo clippy --all-targets -- -D warnings` pass; `cargo fmt --all -- --check` pass;
+  current bundle rebuilt `2026-12-19T12:15:39Z` (7,743,488 B; clap-validator 33/0/0/11).
+  Manual FL Studio PASS applies to `3b7e950` / bundle `11:02:32Z`; current bundle manual
+  retest is **UNVERIFIED**.
 
 ## Next
 
-- Run `MANUAL_TESTS.md` / `FINAL_REPORT.md` hand tests in FL Studio when available
-  (including the new Phase 0 §6b checks and solo/bypass §6a).
+- Re-run the manual FL Studio delta checks on the current `55faeac` bundle if that bundle
+  is intended to ship; otherwise keep the tested `3b7e950` build as the release evidence.
+- Freeze/tag the release commit before the post-release overview refactors (test split,
+  band module pairing, GUI section extraction).
 - Paste the original megaprompt into `docs/hardening/MEGAPROMPT.md` (still pending).
 - Upstream the two nice-plug state fixes, then drop `vendor/` and `[patch.crates-io]`.

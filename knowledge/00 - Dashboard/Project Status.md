@@ -2,13 +2,13 @@
 title: Project Status
 role: status
 verification: verified
-verified_on: 2026-12-18
+verified_on: 2026-12-19
 sources: [Cargo.toml, src/lib.rs, src/dsp/, src/gui/, src/gui/settings.rs, src/presets.rs, target/release/, target/bundled/, benches/dsp_benchmarks.rs]
 ---
 
 # Project Status
 
-Snapshot of what exists in the repository, verified against source on **2026-12-18**.
+Snapshot of what exists in the repository, verified against source on **2026-12-19**.
 Update this note whenever the implementation meaningfully changes.
 
 > **Phase 0 DSP correctness - 2026-12-18 (branch `gui-neon`, owner SOUND A / PRESET P1 /
@@ -19,10 +19,19 @@ Update this note whenever the implementation meaningfully changes.
 > ramp. Parameters stay **47 (37 float + 10 bool)**; no GUI layout change. Golden was
 > regenerated in a dedicated commit: 704 non-silence hashes changed, 176 silence hashes
 > identical (880 cases); `tests/dsp_correctness.rs` adds 23 passing tests + 1 ignored
-> release sweep; `tests/rt_alloc.rs` has 2 zero-allocation tests. `cargo test`: **71 passed
-> / 0 failed / 3 ignored**. See [[ADR-0011 Phase 0 DSP Correctness Hardening]] and
-> `docs/hardening/HANDOFF_PHASE0.md`. FL Studio checks remain pending in `MANUAL_TESTS.md`
-> §6b.
+> release sweep; `tests/rt_alloc.rs` has 2 zero-allocation tests. `cargo test` at the
+> Phase 0 commit: **71 passed / 0 failed / 3 ignored** (current tree: 77 passed, see
+> below). See [[ADR-0011 Phase 0 DSP Correctness Hardening]] and
+> `docs/hardening/HANDOFF_PHASE0.md`.
+>
+> **Manual release gate (owner, 2026-12-19):** FL Studio testing **PASSED** for tested
+> build `3b7e950` / VST3 bundle `2026-12-19T11:02:32Z` — FL Studio 26.2.1 [64-bit],
+> Windows 11, VST3, 44.1 & 48 kHz, 2048-sample buffer; lifecycle, scale/resize, Web,
+> protection, mono/stereo, Phase 0 gain/mix/crossover, solo/bypass, presets/state,
+> automation and reopened project all passed with no clicks/dropouts/stale echoes/crashes.
+> Full record and unverified items (CLAP, 384 kHz, 64/512 buffers, 96 kHz step, §7 hostile
+> host input, post-test editor badge) are in `MANUAL_TESTS.md`. Current `55faeac` /
+> bundle `12:15:39Z` manual verification remains **UNVERIFIED pending delta retest**.
 
 > **Post-Phase-0 review fixes - 2026-12-19 (branch `gui-neon`).** `docs/overview/` findings
 > addressed: Web-off history invalidation is now O(1) via `CombFilter::valid_len` /
@@ -30,7 +39,10 @@ Update this note whenever the implementation meaningfully changes.
 > bit-identical to fresh zeroed comb at 44.1/48/96/384 kHz); Input/Output gain badges show
 > `-inf` at minimum via shared `format_gain_db`; slider track click jumps to pointer; CI now
 > checks `cargo fmt --all -- --check` on `main`, `hardening` and `gui-neon`. Source formatted
-> in a dedicated commit. `cargo test`: **77 passed / 0 failed / 3 ignored** (2026-12-19).
+> in a dedicated commit. `cargo test`: **77 passed / 0 failed / 3 ignored**; clippy
+> `-D warnings` and `cargo fmt --all -- --check` pass; bundle rebuilt
+> `2026-12-19T12:15:39Z` (7,743,488 B; clap-validator 33/0/0/11; fresh manual FL delta
+> verification UNVERIFIED).
 
 > **Hardening update - 2026-12-10 (branch `hardening`).** The editor-reopen panic was
 > refuted: nice-plug 0.3 calls `Plugin::editor()` once at construction and reuses the
@@ -107,8 +119,8 @@ Update this note whenever the implementation meaningfully changes.
 - **Tests & benches**: inline `#[cfg(test)]` modules in `transientshaper`, `combfilter`,
   `biquad`, `params`, `presets`, `gui::widgets`, `gui::settings`, `gui::analyzer`, `spectrum`,
   plus integration tests `tests/dsp_correctness.rs`, `tests/golden_dsp.rs`,
-  `tests/rt_alloc.rs`, `tests/robustness.rs` - **71 passing tests** (`cargo test`,
-  Rust 1.99.1 / MSVC, 2026-12-18; 3 ignored generators/sweep). Criterion bench
+  `tests/rt_alloc.rs`, `tests/robustness.rs` - **77 passing tests** (`cargo test`,
+  2026-12-19; 3 ignored generators/sweep). Criterion bench
   `benches/dsp_benchmarks.rs` includes the original 7 cases plus Phase 0 corrected-path
   cases (`mix50`, `mix0`, `delta`, `gain_muted`, `gain_ramp`, `block512_web_toggle`);
   baseline in `docs/bench_after.md` / `docs/bench_baseline.md`. See [[Testing Overview]].
@@ -126,9 +138,10 @@ Update this note whenever the implementation meaningfully changes.
 
 ## ❌ Not present / not verified
 
-- **Automated test CI** - `.github/workflows/ci.yml` runs `cargo build`, `cargo test`,
-  `cargo bench --no-run` and `cargo clippy --all-targets -D warnings` on Windows for
-  pushes/PRs (added 2026-12-10). The macOS workflow remains manual.
+- **Automated test CI** - `.github/workflows/ci.yml` runs `cargo fmt --all -- --check`,
+  `cargo build`, `cargo test`, `cargo bench --no-run` and
+  `cargo clippy --all-targets -- -D warnings` on Windows for pushes to main/hardening/gui-neon
+  and PRs. The macOS workflow remains manual.
 - **RT-safety enforcement** - `tests/rt_alloc.rs` installs a thread-local counting
   allocator and asserts zero allocations across parameter/mode changes in the DSP chain
   (added 2026-12-10). It covers `SpectralProcessor`, not the host wrapper in
@@ -137,11 +150,12 @@ Update this note whenever the implementation meaningfully changes.
   on 2026-11-11 (Spectral Orgasm 1.3 % / 150 µs vs kHs 0.7 % / 78 µs per block, ≈ 1.9×;
   buffer inferred as 512 @ 44.1 kHz), but it is one snapshot per plugin and no
   block-level `prepare_block` measurement exists — see [[Benchmarks]].
-- **No DAW/plugin-load smoke test performed by an agent** — plugin load in FL Studio was
-  only observed through owner-supplied performance-monitor screenshots (2026-11-10/11).
+- **Owner-manual FL Studio gate passed (2026-12-19)** for tested build `3b7e950` / VST3
+  bundle `11:02:32Z` (44.1 & 48 kHz, buffer 2048); no automated agent DAW/plugin-load test
+  exists yet, and the current post-review bundle requires manual delta retest.
 - **No product/marketing docs** beyond the Cargo description and the YouTube homepage link.
-- **Git history unreadable in this environment** (no `git` binary) — history claims in this
-  vault are derived from files, not commits.
+- **Git history exists in this checkout** - vault history notes citing old "no git binary"
+  text are historical; current commit SHAs are in `git log` and handoff notes.
 
 ## ⚠️ Known discrepancies (docs vs. code)
 
