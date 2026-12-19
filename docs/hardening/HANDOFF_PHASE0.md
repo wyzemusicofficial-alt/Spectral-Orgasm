@@ -46,12 +46,12 @@ Approved by / date = owner (this session), 2026-12-18
 | Tests T1–T9 (`tests/dsp_correctness.rs`, `rt_alloc`, fixtures) | DONE+VERIFIED | T1/T2/T3/T4/T5/T7/T9 pass; `full_sweep` release 5.56s pass; T6 presets pass; T8 rt_alloc 2 tests 0 alloc; benches added |
 | Golden regen for A (dedicated commit) + ADR | DONE+VERIFIED | 704 non-silence hashes changed, 176 silence hashes identical; regen committed separately; ADR-0011 added |
 | Docs sync + `NEXT_MEGAPROMPT.md` addendum + `MANUAL_TESTS.md` | DONE+VERIFIED | `PROGRESS.md`, `MANUAL_TESTS.md` §6b (pending owner checks), 15 vault notes, ADR index; `docs/NEXT_MEGAPROMPT.md:272` addendum; `docs/bench_after.md` Phase 0 gate section; `git diff --check` exit 0 |
-| Release gates: test, clippy, bench, bundle, clap-validator, preview | DONE+VERIFIED | `cargo check --all-targets` pass; `cargo clippy --all-targets -- -D warnings` pass; `cargo test` 71 passed / 0 failed / 3 ignored; release `full_sweep` 1 passed; bench `--no-run` pass; `cargo bench` pass (full stereo 324.65 ns / web 346.19 ns / chain 129.70 ns; see `docs/bench_after.md`); bundle both artifacts fresh 2026-12-19 10:57:12Z 7742464 B; clap-validator 33/0/0/11; preview alive >12 s then stopped; all on final tip `cb62985` |
+| Release gates: test, clippy, bench, bundle, clap-validator, preview | DONE+VERIFIED | `cargo check --all-targets` pass; `cargo clippy --all-targets -- -D warnings` pass; `cargo test` 71 passed / 0 failed / 3 ignored; release `full_sweep` 1 passed; bench `--no-run` pass; `cargo bench` pass (full stereo 324.65 ns / web 346.19 ns / chain 129.70 ns; see `docs/bench_after.md`); bundle both artifacts fresh 2026-12-19 10:57:12Z 7742464 B; clap-validator 33/0/0/11; preview alive >12 s then stopped; gates executed on code tip `8b6e425`; docs-only commits through `e299e27` |
 
 ## Current step and last verified result
 
 All authorized Phase 0 items (D1, D2, D3, D5, D4, D6) and tests T1–T9 are DONE+VERIFIED;
-docs sync (`49ca799`/`cb62985`) and all release gates passed on tip `cb62985` (see rows above and
+docs sync through `e299e27` and all release gates passed on code tip `8b6e425` (see rows above and
 `docs/bench_after.md` §"Re-run after Phase 0 DSP correctness"). Next action: await
 owner FL Studio checks in `MANUAL_TESTS.md` §6b before starting the soft-limiter phase.
 No soft-limiter code was started.
@@ -129,7 +129,7 @@ test passes. ADR-0011 recorded and index updated (next free ADR-0012).
 
 ## Verified / UNVERIFIED / bugs found / failed approaches
 
-- Verified: branch `gui-neon`, baseline `08712a7`, final tip `cb62985` (docs sync).
+- Verified: branch `gui-neon`, baseline `08712a7`, final tip `e299e27` (docs-only commits `49ca799`/`cb62985`/`e299e27`; no code changed since `8b6e425`).
   Phase 0 commits D1 `7b886ec`, D2 `1508036`, D3 `170e10c`, D5 `f10ccc5`, D4 `bb0528d`,
   D6 `4866450`, tests `a492f70`, golden+ADR `50f8ced`, clippy `8b6e425`.
 - D1 verified: sanitize `input * input_gain` before DC, reset non-finite DC state,
@@ -138,7 +138,7 @@ test passes. ADR-0011 recorded and index updated (next free ADR-0012).
   below 1e-4 vs the zero control (20 Hz DC blocker time constant); mid-stream test uses
   a 96k total length so 48000 samples follow the bad sample.
 - Verified T3 detector probe 0.1746 after NaN for +6 dB Attack.
-- Verified final gates (run on final tip `cb62985`, 2026-12-19): `cargo check --all-targets`,
+- Verified final gates (run on code tip `8b6e425` (docs-only tip `e299e27`), 2026-12-19): `cargo check --all-targets`,
   `cargo clippy --all-targets -- -D warnings`, `cargo test` (71/0/3), release `full_sweep`,
   `cargo bench --no-run`, `cargo bench`, fresh CLAP/VST3 bundle, clap-validator 33/0/0/11,
   preview smoke >12 s; `git diff --check` exit 0. Owner FL Studio checks remain pending

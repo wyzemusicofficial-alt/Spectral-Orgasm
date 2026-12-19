@@ -82,7 +82,7 @@ The three chain benchmarks are within ±1 % of the 2026-12-14 run, i.e. the rout
 
 ## Re-run after Phase 0 DSP correctness (2026-12-18)
 
-Same machine, toolchain and commands, on the Phase 0 DSP correctness tip (`cb62985`, SOUND A / PRESET P1 / GAIN M):
+Same machine, toolchain and commands, on the Phase 0 DSP correctness tip (`8b6e425` code / `e299e27` docs, SOUND A / PRESET P1 / GAIN M):
 
 | Gate | Result |
 |---|---|
