@@ -32,6 +32,10 @@ pub struct CombFilter {
     delay_frac: f32,
     feedback: f32,
     mix: f32,
+    /// Number of most-recent samples in `buffer` that hold valid history. Clearing
+    /// history only resets this to 0 (O(1)); reads older than the valid tail see zero,
+    /// matching a zero-filled buffer without a 19,201-float memset on the audio thread.
+    valid_len: usize,
 }
 
 impl CombFilter {
@@ -53,6 +57,7 @@ impl CombFilter {
             delay_frac: (delay - delay_samples_int as f64) as f32,
             feedback: 0.5,
             mix: 0.5,
+            valid_len: 0,
         }
     }
 
@@ -147,8 +152,18 @@ impl CombFilter {
             len + self.write_pos - delay_int
         };
         let read1 = if read0 == 0 { len - 1 } else { read0 - 1 };
-        let s0 = self.buffer[read0];
-        let s1 = self.buffer[read1];
+        // Tap distances behind the next write position: read0 is `delay_int` samples
+        // back and read1 one further. Taps beyond the valid history read as silence.
+        let s0 = if delay_int <= self.valid_len {
+            self.buffer[read0]
+        } else {
+            0.0
+        };
+        let s1 = if delay_int < self.valid_len {
+            self.buffer[read1]
+        } else {
+            0.0
+        };
         let delayed = s0 + frac * (s1 - s0);
 
         // Calculate output with feedback
@@ -170,13 +185,16 @@ impl CombFilter {
         if self.write_pos >= len {
             self.write_pos = 0;
         }
+        if self.valid_len < len {
+            self.valid_len += 1;
+        }
 
         // Mix dry and wet
         input * (1.0 - self.mix) + output * self.mix
     }
 
     pub fn reset(&mut self) {
-        self.buffer.fill(0.0);
+        self.invalidate_history();
         self.write_pos = 0;
         self.delay_current = self.delay_target;
         self.primed = false;
@@ -184,10 +202,11 @@ impl CombFilter {
         self.refresh_cache();
     }
 
-    /// Zero the delay line in place (a single fixed-size memset, no allocation).
-    /// Used once after a Web->dry fade completes so stale echoes cannot replay.
-    pub fn clear_buffer(&mut self) {
-        self.buffer.fill(0.0);
+    /// Discard all prior delay history in O(1) by dropping the valid-sample count.
+    /// Stale buffer contents are never read again: every tap compares against
+    /// `valid_len`, and new writes overwrite slots as the valid tail grows.
+    pub fn invalidate_history(&mut self) {
+        self.valid_len = 0;
     }
 }
 
@@ -331,5 +350,37 @@ mod tests {
         assert_eq!(comb.delay_target, target);
         comb.update_sample_rate(0.0);
         assert_eq!(comb.sample_rate, 44_100.0);
+    }
+
+    #[test]
+    fn invalidated_history_matches_a_fresh_zeroed_comb() {
+        let mut comb = CombFilter::new(48_000.0);
+        comb.set_delay_ms(50.0);
+        comb.set_feedback(0.9);
+        comb.set_mix(0.75);
+
+        // Fill the whole delay line with signal.
+        for i in 0..30_000 {
+            comb.process(((i as f32) * 0.07).sin() * 0.5);
+        }
+
+        comb.invalidate_history();
+
+        // A brand-new comb has the same parameters and an all-zero history.
+        let mut fresh = CombFilter::new(48_000.0);
+        fresh.set_delay_ms(50.0);
+        fresh.set_feedback(0.9);
+        fresh.set_mix(0.75);
+
+        for i in 0..30_000 {
+            let input = ((i as f32) * 0.03).cos() * 0.25;
+            let got = comb.process(input);
+            let expected = fresh.process(input);
+            assert_eq!(
+                got.to_bits(),
+                expected.to_bits(),
+                "sample {i}: invalidated history must behave like a zeroed buffer"
+            );
+        }
     }
 }

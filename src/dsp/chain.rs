@@ -273,9 +273,9 @@ impl ChannelProcessor {
             p_mid += (wet_mid - p_mid) * mix;
             p_high += (wet_high - p_high) * mix;
         } else if self.comb_dirty {
-            self.comb_low.clear_buffer();
-            self.comb_mid.clear_buffer();
-            self.comb_high.clear_buffer();
+            self.comb_low.invalidate_history();
+            self.comb_mid.invalidate_history();
+            self.comb_high.invalidate_history();
             self.comb_dirty = false;
         }
 
