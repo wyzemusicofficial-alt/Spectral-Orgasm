@@ -93,6 +93,8 @@ painter clip cannot halve the border.
 - `gui_ctx: Option<GuiContext>` — `Some` only while the editor is open; widgets no-op
   their parameter writes gracefully if it's gone (preset bar handles `None` manager too).
 - Every knob/slider write goes through `ParamSetter` (host-visible for automation/undo).
+- Slider rows jump to the pointer on a plain track click, follow a drag, and reset on
+  double-click; Input/Output gain badges read `-inf` at the range minimum.
 
 ## Known UI constraints (verified)
 

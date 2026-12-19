@@ -24,7 +24,15 @@ Update this note whenever the implementation meaningfully changes.
 > `docs/hardening/HANDOFF_PHASE0.md`. FL Studio checks remain pending in `MANUAL_TESTS.md`
 > §6b.
 
-> **Hardening update — 2026-12-10 (branch `hardening`).** The editor-reopen panic was
+> **Post-Phase-0 review fixes - 2026-12-19 (branch `gui-neon`).** `docs/overview/` findings
+> addressed: Web-off history invalidation is now O(1) via `CombFilter::valid_len` /
+> `invalidate_history()` ([[ADR-0012 O(1) Comb History Invalidation]]; golden byte-identical,
+> bit-identical to fresh zeroed comb at 44.1/48/96/384 kHz); Input/Output gain badges show
+> `-inf` at minimum via shared `format_gain_db`; slider track click jumps to pointer; CI now
+> checks `cargo fmt --all -- --check` on `main`, `hardening` and `gui-neon`. Source formatted
+> in a dedicated commit. `cargo test`: **77 passed / 0 failed / 3 ignored** (2026-12-19).
+
+> **Hardening update - 2026-12-10 (branch `hardening`).** The editor-reopen panic was
 > refuted: nice-plug 0.3 calls `Plugin::editor()` once at construction and reuses the
 > stored editor, so `take().unwrap()` cannot be reached by a host close/reopen. The DC
 > caption now says input-side blocker / output-side clip, the analyzer curves are derived

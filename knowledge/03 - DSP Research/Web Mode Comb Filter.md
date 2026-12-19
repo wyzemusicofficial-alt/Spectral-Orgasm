@@ -61,11 +61,14 @@ gives the classic resonator/flanger/short-delay colouring depending on delay/fee
 - `update_sample_rate` preserves the delay **time** (rescales both current and target from
   stored samples), only when the rate moves > 0.1 Hz; invalid rates (0, NaN, inf) are
   ignored.
-- `reset()` fills the buffer with zeros, rewinds `write_pos` and re-primes the delay.
-- **Toggle hygiene (D2, 2026-12-18):** switching Web on/off crossfades over **10 ms** in
-  `ChannelProcessor`; when the off-fade settles, every comb gets one
-  `CombFilter::clear_buffer()` call so the next enable starts from cleared state (no stale
-  echo replay). Activation/reset snap Web state without a fade, and also clear buffers.
+- `reset()` calls `invalidate_history()` (sets `valid_len = 0`, O(1)), rewinds
+  `write_pos` and re-primes the delay.
+- **Toggle hygiene (D2, 2026-12-18; ADR-0012 2026-12-19):** switching Web on/off
+  crossfades over **10 ms** in `ChannelProcessor`; when the off-fade settles, every comb calls
+  `CombFilter::invalidate_history()` (O(1), drops `valid_len`; stale samples are unreadable and
+  never replayed) instead of a 19,201-float memset. Activation/reset snap Web state without a
+  fade and reset/invalidate history. Reads beyond `valid_len` return silence; bit-identical to a
+  fresh zeroed comb at 44.1/48/96/384 kHz.
 
 ## Integration (verified, `chain.rs`)
 

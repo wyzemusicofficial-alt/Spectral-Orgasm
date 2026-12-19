@@ -33,6 +33,13 @@ sources: [PROMPT_FOR_NEXT_AGENT.md, gui_redesign2.md, target/, installer_output/
 > commit; `cargo test`: **71 passed / 0 failed / 3 ignored**. Next DSP work (soft-limiter
 > phase) is intentionally paused pending owner FL Studio checks in `MANUAL_TESTS.md` §6b.
 
+> **Post-Phase-0 review fixes - 2026-12-19.** `docs/overview/` review actions applied:
+> O(1) comb history invalidation replaces the Web-off full-buffer clear
+> ([[ADR-0012 O(1) Comb History Invalidation]]), gain slider badges show `-inf` at minimum,
+> slider click jumps to pointer, and CI enforces `cargo fmt --all -- --check` on `gui-neon`
+> as well. Large remaining refactors (DSP test split, per-band module pairing) stay
+> proposals until owner prioritization.
+
 **How this list was derived:** repo evidence (pending task files, built artifacts,
 recent prompt documents, missing infrastructure). It is `derived`, not an owner-authored
 roadmap — the owner has not stated priorities in-repo beyond these signals. Update when

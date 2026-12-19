@@ -149,6 +149,22 @@ exact minimum = true mute / `-inf`, 10 ms linear ramp, no new params).
 - Pending owner FL Studio checks added to `MANUAL_TESTS.md` §6b. Do not start the
   soft-limiter phase until Phase 0 owner listening checks are confirmed.
 
+## Post-Phase-0 overview review - 2026-12-19
+
+Follow-up from `docs/overview/` (untracked owner reports):
+
+- `fix(gui): show -inf gain mute and jump on slider click` (`03af6b9`): shared
+  `params::format_gain_db`, `gain_db` row flag, slider click-to-jump; egui interaction tests
+  for click, drag, double-click reset and `-inf` badge.
+- `perf(dsp): invalidate comb history in O(1) instead of clearing buffers` (`c04327a`):
+  `CombFilter::valid_len` + `invalidate_history()`, chain Web-off path no longer memsets six
+  19,201-float buffers; removed `clear_buffer`; bit-identical to fresh zeroed comb at
+  44.1/48/96/384 kHz; golden unchanged. ADR-0012.
+- CI: `cargo fmt --all -- --check` added and `gui-neon` included in push triggers; source
+  formatted in a dedicated commit after the feature commits.
+- Remaining review proposals (split `tests/dsp_correctness.rs`, pair per-band DSP values/state,
+  deeper GUI section modules, held/pressed paint feedback, multiplier GUI) are not done.
+
 ## Next
 
 - Run `MANUAL_TESTS.md` / `FINAL_REPORT.md` hand tests in FL Studio when available

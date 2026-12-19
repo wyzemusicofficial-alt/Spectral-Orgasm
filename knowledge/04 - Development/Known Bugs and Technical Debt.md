@@ -46,8 +46,9 @@ Branch `gui-neon`; evidence in `PROGRESS.md` and
 - **Invalid/overflow samples poisoned state (D1)** — fixed: input×gain sanitized before DC,
   non-finite filter state reset, finite guards in envelopes/transients/biquads/combs; T3
   recovery tests pass.
-- **Web toggle clicks and stale history (D2)** — fixed: 10 ms Web fade and one-time comb
-  `clear_buffer()` when off-fade settles; T5 tests pass.
+- **Web toggle clicks and stale history (D2)** - fixed: 10 ms Web fade and one-time
+  `invalidate_history()` when off-fade settles (ADR-0012, 2026-12-19: O(1) valid-length
+  invalidation replaced the 19,201-float clear); T5 tests pass.
 - **Partial preset recall left stale host values (D3, P1)** — fixed: `Preset::apply`
   restores all defaults then overlays typed present keys via 47 balanced gestures; 41-key
   v1 fixture unchanged; T6 tests pass.
@@ -65,6 +66,19 @@ Branch `gui-neon`; evidence in `PROGRESS.md` and
   gain ramps are smooth; abrupt low-split changes ring through the compensated 4 kHz
   all-pass between blocks (post-warm-up adjacent jump 0.0102 on the test cosine). No
   general parameter smoothing was added; audibility still unmeasured in a DAW.
+
+## Resolved from docs/overview review - 2026-12-19
+
+- **Comb Web-off clears moved off the audio callback spike** — `CombFilter` now tracks
+  `valid_len`; `invalidate_history()` is O(1) and reads beyond valid history return silence,
+  bit-identical to a fresh zeroed comb at 44.1/48/96/384 kHz; golden hashes unchanged.
+  See [[ADR-0012 O(1) Comb History Invalidation]].
+- **Gain badges at range minimum** — Input/Output slider readouts share the `-inf` mute rule
+  with the host formatter (`format_gain_db`), so the editor reports `-inf` at bottom.
+- **Slider click-to-jump** — a plain click on a slider track now jumps to the pointer
+  position; drag and double-click reset covered by egui interaction tests.
+- **Formatting/lint gate** — `cargo fmt --all -- --check` enforced in CI; source formatted in
+  a dedicated commit.
 
 ## Open items
 

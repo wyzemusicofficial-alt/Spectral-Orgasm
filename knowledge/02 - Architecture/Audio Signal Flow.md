@@ -25,9 +25,9 @@ Entry point: `SpectralOrgasm::process()` in `src/lib.rs`.
    - per-band envelope times = `env_attack_ms × fast_attack_mult` etc. (recompute only if
      time changed > 0.001 ms),
    - comb delay/feedback/mix on all 6 combs **always** (so toggling Web on is instant),
-   - Web-mode fade target / one-time comb clear when a fade-out settles, gain-ramp targets
-     (10 ms linear, snap on activation/reset), and audition routing targets plus ramp
-     increment on both channels.
+   - Web-mode fade target / one-time comb-history invalidation when a fade-out settles,
+     gain-ramp targets (10 ms linear, snap on activation/reset), and audition routing
+     targets plus ramp increment on both channels.
 3. **Per-sample loop** — `buffer.iter_samples()`; stereo frames take the
    `process_stereo_sample(l, r, &vals)` path, mono frames `process_mono_sample`.
 4. **Analysis tap** — each processed output sample (mono mix `(l+r)/2` for stereo) is
@@ -120,9 +120,9 @@ return input × (1 − mix) + out × mix
 ```
 
 **D2 Web toggle:** when Web is switched on/off, the chain crossfades over 10 ms instead
-of jumping, and once the off-fade settles it clears every comb buffer with
-`CombFilter::clear_buffer()` so stale echoes cannot replay on the next enable. Activation
-and reset snap with no fade.
+of jumping, and once the off-fade settles it invalidates every comb delay line with
+`CombFilter::invalidate_history()` (O(1) `valid_len = 0`, ADR-0012) so stale echoes cannot
+replay on the next enable. Activation and reset snap with no fade and invalidate history.
 
 Fixed-capacity buffer (19 201 samples ≙ 50 ms at 384 kHz) allocated **once at
 construction** — see [[Web Mode Comb Filter]] and

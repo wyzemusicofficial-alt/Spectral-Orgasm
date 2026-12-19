@@ -89,7 +89,7 @@ Layout metrics (pub consts): `KNOB_SIZE 76`, `SLIDER_ROW_H 22`, `HEADER_H 30`,
 | Widget | Behaviour (verified) |
 |---|---|
 | `knob` | vertical drag to adjust; **frame-rate-independent** (anchored to drag-start, total pointer travel — so 60 Hz and 144 Hz feel identical); **Shift = ¼ sensitivity**; right-click **or** double-click resets to default; secondary button reserved for reset (right-drag doesn't move the value) |
-| `slider` | `[label][track][badge]` row; click-track-to-jump + drag; badge right side; HUD radius + palette tokens |
+| `slider` | `[label][track][badge]` row; click-track-to-jump + drag; double-click resets; badge right side; gain sliders show `-inf` at minimum; HUD radius + palette tokens |
 | `value_pill` / `paint_badge` | recessed readout; pill is itself draggable+resettable like the knob |
 | `toggle_in` | painted rectangular toggle used for WEB/Δ/Safety/DC; `NEON_BORDER` when off |
 | `accordion_header` | full-width disclosure row; returns its rect so the body can attach with matched corners; chevron state = open/closed; faint corner brackets only when closed |
@@ -102,13 +102,15 @@ Layout metrics (pub consts): `KNOB_SIZE 76`, `SLIDER_ROW_H 22`, `HEADER_H 30`,
 - All writes go `ParamSetter::begin_set_parameter → set_parameter → end_set_parameter`
   (host sees one gesture — automation/undo friendly).
 - `set_normalized` converts to param-normalized range; `reset_to_default` writes the
-  param's default; `format_param_value` displays 2 decimals.
+  param's default; `format_param_value` displays 2 decimals; `format_slider_value` uses
+  `params::format_gain_db` for `gain_db` rows (`-inf` at the gain minimum).
 - Drag math lives in `drag_norm()` (drag-start anchor + total travel + shift-fine).
 
 ### Row model
 
-`Row { label, label_w, param, badge_w }` — fixed label/badge widths keep columns aligned;
-track absorbs the remainder. Used by the rack, Web columns and any slider list.
+`Row { label, label_w, param, badge_w, gain_db }` - fixed label/badge widths keep columns aligned;
+track absorbs the remainder. Used by the rack, Web columns and any slider list. `gain_db`
+selects the `-inf` mute readout for Input/Output rows.
 
 ## Editing guidance (derived from the architecture)
 

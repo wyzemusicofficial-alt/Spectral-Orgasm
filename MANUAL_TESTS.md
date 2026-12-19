@@ -64,9 +64,10 @@ monitoring level, FL Studio, both formats if available, buffers 64 and 512, mono
 - [ ] Set solo/bypass, load a copy of the legacy Clean preset and verify the chosen P1/P2
       behaviour; save and recall a named preset; save, close and reopen the DAW project and
       check automation, flags and GUI state.
-- [ ] Drag In to the bottom: readout `-inf` and silent; same for Out; drag down and up on
-      playing audio and listen for clicks; type `-inf`; save, close and reopen the project
-      with In or Out at the bottom and confirm it is still silent.
+- [ ] Drag In to the bottom: badge readout `-inf` and silent; same for Out; drag down and up on
+      playing audio and listen for clicks; in the host's parameter value field enter `-inf`
+      (the editor badge is a read-only readout, not a text field); save, close and reopen the
+      project with In or Out at the bottom and confirm it is still silent.
 - [ ] Automate gains, Mix, crossovers and Web on a sustained tone and on transients; compare
       live playback with an offline bounce at both buffer sizes; record any glitches per
       control.
