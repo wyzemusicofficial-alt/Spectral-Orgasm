@@ -2,9 +2,9 @@
 title: Known Bugs and Technical Debt
 role: development
 verification: verified
-verified_on: 2026-11-12
+verified_on: 2026-12-18
 status: open
-sources: [src/lib.rs, src/gui/mod.rs, src/gui/settings.rs, src/spectrum.rs, src/dsp/combfilter.rs, src/dsp/chain.rs, benches/dsp_benchmarks.rs, repo-root files]
+sources: [src/lib.rs, src/gui/mod.rs, src/gui/settings.rs, src/spectrum.rs, src/dsp/combfilter.rs, src/dsp/chain.rs, src/dsp/biquad.rs, src/dsp/crossover.rs, src/params.rs, src/presets.rs, benches/dsp_benchmarks.rs, repo-root files]
 ---
 
 # Known Bugs and Technical Debt
@@ -36,6 +36,35 @@ and `PROGRESS.md`.
 - **#7/#8 stale docs and junk** — README and `Spectral_Orgasm_MEMORY.md` refreshed;
   `src/gui/mod.rs.bak` and the empty `Spectral_Orgasm` file removed (verified stale).
   Historical prompts and the owner's `Previous Working build...` folder were left in place.
+
+## Resolved in Phase 0 DSP correctness — 2026-12-18
+
+Branch `gui-neon`; evidence in `PROGRESS.md` and
+`docs/hardening/HANDOFF_PHASE0.md`; decisions in
+[[ADR-0011 Phase 0 DSP Correctness Hardening]].
+
+- **Invalid/overflow samples poisoned state (D1)** — fixed: input×gain sanitized before DC,
+  non-finite filter state reset, finite guards in envelopes/transients/biquads/combs; T3
+  recovery tests pass.
+- **Web toggle clicks and stale history (D2)** — fixed: 10 ms Web fade and one-time comb
+  `clear_buffer()` when off-fade settles; T5 tests pass.
+- **Partial preset recall left stale host values (D3, P1)** — fixed: `Preset::apply`
+  restores all defaults then overlays typed present keys via 47 balanced gestures; 41-key
+  v1 fixture unchanged; T6 tests pass.
+- **Three-band neutral sum not flat (D5)** — fixed: low-band all-pass at the high split;
+  48 kHz worst 0.075 dB (96 kHz f32 low-split corner 0.370 dB logged); T1 pass.
+- **Mix/Delta phase mismatch (D4)** — fixed: reference is the ordered post-D5 raw band
+  sum; Mix 50% == wet within 0.001 dB, neutral Delta cancels; T2 pass.
+- **Gain minimum audible and abrupt changes (D6, GAIN M)** — fixed: exact `-24 dB` maps to
+  true 0.0 with `-inf` readout/parser and shared 10 ms linear ramps; T9 pass. Input-mute
+  still leaves ~67 ms of crossover ring-down before exact zeros; output mute is exact
+  immediately.
+- **Golden reference** — regenerated in a dedicated commit: 704 non-silence hashes
+  changed, 176 silence hashes identical (880 cases).
+- **Reautomation zipper candidate** — measured in T7: neutral Mix steps stay <=0.004 and
+  gain ramps are smooth; abrupt low-split changes ring through the compensated 4 kHz
+  all-pass between blocks (post-warm-up adjacent jump 0.0102 on the test cosine). No
+  general parameter smoothing was added; audibility still unmeasured in a DAW.
 
 ## Open items
 
@@ -133,7 +162,8 @@ and `PROGRESS.md`.
 ## Candidate/unverified hypotheses (need reproduction before filing)
 
 - Reautomation zipper on crossover sweeps (coefficients update instantly per block, no
-  morph) — unmeasured. See [[Three-Band Crossover]].
+  morph) — T7 measured bounded neutral Mix/gain steps and low-split ring-down, but audible
+  zipper is still unverified in a DAW. See [[Three-Band Crossover]].
 - Inter-sample overs after the ±2.0 hard clamp at low buffer rates — unmeasured.
 - Mono instances leave the right `ChannelProcessor` allocated-but-idle — wasteful only;
   no functional issue found.

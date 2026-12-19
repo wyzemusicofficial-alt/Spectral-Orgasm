@@ -2,7 +2,7 @@
 title: Feature Inventory
 role: product
 verification: verified
-verified_on: 2026-11-10
+verified_on: 2026-12-18
 sources: [src/lib.rs, src/params.rs, src/dsp/, src/gui/, src/presets.rs]
 ---
 
@@ -16,16 +16,17 @@ below are `verified` unless marked otherwise.
 
 | Feature | Detail (verified) | Where |
 |---|---|---|
-| 3-band split | LR4 Linkwitz-Riley crossover; low default 200 Hz (20–500), high default 4 kHz (1k–16k) | `src/dsp/crossover.rs`, `src/dsp/biquad.rs` |
+| 3-band split | LR4 Linkwitz-Riley crossover; low default 200 Hz (20–500), high default 4 kHz (1k–16k); low band carries a high-split all-pass so the neutral sum is flat (D5) | `src/dsp/crossover.rs`, `src/dsp/biquad.rs` |
 | Per-band transient shaping | independent Attack (−24…+24 dB) and Sustain (−24…+24 dB) per band | `src/dsp/transientshaper.rs` |
 | Per-band output gain | −24…+24 dB, applied after shaping | `src/dsp/chain.rs` |
 | Envelope timing | base Attack 0.1–100 ms (default 5), Release 10–500 ms (default 50) | `src/params.rs` |
 | Per-band envelope multipliers | 12 params, 0.1–10× (fast default 1.0, slow default 4.0) — exposed to host, not all shown in GUI | `src/params.rs`, `src/dsp/chain.rs` |
 | Per-band solo / bypass | 6 bools; solo is non-exclusive, bypass passes the raw crossover band at unity; 15 ms click-free crossfade; all-off is bit-identical | `src/params.rs`, `src/dsp/chain.rs` |
-| Web mode comb network | per-band feedback comb (delay 0.1–50 ms, feedback ±0.95, mix 0–100 %), toggled by `web_mode` | `src/dsp/combfilter.rs` |
-| Delta monitoring | output = wet − dry | `src/dsp/chain.rs` |
-| Dry/wet mix | 0–100 % (default 100), linear crossfade | `src/dsp/chain.rs` |
-| Input / Output gain | −24…+24 dB each | `src/lib.rs`, `src/dsp/chain.rs` |
+| Web mode comb network | per-band feedback comb (delay 0.1–50 ms, feedback ±0.95, mix 0–100 %), toggled by `web_mode`; 10 ms toggle fade and one-time buffer clear (D2) | `src/dsp/combfilter.rs`, `src/dsp/chain.rs` |
+| Delta monitoring | output = wet − ordered raw band reference (D4) | `src/dsp/chain.rs` |
+| Dry/wet mix | 0–100 % (default 100), linear crossfade against the phase-matched raw band reference (D4) | `src/dsp/chain.rs` |
+| Input / Output gain | −24…+24 dB each; exact minimum true mute (`-inf` text), shared 10 ms linear ramp (D6) | `src/lib.rs`, `src/params.rs`, `src/dsp/chain.rs` |
+| Invalid-sample recovery | non-finite/overflow input×gain sanitized before DC; filter states reset/guarded per sample (D1) | `src/dsp/chain.rs`, `src/dsp/biquad.rs`, `src/dsp/combfilter.rs`, `src/dsp/transientshaper.rs` |
 | DC Blocker (opt-in) | one-pole ~20 Hz cutoff on the dry path | `src/dsp/chain.rs` |
 | Safety Clip (opt-in) | hard clamp ±1.0 fs, *after* output gain | `src/dsp/chain.rs` |
 | Safety ceiling | final output always clamped to ±2.0 (always on) | `src/dsp/chain.rs` |
@@ -53,7 +54,7 @@ below are `verified` unless marked otherwise.
 
 | Feature | Detail (verified) | Where |
 |---|---|---|
-| JSON preset format | versioned (`version: 1`), pretty-printed, all 47 params as float/bool map | `src/presets.rs` |
+| JSON preset format | versioned (`version: 1`), pretty-printed, all 47 params as float/bool map; apply restores defaults first then overlays typed keys (P1, D3) | `src/presets.rs` |
 | Storage location | `ProjectDirs::from("com", "Wyz3Music", "Spectral Orgasm")` → `data_dir()/presets` | `src/presets.rs` |
 | Built-in "Clean" preset | seeded on first start; never overwritten if user replaced it | `src/presets.rs` |
 | Import | copies arbitrary `.json` into the preset dir via file dialog | `src/presets.rs`, `src/gui/mod.rs` |

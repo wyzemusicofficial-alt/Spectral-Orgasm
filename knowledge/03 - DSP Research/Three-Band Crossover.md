@@ -2,7 +2,7 @@
 title: Three-Band Crossover
 role: dsp
 verification: verified
-verified_on: 2026-11-10
+verified_on: 2026-12-18
 sources: [src/dsp/crossover.rs, src/dsp/biquad.rs, src/gui/analyzer.rs]
 ---
 
@@ -10,7 +10,7 @@ sources: [src/dsp/crossover.rs, src/dsp/biquad.rs, src/gui/analyzer.rs]
 
 **Code:** `src/dsp/crossover.rs` (`ThreeBandCrossover`), `src/dsp/biquad.rs`
 (`LinkwitzRileyFilter`, `BiquadFilter`, `BiquadCoeffs`).
-**Status:** verified against source 2026-11-10.
+**Status:** verified against source 2026-12-18.
 
 ## Topology (verified)
 
@@ -26,6 +26,17 @@ dry ──► LR split @ low_freq  ──► low
 - `high_split = LinkwitzRileyFilter::new(sr, high_freq)` (default 4000 Hz)
 - `process()` returns `(low, mid, high)` — mid is the "high output of the low split"
   filtered again by the high split's lowpass.
+
+**D5 flat three-band sum (2026-12-18):** an LR4 split's low+high sum is an all-pass, not
+zero-phase. The low band is compensated with a second-order all-pass at the **high split
+frequency** (`BiquadCoeffs::allpass` / `BiquadFilter`), refreshed by the same >0.1 Hz rule
+and reset with the crossover. All three raw bands are then summed for the Mix/Delta
+reference (D4, [[ADR-0011 Phase 0 DSP Correctness Hardening]]):
+`low' + mid' + high' = AP_high · LP2_low + HP2_low · (LP2_high + HP2_high)`, flat in
+magnitude across 20 Hz–20 kHz within f32 coefficient precision (48 kHz worst 0.075 dB,
+44.1 kHz 0.071 dB; 96 kHz f32 low-split ≤41 Hz corner 0.370 dB logged separately).
+All-pass does not flatten phase: Mix 0% is the phase-shifted crossover sum, not bit-exact
+bypass.
 
 Each `LinkwitzRileyFilter` is a **4th-order Linkwitz-Riley**: two identical 2nd-order
 sections in series (LP1→LP2 for the lowpass branch, HP1→HP2 for the highpass branch),
@@ -61,29 +72,22 @@ RBJ cookbook style, normalized by `a0`:
 
 ## Measured/documented properties
 
-- LR4 property: LP + HP sum to all-pass (flat magnitude, −12 dB/oct each side, −6 dB at
-  crossover where they overlap). The unit test `test_linkwitz_riley_flat_response`
-  asserts `|low + high − input| < 0.5` for an impulse-ish input at 1 kHz (loose tolerance
-  because of phase).
+- LR4 property: LP + HP sum to an all-pass (flat magnitude, −12 dB/oct each side, −6 dB at
+  crossover where they overlap). `test_linkwitz_riley_flat_response` checks the LR4 sum;
+  the low-band compensation makes the actual three-band sum flat (worst 0.075 dB at 48 kHz
+  in T1, including real-render extrema; see
+  [[ADR-0011 Phase 0 DSP Correctness Hardening]]).
 - `test_biquad_stability` processes 10 000 samples and asserts finite output.
 
 ## GUI coupling (verified)
 
-`src/gui/analyzer.rs` draws the *idealized* LR4 magnitude response over the spectrum for
-visualisation:
-
-```rust
-lr4_db:  LP = 1/(1+r²),  HP = r²/(1+r²),   r = f / cutoff
-mid_db  = HP(f, low) + LP(f, high)          (summed in dB domain)
-```
-
-This is an **analytic approximation**, not the response of the real cascade. The formula
-`1/(1+r²)` (and `r²/(1+r²)`) is the *squared 1st-order* — i.e. **Linkwitz-Riley 2nd
-order** — shape: correct −6 dB at the crossover point (matches LR4 there) but **12 dB/oct
-slopes**, whereas the real cascade of two Butterworth-Q 2nd-order sections is
-**24 dB/oct** away from the crossover. Audio always uses the real biquads; the on-screen
-curve is indicative only. (The code comment calling it "Fourth-order" is imprecise —
-documented here rather than treated as a bug.)
+`src/gui/analyzer.rs` evaluates the **real `BiquadCoeffs`** LR4 magnitude response (low LP
+at `low_freq`, mid = HP at `low_freq` + LP at `high_freq`, high HP at `high_freq`) with
+`biquad_response` / `lr4_db` — matching the DSP filters. The unit test
+`lr4_curve_matches_cutoff_slope_and_flat_sum` checks the −6.02 dB cutoff point, the
+~24 dB/oct slopes and the flat three-band sum. (The old hand-written `1/(1+r²)` LR2-shaped
+approximation was replaced during hardening; see [[Documentation Discrepancy Log]].)
+The visual overlay does not plot the low-band all-pass phase (magnitude-only display).
 
 ## Related
 

@@ -56,6 +56,20 @@ neon restyle.
   bloom, LR2 caveat removed.
 - [[Project Status]]: GUI-scale clamp corrected to 50–200 %.
 
+**2026-12-18 (branch `gui-neon`, Phase 0 DSP correctness):**
+
+- [[Three-Band Crossover]] corrected: the analyzer now evaluates the real
+  `BiquadCoeffs` LR4 response (`src/gui/analyzer.rs`), not the old hand-written `1/(1+r²)`
+  approximation; the note now also documents D5 low-band all-pass compensation.
+- [[Audio Signal Flow]], [[Web Mode Comb Filter]], [[Parameter Architecture]] and
+  [[Preset System]] updated for D1/D2/D3/D4/D5/D6 and P1/GAIN M behaviour.
+- [[Testing Overview]] updated for 71 passing tests (3 ignored), `dsp_correctness.rs`,
+  expanded `rt_alloc.rs`, regenerated golden matrix (704 changed / 176 identical), and
+  corrected-path benches.
+- [[Project Status]], [[Current Priorities]] and [[Known Bugs and Technical Debt]]
+  refreshed for the Phase 0 fixes; root stale files listed in rows 1–5 remain historical
+  and are not to be trusted as current (see AGENTS.md §4).
+
 ## Policy (see [[Vault Conventions]])
 
 - Never copy a claim from files 1–5, 7–11 into new docs without checking `src/` first.

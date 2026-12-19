@@ -2,14 +2,14 @@
 title: Threading and Real-Time Safety
 role: architecture
 verification: verified
-verified_on: 2026-11-10
-sources: [src/lib.rs, src/dsp/chain.rs, src/dsp/combfilter.rs, src/spectrum.rs, src/gui/mod.rs, src/presets.rs, Cargo.toml]
+verified_on: 2026-12-18
+sources: [src/lib.rs, src/dsp/chain.rs, src/dsp/combfilter.rs, src/dsp/biquad.rs, src/dsp/transientshaper.rs, src/spectrum.rs, src/gui/mod.rs, src/presets.rs, tests/rt_alloc.rs, Cargo.toml]
 ---
 
 # Threading and Real-Time Safety
 
 The plugin's threading model and the rules that keep the audio callback real-time safe.
-Verified against source 2026-11-10.
+Verified against source 2026-12-18.
 
 ## Threads
 
@@ -48,6 +48,15 @@ shared with the audio thread.
   (transient ±10, comb ±10, final ±2). Since 2026-12-14 the host path also enables
   nice-plug's `unsafe_flush_denormals` feature, so `process_wrapper` sets FTZ for the
   duration of `process()` and restores the caller's state afterwards.
+- **Phase 0 hardening (2026-12-18, [[ADR-0011 Phase 0 DSP Correctness Hardening]]):**
+  D1 sanitizes `input × input_gain` before the DC blocker and resets non-finite DC/band
+  state; D1 finite guards cover envelope followers, transient processors, biquad filters,
+  comb outputs and approach steps. D2 calls `CombFilter::clear_buffer()` once per comb
+  when a 10 ms Web fade-out settles (fixed-capacity fill, no allocation). D6 gain ramps
+  (`GainRamp`) are stack-resident fields, one shared ramp per gain, advanced per sample.
+  D4's raw band reference is computed from stack `f32`s. No locks or heap paths added.
+- **Preset apply** (`Preset::apply`, P1) runs on the GUI host callback thread, not on the
+  audio thread; it emits 47 balanced `ParamSetter` begin/set/end calls through host atomics.
 
 ## Cross-thread data map (verified)
 
@@ -65,14 +74,20 @@ EguiEditorState / RepaintNotifier ─── editor window open/close & repaint p
 - Repaint pacing: GUI requests repaint every **16 ms** (`request_repaint_after`) — ~60 Hz
   analyzer updates without free-running the CPU.
 
-## ⚠️ Enforcement gap (verified)
+## RT-safety enforcement (verified)
 
-The older `Spectral_Orgasm_MEMORY.md` claims `assert_no_alloc` is in dev-dependencies and
-that the process path is checked. **Current `Cargo.toml` contains no `assert_no_alloc`,
-no RT-safety test, and no CI check** — allocation-freedom is a convention maintained by
-code review, not machine-enforced. Options (proposal, not implemented): re-add
-`assert_no_alloc` around `process()` in tests, add an RT-stress test, or adopt
-`assert_no_alloc`-style attributes in debug builds.
+The older `Spectral_Orgasm_MEMORY.md` claims `assert_no_alloc` is in dev-dependencies;
+**current `Cargo.toml` contains no `assert_no_alloc`**. Enforcement instead lives in
+`tests/rt_alloc.rs` (2 tests): a global tracking allocator counts allocations on the
+test thread, warms up the processor, then asserts **zero allocations** across
+`prepare_block` + per-sample processing while parameters, modes, solo/bypass masks,
+gains (to mute and back), invalid inputs, Web reversals and split changes sweep.
+`cargo test` runs it, and `.github/workflows/ci.yml` runs `cargo test` on Windows.
+
+Limit: it exercises `SpectralProcessor`, **not** the nice-plug `Buffer` iteration / rtrb
+push wrapper in `SpectralOrgasm::process()`. Allocation-freedom in the wrapper remains a
+code-review convention. The bench loop is not allocation-checked; `rt_alloc.rs` is the
+gate (see [[Testing Overview]]).
 
 ## Rules for contributors / agents
 
@@ -82,7 +97,8 @@ code review, not machine-enforced. Options (proposal, not implemented): re-add
    ring) or an atomic — never a lock shared with the RT thread.
 3. Buffers must be allocated in constructors/`activate()` (which runs off the RT path),
    not while processing.
-4. Keep parameter smoothing (`SmoothingStyle`) on any new continuous parameter that the
+4. Keep parameter smoothing (`SmoothingStyle` or a per-sample ramp like `GainRamp` /
+   the 15 ms routing gate / 10 ms Web fade) on any new continuous parameter that the
    DSP reads per sample/block.
 5. If in doubt, see [[Audio Signal Flow]] for exactly which functions run per block vs.
    per sample.

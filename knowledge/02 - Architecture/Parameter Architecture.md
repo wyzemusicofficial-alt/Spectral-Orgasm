@@ -2,14 +2,14 @@
 title: Parameter Architecture
 role: architecture
 verification: verified
-verified_on: 2026-12-15
+verified_on: 2026-12-18
 sources: [src/params.rs, src/lib.rs, src/presets.rs, src/dsp/chain.rs]
 ---
 
 # Parameter Architecture
 
 All host parameters of `SpectralOrgasmParams` (`src/params.rs`, `#[derive(Params)]`),
-as verified 2026-12-15. **47 parameters total: 37 `FloatParam` + 10 `BoolParam`.**
+as verified 2026-12-18. **47 parameters total: 37 `FloatParam` + 10 `BoolParam`.**
 
 Conventions (verified):
 - **IDs** are snake_case strings (`#[id = "low_freq"]`) — stable identifiers used by host
@@ -18,7 +18,7 @@ Conventions (verified):
 - **Smoothers**: `SmoothingStyle::Linear(ms)` for dB/% values, `Logarithmic(ms)` for
   frequency/time/delay/mult values (strictly-positive ranges). The smoother value is what
   `process()` reads via `FloatParam::value()`.
-- Helper builders at the bottom of `params.rs`: `db_param`, `delay_param`,
+- Helper builders at the bottom of `params.rs`: `db_param`, `gain_db_param`, `delay_param`,
   `feedback_param`, `mix_percent_param`, `envelope_mult_param`.
 
 ## Crossover (2 float)
@@ -61,6 +61,15 @@ DAW automation/CC maps only.
 | `input_gain` | 0.0 | −24…+24 dB | Linear 5 ms | dB |
 | `output_gain` | 0.0 | −24…+24 dB | Linear 5 ms | dB |
 | `mix` | 100.0 | 0–100 % | Linear 20 ms | % |
+
+**GAIN M (2026-12-18):** `input_gain` and `output_gain` share `GAIN_MIN_DB = -24.0` /
+`GAIN_MAX_DB = 24.0`; exact minimum maps to linear `0.0` (true mute), formats as `-inf`,
+and its parser accepts `-inf`, `-infinity`, `mute`, `off` case-insensitively (with optional
+`dB` unit). Other values keep one-decimal text and numeric parsing. In `SpectralProcessor`
+both gains use a shared per-sample `GainRamp`: 10 ms linear (`ceil(0.01 * sr)` samples),
+snap on activation/reset and exact-target snap at the end; unchanged targets are
+bit-identical. No new parameter or GUI control was added
+([[ADR-0011 Phase 0 DSP Correctness Hardening]]).
 
 ## Mode toggles (2 bool)
 
@@ -105,10 +114,12 @@ as **S / B chips** in each band-card header (`src/gui/widgets.rs::mini_toggle`).
 
 - `process()` rebuilds the whole `ProcessingValues` snapshot **every block** from atomic
   reads — no parameter is read per-sample from the atomics.
-- Gains/mix are converted to linear domain at snapshot time (`10^(dB/20)`, `% / 100`).
+- Gains/mix are converted to linear domain at snapshot time (`10^(dB/20)`, `% / 100`);
+  the exact `-24 dB` minimum for In/Out maps to `0.0` (true mute).
 - Bool flags are read raw (they switch stages that are then applied per sample). The
   solo/bypass flags are snapshotted per block and then ramped per sample in
-  `ChannelProcessor`.
+  `ChannelProcessor`; Web mode uses a 10 ms fade in `ChannelProcessor`; In/Out gain changes
+  use the shared 10 ms `GainRamp` in `SpectralProcessor`.
 - The GUI never writes parameters directly: widgets go through
   `ParamSetter::begin_set_parameter` / `set_parameter` / `end_set_parameter`
   (host stays in the loop for automation/undo) — see [[Theme and Widgets]].
@@ -116,8 +127,11 @@ as **S / B chips** in each band-card header (`src/gui/widgets.rs::mini_toggle`).
 ## Preset serialization
 
 Every one of the 47 IDs is written into JSON presets (`Preset::from_params`) and applied
-back by ID (`Preset::apply`). The built-in **"Clean"** preset is generated from a fresh
-`SpectralOrgasmParams::default()` — so defaults documented here are what "Clean" restores.
+back by ID (`Preset::apply`). Under P1 (2026-12-18), `apply` first restores every declared
+factory default and then overlays typed keys present in the preset — so omitted keys never
+retain stale host values and `PRESET_VERSION` stays 1. The built-in **"Clean"** preset is
+generated from a fresh `SpectralOrgasmParams::default()` — so defaults documented here are
+what "Clean" restores.
 
 ## Related
 

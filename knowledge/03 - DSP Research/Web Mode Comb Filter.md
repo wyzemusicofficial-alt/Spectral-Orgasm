@@ -2,14 +2,14 @@
 title: Web Mode Comb Filter
 role: dsp
 verification: verified
-verified_on: 2026-11-10
+verified_on: 2026-12-18
 sources: [src/dsp/combfilter.rs, src/dsp/chain.rs, src/params.rs]
 ---
 
 # Web Mode Comb Filter
 
 **Code:** `src/dsp/combfilter.rs` (`CombFilter`), gated in `src/dsp/chain.rs`.
-**Status:** verified against source 2026-11-10.
+**Status:** verified against source 2026-12-18.
 
 "Web mode" runs one feedback comb filter **per band per channel** (6 instances) to
 colour each band. Toggled by the `web_mode` bool param (GUI: WEB toggle + collapsible
@@ -62,13 +62,18 @@ gives the classic resonator/flanger/short-delay colouring depending on delay/fee
   stored samples), only when the rate moves > 0.1 Hz; invalid rates (0, NaN, inf) are
   ignored.
 - `reset()` fills the buffer with zeros, rewinds `write_pos` and re-primes the delay.
+- **Toggle hygiene (D2, 2026-12-18):** switching Web on/off crossfades over **10 ms** in
+  `ChannelProcessor`; when the off-fade settles, every comb gets one
+  `CombFilter::clear_buffer()` call so the next enable starts from cleared state (no stale
+  echo replay). Activation/reset snap Web state without a fade, and also clear buffers.
 
 ## Integration (verified, `chain.rs`)
 
 - Each block, `prepare_block` pushes delay/feedback/mix to all six combs **unconditionally**
   (comment: "always keep params fresh so toggling WEB on is instant").
 - In `ChannelProcessor::process`, combs run **after** the transient shaper and band gain,
-  only when `vals.web_mode` — so wet = Σ comb(band).
+  only when `vals.web_mode` — so wet = Σ comb(band). Web fade blends the pre-Web wet sum
+  with the Web-processed sum; the comb state is only advanced while the fade/Web is active.
 
 ## Audible character (derived, not measured)
 

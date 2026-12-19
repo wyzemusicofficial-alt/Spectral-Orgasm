@@ -18,11 +18,20 @@ sources: [PROMPT_FOR_NEXT_AGENT.md, gui_redesign2.md, target/, installer_output/
 >
 > **Post-hardening feature - 2026-12-15.** Proposal 02 (per-band solo/bypass) is
 > implemented: six bool parameters, a 15 ms routing crossfade, S/B chips in the band
-> cards, 47 parameters total, 41 tests passing. See
+> cards, 47 parameters total, 41 tests passing at that commit. See
 > [[ADR-0010 Per-Band Solo and Bypass Routing]] and
 > `docs/proposals/02-band-solo-bypass.md` §10. The remaining proposals are still
-> unimplemented; priority 6 below (GUI for the 12 envelope multipliers) is now the
+> unimplemented; priority 6 below (GUI for the 12 envelope multipliers) is the
 > oldest open usability gap.
+>
+> **Phase 0 DSP correctness - 2026-12-18.** All six Phase 0 DSP defects are fixed by
+> default under owner SOUND A / PRESET P1 / GAIN M (see
+> [[ADR-0011 Phase 0 DSP Correctness Hardening]] and `docs/hardening/HANDOFF_PHASE0.md`):
+> flat all-pass three-band sum, phase-matched Mix/Delta reference, true-mute gain minimum
+> (`-inf`) with a shared 10 ms ramp, 10 ms Web fade + clean comb buffers, deterministic
+> P1 preset recall, and invalid-sample recovery. Golden hashes regenerated in a dedicated
+> commit; `cargo test`: **71 passed / 0 failed / 3 ignored**. Next DSP work (soft-limiter
+> phase) is intentionally paused pending owner FL Studio checks in `MANUAL_TESTS.md` §6b.
 
 **How this list was derived:** repo evidence (pending task files, built artifacts,
 recent prompt documents, missing infrastructure). It is `derived`, not an owner-authored
@@ -50,7 +59,7 @@ the owner confirms or changes direction.
 | 2 | ✅ **DONE 2026-11-10** — clean `cargo test` + `cargo bench` baseline on record (15/15 tests; 7 bench cases) | results in [[Benchmarks]] | [[Testing Overview]], [[Benchmarks]] |
 | 3 | Add CI running `cargo test` (Windows) on push/PR | only manual macOS CLAP workflow exists | [[Testing Overview]] |
 | 4 | ✅ **DONE 2026-12-12** — editor-reopen claim refuted (A1), comb delay interpolated/glided (B1), analyzer drain fixed (A4) | small, concrete, verified-in-code observations | [[Known Bugs and Technical Debt]] |
-| 5 | Decide on RT-safety enforcement (`assert_no_alloc` or equivalent) | documented enforcement gap; constraint is core to the project | [[Threading and Real-Time Safety]] |
+| 5 | ✅ **DONE 2026-12-10** - RT-safety enforcement exists as `tests/rt_alloc.rs` (counting allocator, zero allocations; expanded in Phase 0 to 2 tests). Host wrapper remains uncovered - see [[Threading and Real-Time Safety]] | test-only coverage of `SpectralProcessor`; core constraint documented | [[Threading and Real-Time Safety]] |
 | 6 | GUI: expose the 12 per-band envelope multipliers (advanced panel) or document them as host-only | currently automation-only, undiscoverable in UI | [[Parameter Architecture]] |
 | 7 | Clean repo hygiene: `mod.rs.bak`, empty `Spectral_Orgasm` file, legacy target DLLs | verified leftovers | [[Known Bugs and Technical Debt]] |
 | 8 | ✅ **DONE 2026-11-10** — bench methodology fixed (`black_box` dB args) + comb/full-`process()` benches added and re-baselined | production-path cost now measurable: 463 ns/stereo sample ≈ 2 % of a core @ 44.1 kHz | [[Benchmarks]], tech-debt #13 |

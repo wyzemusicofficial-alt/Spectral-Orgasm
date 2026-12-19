@@ -2,38 +2,57 @@
 title: Benchmarks
 role: quality
 verification: verified
-verified_on: 2026-12-15
-last_run: "2026-12-15 — 7 benchmark cases after the solo/bypass feature, machine i9-10850K; results below"
+verified_on: 2026-12-18
+last_run: "2026-12-18 — 13 benchmark cases after Phase 0 DSP correctness, machine i9-10850K; results below"
 daw_snapshot: "2026-11-11 — FL Studio monitor A/B: Spectral Orgasm 1.3 % / 150 µs vs kHs 0.7 % / 78 µs per block (buffer inferred 512 @ 44.1 kHz)"
 sources: [benches/dsp_benchmarks.rs, Cargo.toml, target/criterion/, src/dsp/transientshaper.rs, src/dsp/combfilter.rs, src/dsp/chain.rs]
 ---
 
 # Benchmarks
 
-Criterion performance suite for the DSP hot path (verified against source 2026-11-10).
+Criterion performance suite for the DSP hot path (verified against source 2026-12-18).
 
 ## Setup (verified)
 
 - Harness: `benches/dsp_benchmarks.rs`, registered in `Cargo.toml`
   (`[[bench]] name = "dsp_benchmarks", harness = false`), dev-dep `criterion 0.8.2`.
 - Run with `cargo bench` (or `cargo bench --bench dsp_benchmarks`).
-- 6 bench functions → **7 measured cases** (the full-process function benches web-off and
-  web-on variants). ~3 s warm-up + ~5 s sampling each; whole run ≈ 1 min after compile.
+- 7 bench functions → **13 measured cases** (the original 7, including full-process web-off and web-on variants, plus 6 Phase 0 corrected-path cases: `mix50`, `delta`, `mix0`, `gain_muted`, `gain_ramp`, `block512_web_toggle`). ~3 s warm-up + ~5 s sampling each; whole run ≈ 1 min after compile.
 - Bench machine: Intel Core i9-10850K @ 3.60 GHz, Windows (10.0.26300), `rustc 1.99.1`
   (x86_64-pc-windows-msvc), benches configured at 44.1 kHz.
 
-## Current baseline — 2026-12-15 (after per-band solo/bypass)
+## Current baseline — 2026-12-18 (after Phase 0 DSP correctness)
 
-Same setup; the routing check is skipped while all solo/bypass flags are off, so the
-numbers are within ±1 % of the 2026-12-14 run:
+Same machine and setup. Phase 0 adds D1 finite guards in every biquad, D5's low-band
+all-pass, D4 raw-band reference, D2 Web fade/clear and D6 shared gain ramps. Criterion
+means (95 % CI):
 
-| Bench | Time |
-|---|---:|
-| `full_process_stereo_sample` | **452.10 ns** |
-| `full_process_stereo_sample_web` | **470.70 ns** |
-| `full_processing_chain` | **168.94 ns** |
+| Bench | 2026-12-15 | **2026-12-18** | Delta |
+|---|---:|---:|---:|
+| `transient_shaper_process_sample` | 8.9505 ns | **10.017 ns** | +11.9 % |
+| `transient_shaper_process_sample_param_change` | 29.938 ns | **31.711 ns** | +5.9 % |
+| `crossover_process_sample` | 15.548 ns | **31.107 ns** | +100.1 % |
+| `comb_filter_process_sample` | 2.4959 ns | **2.7230 ns** | +9.1 % |
+| `full_processing_chain` | 168.94 ns | **122.39 ns** | −27.6 % |
+| `full_process_stereo_sample` | 452.10 ns | **298.59 ns** | −34.0 % |
+| `full_process_stereo_sample_web` | 470.70 ns | **317.53 ns** | −32.5 % |
 
-All seven cases: `docs/bench_after.md` §"Re-run after per-band solo/bypass".
+New corrected-path cases: `full_process_stereo_sample_mix50` **298.16 ns**,
+`full_process_stereo_sample_delta` **298.19 ns**, `full_process_stereo_sample_mix0`
+**298.47 ns**, `full_process_stereo_sample_gain_muted` **102.47 ns**,
+`full_process_stereo_sample_gain_ramp` **136.98 ns**,
+`full_process_stereo_block512_web_toggle` **166.99 µs per 512-frame block**
+(≈326 ns/sample).
+
+Investigation: a temporary worktree at baseline `08712a7` re-run on the same machine
+reproduced the old numbers (shaper 8.93 ns, crossover 15.46 ns, comb 2.43 ns, full
+stereo 454.01 ns), so the deltas are real code changes, not thermal noise. The isolated
+biquad-heavy crossover micro-bench doubles (extra all-pass + per-sample finite guards),
+the shaper/comb micro-benches rise slightly, while the end-to-end chain is ~33 % faster
+despite doing more work; golden/T1–T9 confirm no functional shortcut. Full gate record
+in `docs/bench_after.md`.
+
+Earlier 2026-12-15 run (seven cases): `docs/bench_after.md` §"Re-run after per-band solo/bypass".
 
 ## Previous baseline — 2026-12-12 (after B1 comb interpolation)
 
@@ -125,7 +144,8 @@ Derived (not recorded by the owner):
 
 Reading: ~1.9× a single-band transient shaper. Expected from the architecture — 3 bands
 means 6 envelope followers and 3 shaper stages (vs 2 followers / 1 stage), on top of
-8 biquads for the two LR4 splits plus input/output gain, mix and clamp stages
+the crossover biquads (pre-Phase-0 count: 8; D5 adds one low-band all-pass biquad) plus
+input/output gain, mix and clamp stages
 ([[Audio Signal Flow]]). Features that could add cost are **off by default** (`web_mode`,
 `delta`, `safety_clip`, `dc_blocker` in `src/params.rs`), so this figure is the bare
 3-band core. The one analyzer-related cost that *is* always paid is the lock-free `rtrb`
@@ -154,6 +174,10 @@ table above**: shaper 7.35 ns / chain 167 ns were measured with folded conversio
 | `comb_filter_process_sample` | one `CombFilter::process` | 0.5, 5 ms delay, fb 0.5, mix 1.0 |
 | `full_processing_chain` | crossover + three shapers (one channel) | 0.5; 6/3/9 dB attack |
 | `full_process_stereo_sample` / `…_web` | `SpectralProcessor::process_stereo_sample` (both channels) | params via `bench_values()`: 200/4000 Hz, DC on, mix 100 %, web off/on |
+| `full_process_stereo_sample_mix50`, `._mix0`, `._delta` | same full path | Mix 50 %, Mix 0 %, or Delta |
+| `full_process_stereo_sample_gain_muted` | same full path with zero linear input/output gain | true-mute D6 path |
+| `full_process_stereo_sample_gain_ramp` | same full path, targets reversed every 441 samples | active 10 ms `GainRamp` both directions, amortized `prepare_block` |
+| `full_process_stereo_block512_web_toggle` | 512-frame block × 512 samples, Web toggles every block | 10 ms fade both directions + one-time comb clear; reports µs per block |
 
 Notes (verified):
 - All benches are **per-sample** micro-benches at 44.1 kHz — no block-level or wall-clock

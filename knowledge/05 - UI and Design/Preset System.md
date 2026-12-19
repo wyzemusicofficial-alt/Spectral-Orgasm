@@ -2,14 +2,14 @@
 title: Preset System
 role: ui
 verification: verified
-verified_on: 2026-12-12
+verified_on: 2026-12-18
 sources: [src/presets.rs, src/gui/mod.rs]
 ---
 
 # Preset System
 
 Backend (`src/presets.rs`) + UI (`preset_bar` in `src/gui/mod.rs`), verified
-2026-12-12. File-based JSON presets — independent from host/session state saving.
+2026-12-18. File-based JSON presets — independent from host/session state saving.
 
 ## Format (verified)
 
@@ -28,8 +28,13 @@ Backend (`src/presets.rs`) + UI (`preset_bar` in `src/gui/mod.rs`), verified
 - Keys are exactly the `#[id = …]` parameter IDs ([[Parameter Architecture]]) —
   renaming a param ID silently orphans it from existing presets.
 - Pretty-printed (`to_string_pretty`) — human-editable and diffable.
-- `Preset::from_params` snapshots all params; `Preset::apply` writes each value through
-  `ParamSetter` begin/set/end (host-aware gestures, one undo/automation step each).
+- `Preset::from_params` snapshots all params; `Preset::apply` (P1, 2026-12-18) emits one
+  balanced `begin_set_parameter` / `set_parameter` / `end_set_parameter` for **all 47**
+  parameters: the declared factory default when a key is absent or has the wrong value type,
+  otherwise the preset value. This makes recall deterministic regardless of the host's prior
+  parameter state ([[ADR-0011 Phase 0 DSP Correctness Hardening]]).
+- The legacy `tests/fixtures/clean-v1.json` fixture has 41 keys and is unchanged; loading it
+  restores the six solo/bypass bools to their defaults (`false`) via P1.
 
 ## Storage (verified)
 
@@ -82,9 +87,11 @@ Layout L→R: **dropdown (170 px)** → name field (140 px) → **SAVE (52)** �
 
 ## Verified tests
 
-`src/presets.rs` has 7 unit tests: JSON roundtrip, filename sanitization, Clean ==
-factory defaults (param-by-param), the pre-hardening v1 fixture load/round-trip, Clean
-JSON roundtrip, seed-once/never-overwrite, and solo/bypass flag persistence.
+`src/presets.rs` has 9 unit tests (+1 ignored fixture generator): JSON roundtrip, filename
+sanitization, Clean == factory defaults (param-by-param), the pre-hardening v1 fixture
+load/round-trip, Clean JSON roundtrip, seed-once/never-overwrite, solo/bypass flag
+persistence, deterministic P1 recall of the legacy fixture (47 balanced gestures), and
+partial-preset overlay/reset of omitted keys.
 
 ## Related
 

@@ -47,6 +47,30 @@ imply any of these pass.
       with the same settings (host-dependent channel config).
 - [ ] Stereo instance: no audible difference between L and R with identical input.
 
+## 6b. Phase 0 DSP correctness (pending owner confirmation)
+
+Marked **pending** untested by the owner in FL Studio; automated Rust tests cover the
+corresponding DSP paths but cannot establish listening/DAW behaviour. Run at 48 kHz, low
+monitoring level, FL Studio, both formats if available, buffers 64 and 512, mono and stereo:
+
+- [ ] Neutral instance, sweep 20 Hz–20 kHz at −20 dBFS with splits 200/4000 then 500/1000;
+      compare Mix 0/50/100% around 195, 200, 610, 1000, 4000 and 4182 Hz; neutral Delta
+      should be silent and become nonzero after boosting Attack on drums.
+- [ ] Web delays 50 ms, feedback and mixes 50%: hit, switch off, wait 2 s in silence, switch
+      on (no replay); toggle repeatedly over a sustained tone and a drum loop and listen for
+      ticks; try it during solo/bypass.
+- [ ] DC blocker on: play, stop, seek, restart, change rate to 96 kHz and back; no stuck
+      mute. (NaN/Inf injection stays in offline Rust tests.)
+- [ ] Set solo/bypass, load a copy of the legacy Clean preset and verify the chosen P1/P2
+      behaviour; save and recall a named preset; save, close and reopen the DAW project and
+      check automation, flags and GUI state.
+- [ ] Drag In to the bottom: readout `-inf` and silent; same for Out; drag down and up on
+      playing audio and listen for clicks; type `-inf`; save, close and reopen the project
+      with In or Out at the bottom and confirm it is still silent.
+- [ ] Automate gains, Mix, crossovers and Web on a sustained tone and on transients; compare
+      live playback with an offline bounce at both buffer sizes; record any glitches per
+      control.
+
 ## 6a. Per-band solo / bypass (ADR-0010)
 
 - [ ] Click each **S** chip in turn on a sustained full-range loop. Expected: only that

@@ -120,9 +120,38 @@ The pre-correction branch is preserved as `backup/hardening-pre-correction`
 - Docs: proposal 02 marked implemented with implementation notes; parameter/flow/UI/preset
   notes and ADR index updated; `MANUAL_TESTS.md` gained a solo/bypass section.
 
+## Phase 0 DSP correctness hardening (2026-12-18, branch `gui-neon`)
+
+Owner decisions: **SOUND = A** (fix by default, regenerate explained goldens), **PRESET = P1**
+(restore all defaults, then overlay preset keys), **GAIN = M** (existing `-24..+24 dB` range,
+exact minimum = true mute / `-inf`, 10 ms linear ramp, no new params).
+
+- **D1 invalid-sample recovery** (`7b886ec`): sanitize input×gain before DC, reset non-finite
+  state, finite guards in envelope/transient/biquad/comb; T3.
+- **D2 Web fade + clean buffers** (`1508036`): 10 ms Web crossfade, one-time `CombFilter`
+  buffer clear after fade-out; T5.
+- **D3 deterministic preset recall** (`170e10c`): `Preset::apply` emits 47 balanced
+  begin/set/end gestures, absent/mismatched keys restore declared defaults; 41-key v1 fixture
+  unchanged; T6.
+- **D5 flat three-band sum** (`f10ccc5`): low-band all-pass at high split; 48 kHz worst
+  0.075 dB, 44.1 kHz 0.071 dB (96 kHz f32 low-split corner 0.370 dB logged); T1.
+- **D4 phase-matched Mix/Delta** (`bb0528d`): reference is ordered post-D5 raw band sum;
+  Mix 50% matches wet within 0.001 dB, neutral Delta cancels; T2.
+- **D6 true-mute gain + shared ramp** (`4866450`): `GAIN_MIN_DB/MAX_DB`, `gain_db_param`,
+  `-inf` formatter/parser, exact min -> linear 0, 10 ms `GainRamp` per shared gain; T9.
+- **T4/T7/T3 extras/T8/full_sweep** (`a492f70`): block invariance across 6 block sizes,
+  automation measurements, RT-allocation sweep, corrected-path benches, ignored release
+  sweep (`cargo test --release --test dsp_correctness full_sweep -- --ignored --nocapture`,
+  pass 5.56 s; 48k real worst 0.075 dB, 44.1k 0.071 dB, 96k corner 0.370 dB).
+- **Golden regen + ADR** (`50f8ced`): 704 non-silence hashes changed, 176 silence hashes
+  identical, no keys added/removed, dedicated commit; `ADR-0011`. Full `cargo test`:
+  **71 passed / 0 failed / 3 ignored** (golden, fixture and `full_sweep` generators).
+- Pending owner FL Studio checks added to `MANUAL_TESTS.md` §6b. Do not start the
+  soft-limiter phase until Phase 0 owner listening checks are confirmed.
+
 ## Next
 
 - Run `MANUAL_TESTS.md` / `FINAL_REPORT.md` hand tests in FL Studio when available
-  (now including the solo/bypass checks).
+  (including the new Phase 0 §6b checks and solo/bypass §6a).
 - Paste the original megaprompt into `docs/hardening/MEGAPROMPT.md` (still pending).
 - Upstream the two nice-plug state fixes, then drop `vendor/` and `[patch.crates-io]`.

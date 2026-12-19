@@ -2,14 +2,27 @@
 title: Project Status
 role: status
 verification: verified
-verified_on: 2026-12-15
+verified_on: 2026-12-18
 sources: [Cargo.toml, src/lib.rs, src/dsp/, src/gui/, src/gui/settings.rs, src/presets.rs, target/release/, target/bundled/, benches/dsp_benchmarks.rs]
 ---
 
 # Project Status
 
-Snapshot of what exists in the repository, verified against source on **2026-12-15**.
+Snapshot of what exists in the repository, verified against source on **2026-12-18**.
 Update this note whenever the implementation meaningfully changes.
+
+> **Phase 0 DSP correctness - 2026-12-18 (branch `gui-neon`, owner SOUND A / PRESET P1 /
+> GAIN M).** D1 invalid/overflow recovery, D2 10 ms Web fade + one-time comb buffer clear,
+> D3 deterministic P1 preset recall (47 balanced gestures), D5 low-band all-pass for a flat
+> neutral three-band sum, D4 phase-matched Mix/Delta reference (ordered raw band sum), and
+> D6 true mute at the exact −24 dB In/Out minimum (`-inf`) with a shared 10 ms linear gain
+> ramp. Parameters stay **47 (37 float + 10 bool)**; no GUI layout change. Golden was
+> regenerated in a dedicated commit: 704 non-silence hashes changed, 176 silence hashes
+> identical (880 cases); `tests/dsp_correctness.rs` adds 23 passing tests + 1 ignored
+> release sweep; `tests/rt_alloc.rs` has 2 zero-allocation tests. `cargo test`: **71 passed
+> / 0 failed / 3 ignored**. See [[ADR-0011 Phase 0 DSP Correctness Hardening]] and
+> `docs/hardening/HANDOFF_PHASE0.md`. FL Studio checks remain pending in `MANUAL_TESTS.md`
+> §6b.
 
 > **Hardening update — 2026-12-10 (branch `hardening`).** The editor-reopen panic was
 > refuted: nice-plug 0.3 calls `Plugin::editor()` once at construction and reuses the
@@ -49,10 +62,13 @@ Update this note whenever the implementation meaningfully changes.
 - **Plugin shell** (`src/lib.rs`): `SpectralOrgasm` implements `Plugin`, `ClapPlugin`,
   `Vst3Plugin`; stereo (2→2) and mono (1→1) I/O layouts; exports via
   `nice_export_clap!` / `nice_export_vst3!`.
-- **DSP chain** (`src/dsp/`): input gain → optional DC blocker → LR4 3-band crossover →
-  per-band dual-envelope transient shaper + band gain → optional per-band comb filters
-  ("Web mode") → per-band solo/bypass router → wet/dry mix (or Delta) → output gain →
-  optional safety clip → hard clamp. See [[Audio Signal Flow]].
+- **DSP chain** (`src/dsp/`): input gain (10 ms linear ramp; exact min = 0) → D1 sanitize
+  → optional DC blocker → LR4 3-band crossover (low band compensated by a high-split
+  all-pass, D5) → per-band dual-envelope transient shaper + band gain → optional per-band
+  comb filters ("Web mode", 10 ms toggle fade + one-time buffer clear, D2) → per-band
+  solo/bypass router → wet/raw-reference mix (or Delta; reference = ordered raw band sum,
+  D4) → output gain ramp → optional safety clip → final ±2.0 clamp. See
+  [[Audio Signal Flow]].
 - **Hot-path optimization (2026-11-10, output-identical):** `TransientProcessor` caches
   the dB→linear gains instead of calling `powf` per sample; `CombFilter` advances its
   write pointer with increment + compare instead of a runtime-divisor integer modulo.
@@ -81,11 +97,13 @@ Update this note whenever the implementation meaningfully changes.
 - **Build pipeline**: `xtask` bundler (`cargo xtask bundle` / `bundle-macos`), Inno Setup
   `installer.iss`, GitHub Actions workflow for macOS CLAP. See [[Build Guide]].
 - **Tests & benches**: inline `#[cfg(test)]` modules in `transientshaper`, `combfilter`,
-  `biquad`, `presets`, `gui::widgets`, `gui::settings`, `gui::analyzer`, `spectrum`, plus
-  integration tests `tests/golden_dsp.rs`, `tests/rt_alloc.rs`, `tests/robustness.rs` -
-  **41 passing tests** (`cargo test`, Rust 1.99.1 / MSVC, 2026-12-15; 2 ignored generators). Criterion bench
-  `benches/dsp_benchmarks.rs` measures 7 cases including full stereo `process()`; the
-  2026-12-10 baseline is in `docs/bench_baseline.md`. See [[Testing Overview]].
+  `biquad`, `params`, `presets`, `gui::widgets`, `gui::settings`, `gui::analyzer`, `spectrum`,
+  plus integration tests `tests/dsp_correctness.rs`, `tests/golden_dsp.rs`,
+  `tests/rt_alloc.rs`, `tests/robustness.rs` - **71 passing tests** (`cargo test`,
+  Rust 1.99.1 / MSVC, 2026-12-18; 3 ignored generators/sweep). Criterion bench
+  `benches/dsp_benchmarks.rs` includes the original 7 cases plus Phase 0 corrected-path
+  cases (`mix50`, `mix0`, `delta`, `gain_muted`, `gain_ramp`, `block512_web_toggle`);
+  baseline in `docs/bench_after.md` / `docs/bench_baseline.md`. See [[Testing Overview]].
 
 ## 📦 Build artifacts observed in repo (derived)
 

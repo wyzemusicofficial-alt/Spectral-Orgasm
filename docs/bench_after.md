@@ -79,3 +79,33 @@ Same machine, toolchain and commands, on the tree that adds proposal 02 (six boo
 
 The three chain benchmarks are within ±1 % of the 2026-12-14 run, i.e. the routing check
 (`routing_active` false by default) costs nothing measurable on the benchmark path.
+
+## Re-run after Phase 0 DSP correctness (2026-12-18)
+
+Same machine, toolchain and commands, on the Phase 0 DSP correctness tip (`8b6e425` / docs-synced worktree, SOUND A / PRESET P1 / GAIN M):
+
+| Gate | Result |
+|---|---|
+| `cargo test` | **pass**, 71 passed / 0 failed / 3 ignored (golden, preset fixture, `full_sweep` generators/sweep) |
+| Clippy | **pass**, `cargo clippy --all-targets -- -D warnings` (no warnings) |
+| `cargo test --release --test dsp_correctness full_sweep -- --ignored --nocapture` | **pass**, 1 passed / 0 failed; 48 kHz real worst +0.06099 / -0.07512 dB (bound 0.1 dB), 44.1 kHz +0.04320 / -0.07145 dB (bound 0.1 dB), 96 kHz +0.28316 / -0.37010 dB (bound 0.4 dB, f32 low-split corner); 98-tone T2 sweep worst abs(mix50-wet) 0.000e0 dB, worst neutral Delta residual 0.000e0 |
+| `cargo bench --bench dsp_benchmarks --no-run` | **pass** |
+| Benchmarks (criterion mean, this verification run) | `full_processing_chain` **129.70 ns** (130.05 ns CI) · `full_process_stereo_sample` **324.65 ns** · `full_process_stereo_sample_web` **346.19 ns** · `full_process_stereo_sample_mix50` **318.19 ns** · `full_process_stereo_sample_delta` **308.56 ns** · `full_process_stereo_sample_mix0` **322.01 ns** · `full_process_stereo_sample_gain_muted` **114.20 ns** · `full_process_stereo_sample_gain_ramp` **156.21 ns** · `full_process_stereo_block512_web_toggle` **183.20 us / 512-frame block** |
+| Original 4 micro-benches (this run) | `transient_shaper_process_sample` **10.39 ns** · `transient_shaper_process_sample_param_change` **33.24 ns** · `crossover_process_sample` **34.63 ns** · `comb_filter_process_sample` **3.11 ns** |
+| Bundle | **pass**, `cargo xtask bundle spectral_orgasm --release`; both `target/bundled/` artifacts fresh 2026-12-19 10:57:12Z (7742464 bytes) |
+| Preview | **pass (smoke)**, `cargo run --release --bin preview` stayed alive >12 s, then stopped cleanly on request |
+| CLAP host | **33 success / 0 failed / 0 warnings / 11 skipped** (`clap-validator 0.4.1 validate --json`) |
+
+Notes:
+- The 23:50 local criterion run earlier in this session recorded lower full-chain numbers
+  (full stereo 298.59 ns / web 317.53 ns / chain 122.39 ns; crossover 31.11 ns; shaper 10.02 ns),
+  which are the values summarized in the vault benchmark notes. This verification re-run on the
+  same machine is warmer/noisier (+7-12% vs that stored run, criterion reported `regressed` vs
+  the stored 23:50 baseline) but remains well below the pre-Phase-0 2026-12-15 end-to-end
+  baseline (452.10 / 470.70 / 168.94 ns). The isolated crossover micro-bench remains ~2x the
+  2026-12-15 value because D5 adds a low-band all-pass and D1 adds per-sample finite guards;
+  end-to-end cost is still lower than pre-Phase-0.
+- The muted-gain path is materially cheaper (114 ns) because the ramp settles to exact zero;
+  the active ramp path (156 ns) is between muted and full.
+- Preview smoke test confirms the window process stayed alive; it does not establish GUI
+  correctness or DAW behaviour.
