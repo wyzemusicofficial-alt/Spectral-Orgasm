@@ -353,34 +353,36 @@ mod tests {
     }
 
     #[test]
-    fn invalidated_history_matches_a_fresh_zeroed_comb() {
-        let mut comb = CombFilter::new(48_000.0);
-        comb.set_delay_ms(50.0);
-        comb.set_feedback(0.9);
-        comb.set_mix(0.75);
+    fn invalidated_history_matches_a_fresh_zeroed_comb_at_supported_rates() {
+        for rate in [44_100.0, 48_000.0, 96_000.0, 384_000.0] {
+            let mut comb = CombFilter::new(rate);
+            comb.set_delay_ms(50.0);
+            comb.set_feedback(0.9);
+            comb.set_mix(0.75);
 
-        // Fill the whole delay line with signal.
-        for i in 0..30_000 {
-            comb.process(((i as f32) * 0.07).sin() * 0.5);
-        }
+            // Fill the whole delay line with signal.
+            for i in 0..(BUFFER_LEN + 1024) {
+                comb.process(((i as f32) * 0.07).sin() * 0.5);
+            }
 
-        comb.invalidate_history();
+            comb.invalidate_history();
 
-        // A brand-new comb has the same parameters and an all-zero history.
-        let mut fresh = CombFilter::new(48_000.0);
-        fresh.set_delay_ms(50.0);
-        fresh.set_feedback(0.9);
-        fresh.set_mix(0.75);
+            // A brand-new comb has the same parameters and an all-zero history.
+            let mut fresh = CombFilter::new(rate);
+            fresh.set_delay_ms(50.0);
+            fresh.set_feedback(0.9);
+            fresh.set_mix(0.75);
 
-        for i in 0..30_000 {
-            let input = ((i as f32) * 0.03).cos() * 0.25;
-            let got = comb.process(input);
-            let expected = fresh.process(input);
-            assert_eq!(
-                got.to_bits(),
-                expected.to_bits(),
-                "sample {i}: invalidated history must behave like a zeroed buffer"
-            );
+            for i in 0..(BUFFER_LEN + 64) {
+                let input = ((i as f32) * 0.03).cos() * 0.25;
+                let got = comb.process(input);
+                let expected = fresh.process(input);
+                assert_eq!(
+                    got.to_bits(),
+                    expected.to_bits(),
+                    "rate {rate}, sample {i}: invalidated history must behave like a zeroed buffer"
+                );
+            }
         }
     }
 }
