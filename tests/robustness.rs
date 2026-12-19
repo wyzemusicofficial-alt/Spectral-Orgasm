@@ -110,9 +110,8 @@ fn hostile_inputs_are_finite_and_clamped_stereo() {
             processor.prepare_block(&values);
 
             for (index, input) in inputs.iter().copied().enumerate() {
-                let label = format!(
-                    "stereo mix={mix_index} mode={mode_index} input={index} value={input}"
-                );
+                let label =
+                    format!("stereo mix={mix_index} mode={mode_index} input={index} value={input}");
                 for _ in 0..32 {
                     let (left, right) =
                         processor.process_stereo_sample(input, input * 0.7, &values);

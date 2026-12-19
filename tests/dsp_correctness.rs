@@ -86,11 +86,7 @@ fn render_mono(values: &ProcessingValues, input: &[f32]) -> Vec<f32> {
         .collect()
 }
 
-fn render_stereo(
-    values: &ProcessingValues,
-    left: &[f32],
-    right: &[f32],
-) -> Vec<(f32, f32)> {
+fn render_stereo(values: &ProcessingValues, left: &[f32], right: &[f32]) -> Vec<(f32, f32)> {
     let mut processor = SpectralProcessor::new(SR);
     processor.prepare_block(values);
     left.iter()
@@ -174,7 +170,11 @@ fn t3_configs() -> Vec<(&'static str, ProcessingValues)> {
 
 #[test]
 fn t3_invalid_samples_recover_after_dc_blocker() {
-    let values = t3_configs().into_iter().find(|(n, _)| *n == "dc").unwrap().1;
+    let values = t3_configs()
+        .into_iter()
+        .find(|(n, _)| *n == "dc")
+        .unwrap()
+        .1;
     let len = 48_000;
     let mut signal = sine(len, 1_000.0, 0.1);
     let bad_index = 24_000;
@@ -196,7 +196,12 @@ fn t3_invalid_samples_recover_after_dc_blocker() {
     );
 
     let tail = &actual[len - 1_000..];
-    let rms = (tail.iter().map(|&v| f64::from(v) * f64::from(v)).sum::<f64>() / 1_000.0).sqrt();
+    let rms = (tail
+        .iter()
+        .map(|&v| f64::from(v) * f64::from(v))
+        .sum::<f64>()
+        / 1_000.0)
+        .sqrt();
     assert!(rms > 0.01, "tail RMS {rms} shows the chain stayed silent");
 }
 
@@ -458,16 +463,17 @@ fn t5_web_repeated_toggles_and_reset_leave_clean_buffers() {
     let mut values = web_values(delays, 0.5, 0.5);
     let mut processor = SpectralProcessor::new(SR);
 
-    let run_zeros = |processor: &mut SpectralProcessor, values: &mut ProcessingValues, blocks: usize| {
-        let mut peak = 0.0_f32;
-        for _ in 0..blocks {
-            processor.prepare_block(values);
-            for _ in 0..512 {
-                peak = peak.max(processor.process_mono_sample(0.0, values).abs());
+    let run_zeros =
+        |processor: &mut SpectralProcessor, values: &mut ProcessingValues, blocks: usize| {
+            let mut peak = 0.0_f32;
+            for _ in 0..blocks {
+                processor.prepare_block(values);
+                for _ in 0..512 {
+                    peak = peak.max(processor.process_mono_sample(0.0, values).abs());
+                }
             }
-        }
-        peak
-    };
+            peak
+        };
 
     // First burst.
     processor.prepare_block(&values);
@@ -511,11 +517,7 @@ fn live_modes(warm_blocks: usize, toggle_blocks: usize) -> Vec<bool> {
     modes
 }
 
-fn render_live(
-    modes: &[bool],
-    block: usize,
-    input: &[f32],
-) -> Vec<f32> {
+fn render_live(modes: &[bool], block: usize, input: &[f32]) -> Vec<f32> {
     let mut values = base_values();
     let mut processor = SpectralProcessor::new(SR);
     let mut out = Vec::with_capacity(modes.len() * block);
@@ -685,7 +687,12 @@ fn t1_wet_flatness_close_splits_and_corners() {
 fn t1_wet_flatness_other_sample_rates() {
     let mut failures = Vec::new();
     for &(sr, low, high, tones) in &[
-        (44_100.0_f64, 500.0_f32, 1000.0_f32, &[500.0, 610.0, 1000.0][..]),
+        (
+            44_100.0_f64,
+            500.0_f32,
+            1000.0_f32,
+            &[500.0, 610.0, 1000.0][..],
+        ),
         (44_100.0, 200.0, 4000.0, &[200.0, 4000.0]),
         (96_000.0, 500.0, 1000.0, &[500.0, 610.0, 1000.0]),
         (96_000.0, 200.0, 4000.0, &[200.0, 4000.0]),
@@ -694,7 +701,9 @@ fn t1_wet_flatness_other_sample_rates() {
         for &tone in tones {
             let db = measure_flat(&values, tone, sr, "rate");
             if db.abs() > 0.10 {
-                failures.push(format!("sr={sr} low={low} high={high} tone={tone}: {db:+.5} dB"));
+                failures.push(format!(
+                    "sr={sr} low={low} high={high} tone={tone}: {db:+.5} dB"
+                ));
             }
         }
     }
@@ -710,8 +719,8 @@ fn t1_wet_flatness_other_sample_rates() {
 // ---------------------------------------------------------------------------
 
 const T2_TONES: [f64; 18] = [
-    50.0, 100.0, 150.0, 175.0, 195.0, 200.0, 225.0, 250.0, 400.0, 1000.0, 2000.0,
-    3500.0, 4000.0, 4182.0, 4250.0, 4500.0, 8000.0, 16000.0,
+    50.0, 100.0, 150.0, 175.0, 195.0, 200.0, 225.0, 250.0, 400.0, 1000.0, 2000.0, 3500.0, 4000.0,
+    4182.0, 4250.0, 4500.0, 8000.0, 16000.0,
 ];
 
 fn max_abs(samples: &[f32]) -> f32 {
@@ -755,7 +764,10 @@ fn t2_neutral_mix_matches_wet_and_is_flat() {
     for &tone in &[50.0, 195.0, 200.0, 1000.0, 4000.0, 4182.0, 16000.0] {
         let db0 = level_db_at(&mix0, tone, 48_000.0);
         let db100 = level_db_at(&mix100, tone, 48_000.0);
-        assert!(db0.abs() <= 0.10, "Mix 0% tone {tone}: {db0:+.5} dB not flat");
+        assert!(
+            db0.abs() <= 0.10,
+            "Mix 0% tone {tone}: {db0:+.5} dB not flat"
+        );
         assert!(
             db100.abs() <= 0.10,
             "Mix 100% tone {tone}: {db100:+.5} dB not flat"
@@ -932,12 +944,7 @@ fn ramp_render(use_input_gain: bool) -> (Vec<f32>, usize, usize, usize) {
             out.push(processor.process_mono_sample(input[i], &values));
         }
     }
-    (
-        out,
-        WARM * BLOCK,
-        (WARM + HOLD) * BLOCK,
-        total,
-    )
+    (out, WARM * BLOCK, (WARM + HOLD) * BLOCK, total)
 }
 
 #[test]
@@ -976,12 +983,7 @@ fn t9_gain_changes_ramp_without_clicks() {
             mute_start + ramp_len
         );
         let settled = mute_start + ramp_len + 4_800;
-        for (i, &y) in out
-            .iter()
-            .enumerate()
-            .take(unmute_start)
-            .skip(settled)
-        {
+        for (i, &y) in out.iter().enumerate().take(unmute_start).skip(settled) {
             assert_eq!(
                 y, 0.0,
                 "{label} gain at minimum was not exact zero during hold at frame {i}"
@@ -1037,14 +1039,20 @@ fn t9_nan_while_muted_is_silent_and_audio_resumes() {
         control_after.push(control.process_mono_sample(x, &active));
     }
     for i in 0..after_len {
-        assert!(actual_after[i].is_finite(), "non-finite after unmute at {i}");
+        assert!(
+            actual_after[i].is_finite(),
+            "non-finite after unmute at {i}"
+        );
         assert_eq!(
             actual_after[i], control_after[i],
             "unmuted audio differed from zero-control at frame {i}"
         );
     }
     let peak = max_abs(&actual_after[1_000..]);
-    assert!(peak > 0.05, "audio did not resume after unmuting (peak {peak})");
+    assert!(
+        peak > 0.05,
+        "audio did not resume after unmuting (peak {peak})"
+    );
     eprintln!("T9 NaN-while-muted: unmuted tail peak {peak:.6}");
 }
 
@@ -1085,7 +1093,11 @@ fn t9_constant_non_minimum_gains_keep_pre_d6_output_bits() {
     let above_min = f32::from_bits((-24.0_f32).to_bits() - 1); // -23.999998
     let below_min = f32::from_bits((-24.0_f32).to_bits() + 1); // -24.000002
     let cases = [
-        (above_min, 0x56e6_1598_5ffb_f174_u64, 0xa5a9_d48a_e3fe_059d_u64),
+        (
+            above_min,
+            0x56e6_1598_5ffb_f174_u64,
+            0xa5a9_d48a_e3fe_059d_u64,
+        ),
         (below_min, 0xbdcb_fdf0_3452_bbb9, 0xb1dd_491c_ad2b_616c),
         (-23.99, 0xe125_f9cf_b37e_a174, 0xb43d_e29f_2fe2_b2f1),
         (-12.0, 0x137e_bd41_5b90_2052, 0xd101_ca4e_7329_15f2),
@@ -1239,8 +1251,7 @@ fn deterministic_audio(seed: u32, len: usize) -> Vec<f32> {
     (0..len)
         .map(|i| {
             let t = i as f64 / f64::from(SR);
-            let tone = 0.08 * (2.0 * PI * 220.0 * t).sin()
-                + 0.04 * (2.0 * PI * 3_700.0 * t).sin();
+            let tone = 0.08 * (2.0 * PI * 220.0 * t).sin() + 0.04 * (2.0 * PI * 3_700.0 * t).sin();
             state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
             let noise = ((state >> 8) as f64 / 16_777_215.0 - 0.5) * 0.03;
             (tone + noise) as f32
@@ -1548,7 +1559,11 @@ fn t7_render_split() -> Vec<f32> {
     for block in 0..(T7_WARM_BLOCKS + T7_CHANGE_BLOCKS) {
         if block >= T7_WARM_BLOCKS {
             let change = block - T7_WARM_BLOCKS;
-            values.low_freq = if change.is_multiple_of(2) { 500.0 } else { 200.0 };
+            values.low_freq = if change.is_multiple_of(2) {
+                500.0
+            } else {
+                200.0
+            };
         }
         processor.prepare_block(&values);
         let start = block * T7_BLOCK;
@@ -1678,14 +1693,14 @@ fn t7_stepped_controls_stay_finite_and_bounded() {
             let start = block * T7_BLOCK;
             for &x in &input[start..start + T7_BLOCK] {
                 let y = processor.process_mono_sample(x, &values);
-                assert!(y.is_finite(), "T7 {name} produced non-finite {y} at block {block}");
+                assert!(
+                    y.is_finite(),
+                    "T7 {name} produced non-finite {y} at block {block}"
+                );
                 peak = peak.max(y.abs());
             }
         }
-        assert!(
-            peak <= 2.0,
-            "T7 {name} exceeded ±2.0 bound: peak {peak}"
-        );
+        assert!(peak <= 2.0, "T7 {name} exceeded ±2.0 bound: peak {peak}");
         assert!(peak > 0.0, "T7 {name} produced only silence");
     }
 }
@@ -1943,10 +1958,9 @@ fn check_real_flat(sr: f32, low: f32, high: f32, tone: f64, tag: &str, limit: f6
 #[ignore = "expensive release sweep; run with --release --ignored"]
 fn full_sweep() {
     let grid_tones = [
-        20.0, 21.0, 22.0, 30.0, 40.0, 41.0, 50.0, 100.0, 150.0, 200.0, 250.0, 300.0,
-        400.0, 500.0, 610.0, 700.0, 1000.0, 1200.0, 1500.0, 2000.0, 2500.0, 3000.0,
-        3500.0, 4000.0, 4182.0, 5000.0, 6000.0, 8000.0, 10000.0, 12000.0, 14000.0,
-        15960.0, 16000.0, 18000.0, 20000.0,
+        20.0, 21.0, 22.0, 30.0, 40.0, 41.0, 50.0, 100.0, 150.0, 200.0, 250.0, 300.0, 400.0, 500.0,
+        610.0, 700.0, 1000.0, 1200.0, 1500.0, 2000.0, 2500.0, 3000.0, 3500.0, 4000.0, 4182.0,
+        5000.0, 6000.0, 8000.0, 10000.0, 12000.0, 14000.0, 15960.0, 16000.0, 18000.0, 20000.0,
     ];
 
     let mut worst_real_db = 0.0_f64;
@@ -1974,7 +1988,11 @@ fn full_sweep() {
         // the f32 coefficient quantization of the low LR4 split itself (low <= 41 Hz,
         // ~20 Hz tones: LP2+HP2 magnitude ~-0.37 dB) dominates; log it separately with
         // a bound just above that known f32 corner rather than masking it.
-        let limit = if (sr - 96_000.0).abs() < 1.0 { 0.40 } else { 0.10 };
+        let limit = if (sr - 96_000.0).abs() < 1.0 {
+            0.40
+        } else {
+            0.10
+        };
         assert!(
             grid.max.db.abs() <= limit && grid.min.db.abs() <= limit,
             "full_sweep model sr={sr} exceeded {limit} dB (max {:+.5}, min {:+.5})",
@@ -1983,8 +2001,22 @@ fn full_sweep() {
         );
 
         // Cross-check the analytic extrema with real renders through the processor.
-        let db_max = check_real_flat(sr, grid.max.low, grid.max.high, grid.max.tone, "grid max", limit);
-        let db_min = check_real_flat(sr, grid.min.low, grid.min.high, grid.min.tone, "grid min", limit);
+        let db_max = check_real_flat(
+            sr,
+            grid.max.low,
+            grid.max.high,
+            grid.max.tone,
+            "grid max",
+            limit,
+        );
+        let db_min = check_real_flat(
+            sr,
+            grid.min.low,
+            grid.min.high,
+            grid.min.tone,
+            "grid min",
+            limit,
+        );
         eprintln!(
             "full_sweep real extrema sr={sr}: max {:+.5} dB, min {:+.5} dB (bound {limit} dB)",
             db_max, db_min
@@ -2027,8 +2059,8 @@ fn full_sweep() {
         (500.0, 16_000.0),
     ];
     let real_tones = [
-        20.0, 21.0, 41.0, 100.0, 200.0, 500.0, 610.0, 1_000.0, 2_000.0, 4_000.0,
-        4_182.0, 8_000.0, 15_960.0, 16_000.0, 20_000.0,
+        20.0, 21.0, 41.0, 100.0, 200.0, 500.0, 610.0, 1_000.0, 2_000.0, 4_000.0, 4_182.0, 8_000.0,
+        15_960.0, 16_000.0, 20_000.0,
     ];
     let mut real_worst = (0.0_f64, 0.0_f32, 0.0_f32, 0.0_f64);
     for &(low, high) in &pairs {
@@ -2066,14 +2098,26 @@ fn full_sweep() {
         let half = level_db_at(&mix50, tone, 48_000.0);
         let db0 = level_db_at(&mix0, tone, 48_000.0);
         let db100 = wet;
-        assert!(wet.abs() <= 0.10, "full_sweep T2 wet tone {tone}: {wet:+.5}");
+        assert!(
+            wet.abs() <= 0.10,
+            "full_sweep T2 wet tone {tone}: {wet:+.5}"
+        );
         assert!(
             (half - wet).abs() <= 0.001,
             "full_sweep T2 mix50 tone {tone}: {half:+.5} vs wet {wet:+.5}"
         );
-        assert!(half.abs() <= 0.10, "full_sweep T2 mix50 tone {tone}: {half:+.5}");
-        assert!(db0.abs() <= 0.10, "full_sweep T2 mix0 tone {tone}: {db0:+.5}");
-        assert!(db100.abs() <= 0.10, "full_sweep T2 wet tone {tone}: {db100:+.5}");
+        assert!(
+            half.abs() <= 0.10,
+            "full_sweep T2 mix50 tone {tone}: {half:+.5}"
+        );
+        assert!(
+            db0.abs() <= 0.10,
+            "full_sweep T2 mix0 tone {tone}: {db0:+.5}"
+        );
+        assert!(
+            db100.abs() <= 0.10,
+            "full_sweep T2 wet tone {tone}: {db100:+.5}"
+        );
         worst_mix_delta = worst_mix_delta.max((half - wet).abs());
 
         let input = sine_at(96_000, tone, 0.1, 48_000.0);

@@ -82,7 +82,15 @@ struct DragStart {
 fn drag_norm(ui: &Ui, response: &Response, current: f32) -> f32 {
     if response.drag_started() {
         let spent = response.total_drag_delta().unwrap_or(Vec2::ZERO);
-        ui.data_mut(|d| d.insert_temp(response.id, DragStart { norm: current, spent }));
+        ui.data_mut(|d| {
+            d.insert_temp(
+                response.id,
+                DragStart {
+                    norm: current,
+                    spent,
+                },
+            )
+        });
     }
 
     if !response.dragged() {
@@ -140,7 +148,14 @@ fn draw_arc(
 ///
 /// Only the primary button drags — the secondary button is reserved for resetting, so a
 /// right-drag leaves the parameter untouched.
-pub fn knob(ui: &Ui, rect: Rect, id: Id, param: &FloatParam, setter: &ParamSetter, accent: Color32) {
+pub fn knob(
+    ui: &Ui,
+    rect: Rect,
+    id: Id,
+    param: &FloatParam,
+    setter: &ParamSetter,
+    accent: Color32,
+) {
     let response = ui.interact(rect, id, Sense::click_and_drag());
     let mut norm = param.range().normalize(param.value());
 
@@ -156,7 +171,13 @@ pub fn knob(ui: &Ui, rect: Rect, id: Id, param: &FloatParam, setter: &ParamSette
         norm = next;
     }
 
-    draw_knob_body(ui, rect, norm, accent, response.hovered() || response.dragged());
+    draw_knob_body(
+        ui,
+        rect,
+        norm,
+        accent,
+        response.hovered() || response.dragged(),
+    );
 }
 
 fn draw_knob_body(ui: &Ui, rect: Rect, norm: f32, accent: Color32, hovered: bool) {
@@ -293,7 +314,9 @@ pub fn paint_badge(ui: &Ui, rect: Rect, text: &str, border: Color32) {
         &painter,
         rect.center(),
         egui::Align2::CENTER_CENTER,
-        egui::RichText::new(text).size(th::FONT_LABEL).color(th::TEXT_PRIMARY),
+        egui::RichText::new(text)
+            .size(th::FONT_LABEL)
+            .color(th::TEXT_PRIMARY),
     );
 }
 
@@ -360,7 +383,9 @@ pub fn slider(
         &painter,
         Pos2::new(row.left(), cy),
         egui::Align2::LEFT_CENTER,
-        egui::RichText::new(config.label).size(th::FONT_LABEL).color(th::TEXT_MUTED),
+        egui::RichText::new(config.label)
+            .size(th::FONT_LABEL)
+            .color(th::TEXT_MUTED),
     );
 
     let track = Rect::from_min_max(
@@ -387,7 +412,10 @@ pub fn slider(
 
     // Track bed.
     painter.rect_filled(
-        Rect::from_min_max(Pos2::new(track.left(), cy - 2.5), Pos2::new(track.right(), cy + 2.5)),
+        Rect::from_min_max(
+            Pos2::new(track.left(), cy - 2.5),
+            Pos2::new(track.right(), cy + 2.5),
+        ),
         CornerRadius::same(th::HUD_RADIUS),
         th::SLIDER_TRACK,
     );
@@ -396,12 +424,18 @@ pub fn slider(
 
     // Soft glow behind the active portion, then the active fill itself.
     painter.rect_filled(
-        Rect::from_min_max(Pos2::new(track.left(), cy - 4.0), Pos2::new(handle_x, cy + 4.0)),
+        Rect::from_min_max(
+            Pos2::new(track.left(), cy - 4.0),
+            Pos2::new(handle_x, cy + 4.0),
+        ),
         4.0,
         accent.linear_multiply(0.08),
     );
     painter.rect_filled(
-        Rect::from_min_max(Pos2::new(track.left(), cy - 2.5), Pos2::new(handle_x, cy + 2.5)),
+        Rect::from_min_max(
+            Pos2::new(track.left(), cy - 2.5),
+            Pos2::new(handle_x, cy + 2.5),
+        ),
         CornerRadius::same(th::HUD_RADIUS),
         accent.linear_multiply(0.55),
     );
@@ -409,7 +443,11 @@ pub fn slider(
     // Handle.
     let handle = Pos2::new(handle_x, cy);
     let hot = response.hovered() || response.dragged();
-    painter.circle_filled(handle, 7.0, accent.linear_multiply(if hot { 0.25 } else { 0.1 }));
+    painter.circle_filled(
+        handle,
+        7.0,
+        accent.linear_multiply(if hot { 0.25 } else { 0.1 }),
+    );
     painter.circle_filled(
         handle,
         5.0,
@@ -538,7 +576,10 @@ pub fn toggle_in(
         &painter,
         rect.center(),
         egui::Align2::CENTER_CENTER,
-        egui::RichText::new(text).size(th::FONT_BODY).strong().color(text_col),
+        egui::RichText::new(text)
+            .size(th::FONT_BODY)
+            .strong()
+            .color(text_col),
     );
 }
 
@@ -634,14 +675,7 @@ pub fn slider_column(
             badge_w: row.badge_w,
             gain_db: row.gain_db,
         };
-        slider(
-            ui,
-            rect,
-            salt.with(i),
-            &config,
-            setter,
-            accent,
-        );
+        slider(ui, rect, salt.with(i), &config, setter, accent);
     }
 }
 
@@ -760,7 +794,9 @@ pub fn band_card(
         &painter,
         Pos2::new(cx, rect.top() + 27.0),
         egui::Align2::CENTER_CENTER,
-        egui::RichText::new(subtitle).size(th::FONT_SMALL).color(th::TEXT_DIM),
+        egui::RichText::new(subtitle)
+            .size(th::FONT_SMALL)
+            .color(th::TEXT_DIM),
     );
     painter.rect_filled(
         Rect::from_center_size(
@@ -818,7 +854,9 @@ pub fn band_card(
             &painter,
             Pos2::new(col_cx, knobs_top + 5.0),
             egui::Align2::CENTER_CENTER,
-            egui::RichText::new(*label).size(th::FONT_LABEL).color(th::TEXT_MUTED),
+            egui::RichText::new(*label)
+                .size(th::FONT_LABEL)
+                .color(th::TEXT_MUTED),
         );
 
         let knob_rect = Rect::from_center_size(
@@ -858,14 +896,14 @@ mod tests {
     use std::sync::Arc;
 
     use egui::{Color32, Event, Id, Modifiers, Pos2, RawInput, Rect, Vec2};
-    use nice_plug::context::PluginApi;
     use nice_plug::context::gui::{GuiContext, GuiContextInner};
+    use nice_plug::context::PluginApi;
     use nice_plug::params::internals::ParamPtr;
     use nice_plug::plugin::PluginState;
     use nice_plug::prelude::{FloatParam, FloatRange};
 
     use super::{
-        KNOB_SIZE, KNOB_SPAN_PX, SliderConfig, format_slider_value, knob, set_normalized, slider,
+        format_slider_value, knob, set_normalized, slider, SliderConfig, KNOB_SIZE, KNOB_SPAN_PX,
     };
     use crate::params::GAIN_MIN_DB;
 
@@ -939,20 +977,16 @@ mod tests {
     fn setup() -> (egui::Context, GuiContext, FloatParam) {
         let ctx = egui::Context::default();
         let host = GuiContext::new(Arc::new(TestHost));
-        let param = FloatParam::new(
-            "Test",
-            0.5,
-            FloatRange::Linear {
-                min: 0.0,
-                max: 1.0,
-            },
-        );
+        let param = FloatParam::new("Test", 0.5, FloatRange::Linear { min: 0.0, max: 1.0 });
 
         // First frame registers the knob with egui's hit tester. Time starts well above
         // zero so the initial click isn't mistaken for the second half of a double-click.
         run_frame(&ctx, &host, &param, vec![], 10.0);
         set_normalized(&host.param_setter(), &param, 0.9);
-        assert!((param.value() - 0.9).abs() < 1e-4, "setup: move off default");
+        assert!(
+            (param.value() - 0.9).abs() < 1e-4,
+            "setup: move off default"
+        );
 
         (ctx, host, param)
     }
@@ -1193,19 +1227,15 @@ mod tests {
     fn setup_slider() -> (egui::Context, GuiContext, FloatParam) {
         let ctx = egui::Context::default();
         let host = GuiContext::new(Arc::new(TestHost));
-        let param = FloatParam::new(
-            "Test",
-            0.5,
-            FloatRange::Linear {
-                min: 0.0,
-                max: 1.0,
-            },
-        );
+        let param = FloatParam::new("Test", 0.5, FloatRange::Linear { min: 0.0, max: 1.0 });
 
         // First frame registers the slider rect with egui's hit tester.
         run_slider_frame(&ctx, &host, &param, false, vec![], 10.0);
         set_normalized(&host.param_setter(), &param, 0.9);
-        assert!((param.value() - 0.9).abs() < 1e-4, "setup: move off default");
+        assert!(
+            (param.value() - 0.9).abs() < 1e-4,
+            "setup: move off default"
+        );
 
         (ctx, host, param)
     }

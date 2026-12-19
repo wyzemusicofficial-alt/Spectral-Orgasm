@@ -207,12 +207,7 @@ fn hash_f32s(samples: &[f32]) -> u64 {
     hash
 }
 
-fn render(
-    sample_rate: u32,
-    chunk_size: usize,
-    signal: Signal,
-    config: &Config,
-) -> Vec<f32> {
+fn render(sample_rate: u32, chunk_size: usize, signal: Signal, config: &Config) -> Vec<f32> {
     let sr = sample_rate as f32;
     let input = signal.render(sr);
     let mut processor = SpectralProcessor::new(sr);
@@ -318,6 +313,5 @@ fn regenerate_golden() {
     for (name, hash) in map {
         text.push_str(&format!("{name} {hash:016x}\n"));
     }
-    std::fs::write("tests/golden/hashes.golden", text)
-        .expect("write tests/golden/hashes.golden");
+    std::fs::write("tests/golden/hashes.golden", text).expect("write tests/golden/hashes.golden");
 }

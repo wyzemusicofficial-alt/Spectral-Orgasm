@@ -9,10 +9,10 @@
 use egui::{Color32, CornerRadius, Id, Pos2, Rect, Shape, Ui, Vec2};
 use num_complex::Complex32;
 
-use nice_plug::context::gui::ParamSetter;
-use nice_plug::prelude::FloatParam;
 use super::theme as th;
 use crate::dsp::biquad::BiquadCoeffs;
+use nice_plug::context::gui::ParamSetter;
+use nice_plug::prelude::FloatParam;
 
 // ── Metrics ───────────────────────────────────────────────────────────────────
 
@@ -85,12 +85,7 @@ impl Axis {
 
 // ── Panel ─────────────────────────────────────────────────────────────────────
 
-pub fn show(
-    ui: &mut Ui,
-    id: Id,
-    dragging: &mut Option<CrossoverHandle>,
-    input: AnalyzerInput<'_>,
-) {
+pub fn show(ui: &mut Ui, id: Id, dragging: &mut Option<CrossoverHandle>, input: AnalyzerInput<'_>) {
     let width = ui.available_width();
     let (panel, _) = ui.allocate_exact_size(Vec2::new(width, PANEL_H), egui::Sense::hover());
 
@@ -172,13 +167,18 @@ fn draw_header(ui: &Ui, painter: &egui::Painter, panel: Rect, input: &AnalyzerIn
     let font = egui::FontId::proportional(th::FONT_LABEL);
     let mut x = panel.right() - 12.0;
     for (text, color) in readouts.iter().rev() {
-        let w = painter.layout_no_wrap(text.clone(), font.clone(), *color).size().x;
+        let w = painter
+            .layout_no_wrap(text.clone(), font.clone(), *color)
+            .size()
+            .x;
         th::paint_text(
             ui,
             painter,
             Pos2::new(x - w, y),
             egui::Align2::LEFT_CENTER,
-            egui::RichText::new(text.as_str()).size(th::FONT_LABEL).color(*color),
+            egui::RichText::new(text.as_str())
+                .size(th::FONT_LABEL)
+                .color(*color),
         );
         x -= w + 18.0;
     }
@@ -211,15 +211,15 @@ fn draw_grid(ui: &Ui, painter: &egui::Painter, graph: Rect, plot: Rect, axis: &A
             painter,
             Pos2::new(graph.right() - 30.0, y),
             egui::Align2::LEFT_CENTER,
-            egui::RichText::new(label).size(th::FONT_MICRO).color(if zero {
-                th::TEXT_PRIMARY
-            } else {
-                th::TEXT_DIM
-            }),
+            egui::RichText::new(label)
+                .size(th::FONT_MICRO)
+                .color(if zero { th::TEXT_PRIMARY } else { th::TEXT_DIM }),
         );
     }
 
-    for freq in [50.0, 100.0, 200.0, 500.0, 1_000.0, 2_000.0, 5_000.0, 10_000.0] {
+    for freq in [
+        50.0, 100.0, 200.0, 500.0, 1_000.0, 2_000.0, 5_000.0, 10_000.0,
+    ] {
         let x = axis.x_of(freq);
         painter.line_segment(
             [Pos2::new(x, plot.top()), Pos2::new(x, plot.bottom())],
@@ -227,13 +227,20 @@ fn draw_grid(ui: &Ui, painter: &egui::Painter, graph: Rect, plot: Rect, axis: &A
         );
     }
 
-    for (freq, label) in [(20.0, "20"), (100.0, "100"), (1_000.0, "1k"), (10_000.0, "10k")] {
+    for (freq, label) in [
+        (20.0, "20"),
+        (100.0, "100"),
+        (1_000.0, "1k"),
+        (10_000.0, "10k"),
+    ] {
         th::paint_text(
             ui,
             painter,
             Pos2::new(axis.x_of(freq), graph.bottom() - 4.0),
             egui::Align2::CENTER_BOTTOM,
-            egui::RichText::new(label).size(th::FONT_MICRO).color(th::TEXT_DIM),
+            egui::RichText::new(label)
+                .size(th::FONT_MICRO)
+                .color(th::TEXT_DIM),
         );
     }
 }
@@ -351,7 +358,9 @@ fn draw_crossover_curves(
         let db_mid = lr4_db(&low_hp, freq, sr) + lr4_db(&high_lp, freq, sr);
 
         curves[0].0.push(Pos2::new(x, axis.y_of(db_low)));
-        curves[1].0.push(Pos2::new(x, axis.y_of(db_mid.clamp(DB_MIN, DB_MAX))));
+        curves[1]
+            .0
+            .push(Pos2::new(x, axis.y_of(db_mid.clamp(DB_MIN, DB_MAX))));
         curves[2].0.push(Pos2::new(x, axis.y_of(db_high)));
     }
 
@@ -381,10 +390,7 @@ fn draw_handles(
     let label_y = plot.top() + 11.0;
 
     // Guide lines.
-    for (x, color) in [
-        (x_low, th::LOW_BAND.accent),
-        (x_high, th::HIGH_BAND.accent),
-    ] {
+    for (x, color) in [(x_low, th::LOW_BAND.accent), (x_high, th::HIGH_BAND.accent)] {
         painter.line_segment(
             [Pos2::new(x, plot.top()), Pos2::new(x, plot.bottom())],
             egui::Stroke::new(0.8, color.linear_multiply(0.25)),
@@ -412,7 +418,9 @@ fn draw_handles(
             painter,
             Pos2::new(x, plot.top() + 40.0),
             egui::Align2::CENTER_CENTER,
-            egui::RichText::new(text).size(th::FONT_BODY).color(color.linear_multiply(0.45)),
+            egui::RichText::new(text)
+                .size(th::FONT_BODY)
+                .color(color.linear_multiply(0.45)),
         );
     }
 
@@ -438,7 +446,12 @@ fn draw_handles(
         (x_mid, mid_freq, th::MID_BAND.accent),
         (x_high, input.high_freq, th::HIGH_BAND.accent),
     ] {
-        draw_freq_label(painter, Pos2::new(x, label_y), &format!("{freq:.0} Hz"), color);
+        draw_freq_label(
+            painter,
+            Pos2::new(x, label_y),
+            &format!("{freq:.0} Hz"),
+            color,
+        );
     }
 
     // ── Interaction ──
@@ -476,7 +489,9 @@ fn draw_handles(
                 }
                 CrossoverHandle::High => {
                     let min = (input.low_freq + 100.0).min(15_000.0);
-                    input.setter.set_parameter(input.high, freq.clamp(min, 16_000.0));
+                    input
+                        .setter
+                        .set_parameter(input.high, freq.clamp(min, 16_000.0));
                 }
             }
         }
@@ -554,10 +569,12 @@ mod tests {
         // not a mathematically exact allpass (the two crossovers interact), so the
         // analogue sum dips by ~0.3 % near the lower crossover; anything larger would
         // mean the displayed curves no longer match the filters.
-        for freq in [20.0, 50.0, 100.0, 200.0, 500.0, 1_000.0, 4_000.0, 10_000.0, 20_000.0] {
+        for freq in [
+            20.0, 50.0, 100.0, 200.0, 500.0, 1_000.0, 4_000.0, 10_000.0, 20_000.0,
+        ] {
             let low_band = lr4_response(&low_lp, freq, sample_rate);
-            let mid_band =
-                lr4_response(&low_hp, freq, sample_rate) * lr4_response(&high_lp, freq, sample_rate);
+            let mid_band = lr4_response(&low_hp, freq, sample_rate)
+                * lr4_response(&high_lp, freq, sample_rate);
             let high_band = lr4_response(&high_hp, freq, sample_rate);
             let sum = low_band + mid_band + high_band;
             assert!(

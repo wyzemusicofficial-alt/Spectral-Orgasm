@@ -4,7 +4,9 @@
 // framing and text helpers. Every other GUI module builds on these so panels, cards and
 // widgets stay visually consistent instead of each one inventing its own margins.
 
-use egui::{Color32, CornerRadius, Frame, Margin, Mesh, Painter, Pos2, Rect, Shape, Stroke, Ui, Vec2};
+use egui::{
+    Color32, CornerRadius, Frame, Margin, Mesh, Painter, Pos2, Rect, Shape, Stroke, Ui, Vec2,
+};
 
 // ── Surfaces ──────────────────────────────────────────────────────────────────
 
@@ -383,7 +385,12 @@ pub fn hud_surface_with_radius(
     };
     // `Inside`: the border must not be half-clipped by the surface's own `painter_at`
     // rect (which made every outer edge render at roughly half opacity).
-    painter.rect_stroke(rect, radius, Stroke::new(1.0, border), egui::StrokeKind::Inside);
+    painter.rect_stroke(
+        rect,
+        radius,
+        Stroke::new(1.0, border),
+        egui::StrokeKind::Inside,
+    );
     painter.rect_stroke(
         rect.shrink(HUD_GLOW_INSET),
         wash_radius,
@@ -401,8 +408,20 @@ pub fn hud_surface_with_radius(
 /// [`hud_surface_with_radius`] at the standard `HUD_RADIUS`, plus corner brackets.
 ///
 /// `border` is the neutral edge; `accent` tints the glow and (via `bracket`) the ticks.
-pub fn hud_surface(painter: &Painter, rect: Rect, border: Color32, accent: Color32, bracket: Color32) {
-    hud_surface_with_radius(painter, rect, CornerRadius::same(HUD_RADIUS), border, accent);
+pub fn hud_surface(
+    painter: &Painter,
+    rect: Rect,
+    border: Color32,
+    accent: Color32,
+    bracket: Color32,
+) {
+    hud_surface_with_radius(
+        painter,
+        rect,
+        CornerRadius::same(HUD_RADIUS),
+        border,
+        accent,
+    );
     corner_brackets(painter, rect, bracket);
 }
 

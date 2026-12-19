@@ -231,7 +231,11 @@ impl Preset {
 
         // Version check (for future migrations)
         if preset.version > PRESET_VERSION {
-            anyhow::bail!("Preset version {} is newer than supported version {}", preset.version, PRESET_VERSION);
+            anyhow::bail!(
+                "Preset version {} is newer than supported version {}",
+                preset.version,
+                PRESET_VERSION
+            );
         }
 
         Ok(preset)
@@ -240,7 +244,13 @@ impl Preset {
     /// Sanitize a name for use as a filename.
     pub fn sanitize_filename(name: &str) -> String {
         name.chars()
-            .map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' || c == '_' { c } else { '_' })
+            .map(|c| {
+                if c.is_alphanumeric() || c == ' ' || c == '-' || c == '_' {
+                    c
+                } else {
+                    '_'
+                }
+            })
             .collect::<String>()
             .trim()
             .to_string()
@@ -347,7 +357,11 @@ impl PresetManager {
 
         Ok(PresetInfo {
             name: preset.name,
-            filename: saved_path.file_name().unwrap().to_string_lossy().to_string(),
+            filename: saved_path
+                .file_name()
+                .unwrap()
+                .to_string_lossy()
+                .to_string(),
             description: preset.description,
             path: saved_path,
         })
@@ -422,8 +436,14 @@ mod tests {
     #[test]
     fn test_sanitize_filename() {
         assert_eq!(Preset::sanitize_filename("Clean Name"), "Clean Name");
-        assert_eq!(Preset::sanitize_filename("Name/With\\Slashes"), "Name_With_Slashes");
-        assert_eq!(Preset::sanitize_filename("Name:With*Bad?Chars"), "Name_With_Bad_Chars");
+        assert_eq!(
+            Preset::sanitize_filename("Name/With\\Slashes"),
+            "Name_With_Slashes"
+        );
+        assert_eq!(
+            Preset::sanitize_filename("Name:With*Bad?Chars"),
+            "Name_With_Bad_Chars"
+        );
         assert_eq!(Preset::sanitize_filename("  Trim  "), "Trim");
     }
 
@@ -446,10 +466,8 @@ mod tests {
     #[test]
     fn test_clean_preset_matches_factory_defaults() {
         let clean = Preset::clean();
-        let reference = Preset::from_params(
-            "Reference".to_string(),
-            &SpectralOrgasmParams::default(),
-        );
+        let reference =
+            Preset::from_params("Reference".to_string(), &SpectralOrgasmParams::default());
 
         assert_eq!(clean.name, CLEAN_PRESET_NAME);
         assert!(clean.description.is_some(), "Clean should describe itself");
@@ -519,7 +537,10 @@ mod tests {
             "mid_bypass",
             "high_bypass",
         ] {
-            assert!(!fixture.params.contains_key(id), "v1 fixture must not contain `{id}`");
+            assert!(
+                !fixture.params.contains_key(id),
+                "v1 fixture must not contain `{id}`"
+            );
             assert_eq!(
                 defaults.get(id),
                 Some(&ParamValue::Bool(false)),
@@ -529,8 +550,7 @@ mod tests {
 
         let original: serde_json::Value =
             serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-        let resaved: serde_json::Value =
-            serde_json::to_value(&fixture).unwrap();
+        let resaved: serde_json::Value = serde_json::to_value(&fixture).unwrap();
         assert_eq!(original, resaved, "preset must round-trip without changes");
     }
 
@@ -844,7 +864,10 @@ mod tests {
         // Fresh instance → the preset is created for us.
         ensure_clean_preset(&dir);
         assert!(path.exists(), "a fresh instance must ship a Clean preset");
-        assert_eq!(Preset::load_from_file(&path).unwrap().name, CLEAN_PRESET_NAME);
+        assert_eq!(
+            Preset::load_from_file(&path).unwrap().name,
+            CLEAN_PRESET_NAME
+        );
 
         // Seeding again is a no-op …
         ensure_clean_preset(&dir);
@@ -859,7 +882,10 @@ mod tests {
         replaced.save_to_file(&path).unwrap();
         ensure_clean_preset(&dir);
         assert_eq!(
-            Preset::load_from_file(&path).unwrap().description.as_deref(),
+            Preset::load_from_file(&path)
+                .unwrap()
+                .description
+                .as_deref(),
             Some("user's own file"),
             "an existing Clean preset must never be overwritten"
         );

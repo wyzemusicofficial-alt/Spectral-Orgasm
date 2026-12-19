@@ -101,7 +101,7 @@ impl ChannelProcessor {
         // Base times matching legacy defaults (env_attack=5ms, env_release=50ms, slow_mult=4.0)
         const BASE_FAST_ATTACK: f32 = 5.0;
         const BASE_FAST_RELEASE: f32 = 50.0;
-        const BASE_SLOW_ATTACK: f32 = 20.0;  // 5.0 * 4.0
+        const BASE_SLOW_ATTACK: f32 = 20.0; // 5.0 * 4.0
         const BASE_SLOW_RELEASE: f32 = 200.0; // 50.0 * 4.0
 
         Self {
@@ -162,7 +162,11 @@ impl ChannelProcessor {
     fn advance_routing(&mut self) {
         let any_solo = self.solo[0] || self.solo[1] || self.solo[2];
         for band in 0..3 {
-            let gate_target = if any_solo && !self.solo[band] { 0.0 } else { 1.0 };
+            let gate_target = if any_solo && !self.solo[band] {
+                0.0
+            } else {
+                1.0
+            };
             let mix_target = if self.bypass[band] { 0.0 } else { 1.0 };
             self.band_gate[band] = approach(self.band_gate[band], gate_target, self.routing_step);
             self.band_mix[band] = approach(self.band_mix[band], mix_target, self.routing_step);
@@ -454,7 +458,8 @@ impl SpectralProcessor {
             .crossover
             .set_frequencies(vals.low_freq, vals.high_freq);
 
-        self.left.set_routing(vals.solo, vals.bypass, self.sample_rate);
+        self.left
+            .set_routing(vals.solo, vals.bypass, self.sample_rate);
         self.right
             .set_routing(vals.solo, vals.bypass, self.sample_rate);
 
@@ -534,12 +539,12 @@ impl SpectralProcessor {
         vals: &ProcessingValues,
     ) -> (f32, f32) {
         let input_gain = self.input_gain_ramp.next();
-        let (wet_l, dry_l) = self
-            .left
-            .process_with_input_gain(l_in, vals, self.dc_coeff, input_gain);
-        let (wet_r, dry_r) = self
-            .right
-            .process_with_input_gain(r_in, vals, self.dc_coeff, input_gain);
+        let (wet_l, dry_l) =
+            self.left
+                .process_with_input_gain(l_in, vals, self.dc_coeff, input_gain);
+        let (wet_r, dry_r) =
+            self.right
+                .process_with_input_gain(r_in, vals, self.dc_coeff, input_gain);
 
         let (mut final_l, mut final_r) = if vals.delta {
             (wet_l - dry_l, wet_r - dry_r)
@@ -754,11 +759,7 @@ mod tests {
         let mut vals = base_values();
 
         for mask in 0..8u8 {
-            let solo = [
-                mask & 0b001 != 0,
-                mask & 0b010 != 0,
-                mask & 0b100 != 0,
-            ];
+            let solo = [mask & 0b001 != 0, mask & 0b010 != 0, mask & 0b100 != 0];
             let mut processor = ChannelProcessor::new(sr);
             vals.solo = solo;
             run(&mut processor, &mut vals, 2_048, sr); // 42 ms > 15 ms ramp

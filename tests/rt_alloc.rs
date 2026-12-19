@@ -253,7 +253,11 @@ fn dsp_rapid_reversals_mute_sweeps_and_compensation_are_allocation_free() {
         // Compensation: move both splits across their legal range so the low-band
         // all-pass and LR4 coefficient tables refresh continuously.
         values.low_freq = if (step / 31) % 2 == 0 { 20.0 } else { 500.0 };
-        values.high_freq = if (step / 37) % 2 == 0 { 1_000.0 } else { 16_000.0 };
+        values.high_freq = if (step / 37) % 2 == 0 {
+            1_000.0
+        } else {
+            16_000.0
+        };
 
         if step % 8 == 0 {
             let phase = (step / 8) % 4;

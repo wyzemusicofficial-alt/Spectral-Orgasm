@@ -102,7 +102,9 @@ fn spawn_test_signal(mut producer: rtrb::Producer<f32>) {
                     }
                 }
                 // Small LCG noise floor.
-                noise_state = noise_state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                noise_state = noise_state
+                    .wrapping_mul(1_664_525)
+                    .wrapping_add(1_013_904_223);
                 let noise = ((noise_state >> 8) as f32 / 16_777_216.0 - 0.5) * 0.05;
                 let _ = producer.push(sample + noise);
             }

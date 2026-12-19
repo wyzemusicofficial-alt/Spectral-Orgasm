@@ -438,9 +438,7 @@ fn scale_menu_row(
         painter,
         Pos2::new(rect.left() + 8.0, rect.center().y),
         egui::Align2::LEFT_CENTER,
-        egui::RichText::new(label)
-            .size(th::FONT_BODY)
-            .color(color),
+        egui::RichText::new(label).size(th::FONT_BODY).color(color),
     );
 
     if hot {
@@ -643,18 +641,12 @@ fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor, rect: Rect) 
             ui.id().with("preset_dropdown_list"),
         );
         let list_painter = ui.ctx().layer_painter(layer_id);
-        list_painter.rect_filled(
-            list_rect,
-            CornerRadius::same(th::HUD_RADIUS),
-            th::BG_PANEL,
-        );
+        list_painter.rect_filled(list_rect, CornerRadius::same(th::HUD_RADIUS), th::BG_PANEL);
 
         // Rows are opaque, so the border is painted *after* them (and the first/last
         // row keep the rounded corners) instead of being covered by square fills.
         let visible_rows = ((list_rect.height() / item_h).floor() as usize).max(1);
-        let last_row = visible_rows
-            .min(editor.preset_list.len())
-            .saturating_sub(1);
+        let last_row = visible_rows.min(editor.preset_list.len()).saturating_sub(1);
         for (i, info) in editor.preset_list.iter().enumerate() {
             if i >= visible_rows {
                 break; // no full row left for this entry
@@ -1144,72 +1136,73 @@ fn rack(ui: &mut egui::Ui, params: &SpectralOrgasmParams, setter: &ParamSetter) 
 // ═══════════════════════════════════════════════════════════════════════════════
 
 fn web_body(ui: &mut egui::Ui, params: &SpectralOrgasmParams, setter: &ParamSetter) -> egui::Rect {
-    th::attached_bottom().show(ui, |ui| {
-        let height = w::HEADING_H + w::ROW_PITCH * 2.0 + w::SLIDER_ROW_H;
-        let columns = w::three_columns(ui, height);
+    th::attached_bottom()
+        .show(ui, |ui| {
+            let height = w::HEADING_H + w::ROW_PITCH * 2.0 + w::SLIDER_ROW_H;
+            let columns = w::three_columns(ui, height);
 
-        for (i, (title, accent)) in [
-            ("LOW COMB", th::LOW_BAND.accent),
-            ("MID COMB", th::MID_BAND.accent),
-            ("HIGH COMB", th::HIGH_BAND.accent),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let (delay, feedback, mix) = match i {
-                0 => (
-                    &params.web_low_delay,
-                    &params.web_low_feedback,
-                    &params.web_low_mix,
-                ),
-                1 => (
-                    &params.web_mid_delay,
-                    &params.web_mid_feedback,
-                    &params.web_mid_mix,
-                ),
-                _ => (
-                    &params.web_high_delay,
-                    &params.web_high_feedback,
-                    &params.web_high_mix,
-                ),
-            };
+            for (i, (title, accent)) in [
+                ("LOW COMB", th::LOW_BAND.accent),
+                ("MID COMB", th::MID_BAND.accent),
+                ("HIGH COMB", th::HIGH_BAND.accent),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let (delay, feedback, mix) = match i {
+                    0 => (
+                        &params.web_low_delay,
+                        &params.web_low_feedback,
+                        &params.web_low_mix,
+                    ),
+                    1 => (
+                        &params.web_mid_delay,
+                        &params.web_mid_feedback,
+                        &params.web_mid_mix,
+                    ),
+                    _ => (
+                        &params.web_high_delay,
+                        &params.web_high_feedback,
+                        &params.web_high_mix,
+                    ),
+                };
 
-            let salt = ui.id().with(("comb", i));
-            w::slider_column(
-                ui,
-                columns[i],
-                salt,
-                Some(heading_colored(title, accent)),
-                &[
-                    w::Row {
-                        label: "Delay",
-                        label_w: 56.0,
-                        param: delay,
-                        badge_w: 62.0,
-                        gain_db: false,
-                    },
-                    w::Row {
-                        label: "Feedback",
-                        label_w: 56.0,
-                        param: feedback,
-                        badge_w: 62.0,
-                        gain_db: false,
-                    },
-                    w::Row {
-                        label: "Mix",
-                        label_w: 56.0,
-                        param: mix,
-                        badge_w: 62.0,
-                        gain_db: false,
-                    },
-                ],
-                setter,
-                accent,
-            );
-        }
-    })
-    .response
-    .rect
+                let salt = ui.id().with(("comb", i));
+                w::slider_column(
+                    ui,
+                    columns[i],
+                    salt,
+                    Some(heading_colored(title, accent)),
+                    &[
+                        w::Row {
+                            label: "Delay",
+                            label_w: 56.0,
+                            param: delay,
+                            badge_w: 62.0,
+                            gain_db: false,
+                        },
+                        w::Row {
+                            label: "Feedback",
+                            label_w: 56.0,
+                            param: feedback,
+                            badge_w: 62.0,
+                            gain_db: false,
+                        },
+                        w::Row {
+                            label: "Mix",
+                            label_w: 56.0,
+                            param: mix,
+                            badge_w: 62.0,
+                            gain_db: false,
+                        },
+                    ],
+                    setter,
+                    accent,
+                );
+            }
+        })
+        .response
+        .rect
 }
 
 fn advanced_body(
@@ -1217,45 +1210,46 @@ fn advanced_body(
     params: &SpectralOrgasmParams,
     setter: &ParamSetter,
 ) -> egui::Rect {
-    th::attached_bottom().show(ui, |ui| {
-        let width = ui.available_width();
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 26.0), Sense::hover());
+    th::attached_bottom()
+        .show(ui, |ui| {
+            let width = ui.available_width();
+            let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 26.0), Sense::hover());
 
-        let btn_w = 140.0;
-        w::toggle_in(
-            ui,
-            Rect::from_min_size(rect.left_top(), Vec2::new(btn_w, 24.0)),
-            ui.id().with("safety"),
-            "SAFETY CLIP",
-            &params.safety_clip,
-            setter,
-            th::ACCENT,
-        );
-        w::toggle_in(
-            ui,
-            Rect::from_min_size(
-                Pos2::new(rect.left() + btn_w + 8.0, rect.top()),
-                Vec2::new(btn_w, 24.0),
-            ),
-            ui.id().with("dc"),
-            "DC BLOCKER",
-            &params.dc_blocker,
-            setter,
-            th::ACCENT,
-        );
+            let btn_w = 140.0;
+            w::toggle_in(
+                ui,
+                Rect::from_min_size(rect.left_top(), Vec2::new(btn_w, 24.0)),
+                ui.id().with("safety"),
+                "SAFETY CLIP",
+                &params.safety_clip,
+                setter,
+                th::ACCENT,
+            );
+            w::toggle_in(
+                ui,
+                Rect::from_min_size(
+                    Pos2::new(rect.left() + btn_w + 8.0, rect.top()),
+                    Vec2::new(btn_w, 24.0),
+                ),
+                ui.id().with("dc"),
+                "DC BLOCKER",
+                &params.dc_blocker,
+                setter,
+                th::ACCENT,
+            );
 
-        th::paint_text(
-            ui,
-            &ui.painter_at(rect),
-            Pos2::new(rect.right(), rect.center().y),
-            egui::Align2::RIGHT_CENTER,
-            egui::RichText::new("DC blocker at input  •  safety clip at output.")
-                .size(th::FONT_LABEL)
-                .color(th::TEXT_DIM),
-        );
-    })
-    .response
-    .rect
+            th::paint_text(
+                ui,
+                &ui.painter_at(rect),
+                Pos2::new(rect.right(), rect.center().y),
+                egui::Align2::RIGHT_CENTER,
+                egui::RichText::new("DC blocker at input  •  safety clip at output.")
+                    .size(th::FONT_LABEL)
+                    .color(th::TEXT_DIM),
+            );
+        })
+        .response
+        .rect
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -1271,7 +1265,10 @@ fn footer(ui: &mut egui::Ui) {
     // Half-pixel offset: a 1 px stroke centred on the clip edge would be cut in half.
     let rule_y = rect.top() + 0.5;
     painter.line_segment(
-        [Pos2::new(rect.left(), rule_y), Pos2::new(rect.right(), rule_y)],
+        [
+            Pos2::new(rect.left(), rule_y),
+            Pos2::new(rect.right(), rule_y),
+        ],
         egui::Stroke::new(1.0, th::NEON_BORDER),
     );
     painter.line_segment(
@@ -1309,9 +1306,7 @@ fn footer(ui: &mut egui::Ui) {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 fn heading(text: &str) -> egui::RichText {
-    th::caps(text, th::FONT_BODY)
-        .strong()
-        .color(th::TEXT_MUTED)
+    th::caps(text, th::FONT_BODY).strong().color(th::TEXT_MUTED)
 }
 
 fn heading_colored(text: &str, color: egui::Color32) -> egui::RichText {

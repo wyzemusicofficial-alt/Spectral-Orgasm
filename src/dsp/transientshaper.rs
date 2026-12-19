@@ -95,7 +95,7 @@ pub struct TransientProcessor {
 
 impl TransientProcessor {
     /// Create a new TransientProcessor with explicit envelope times per band.
-    /// 
+    ///
     /// # Arguments
     /// * `sample_rate` - Audio sample rate in Hz
     /// * `fast_attack_ms` - Fast envelope attack time (transient detection)
@@ -133,8 +133,10 @@ impl TransientProcessor {
         slow_attack_ms: f32,
         slow_release_ms: f32,
     ) {
-        self.fast_envelope.set_times(fast_attack_ms, fast_release_ms);
-        self.slow_envelope.set_times(slow_attack_ms, slow_release_ms);
+        self.fast_envelope
+            .set_times(fast_attack_ms, fast_release_ms);
+        self.slow_envelope
+            .set_times(slow_attack_ms, slow_release_ms);
     }
 
     /// Legacy method for backward compatibility - scales slow envelope to 4x fast
