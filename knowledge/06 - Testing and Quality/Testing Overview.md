@@ -2,8 +2,8 @@
 title: Testing Overview
 role: quality
 verification: verified
-verified_on: 2026-12-19
-test_run: "2026-12-19 - cargo test PASS: 77 passed, 0 failed, 3 ignored (rustc 1.99.1, x86_64-pc-windows-msvc)"
+verified_on: 2026-12-20
+test_run: "2026-12-20 - cargo test PASS: 77 passed, 0 failed, 3 ignored (rustc 1.99.1, x86_64-pc-windows-msvc)"
 bench_run: "2026-12-18 - 13 criterion cases; full stereo 298.59 ns, web 317.53 ns, full chain 122.39 ns (docs/bench_after.md)"
 sources: [src/dsp/, src/presets.rs, src/gui/, src/params.rs, tests/, benches/, .github/workflows/]
 ---
@@ -11,7 +11,7 @@ sources: [src/dsp/, src/presets.rs, src/gui/, src/params.rs, tests/, benches/, .
 # Testing Overview
 
 What test coverage exists, what it proves, and what it doesn't. Verified against source
-**2026-12-19**. `cargo test` on this machine: **77 passed, 0 failed, 3 ignored** (the
+**2026-12-20**. `cargo test` on this machine: **77 passed, 0 failed, 3 ignored** (the
 ignored tests are the golden/fixture generators and the expensive release `full_sweep`).
 
 ## Unit tests (inline `#[cfg(test)]`, `cargo test --lib`)
@@ -34,9 +34,18 @@ ignored tests are the golden/fixture generators and the expensive release `full_
 | File | Tests | Coverage |
 |---|---|---|
 | `golden_dsp.rs` | 1 (+1 ignored generator) | FNV-1a hashes of **880** deterministic renders: 5 signals × 2 rates × 4 chunk sizes × 22 configs. Includes `solo_low`/`bypass_mid`; regenerated in a dedicated Phase 0 commit — 704 non-silence hashes changed (D5/D4 SOUND A), 176 silence hashes identical, no keys added/removed. |
-| `dsp_correctness.rs` | 23 (+1 ignored) | Phase 0 coverage T1–T9: flatness and phase-matched Mix/Delta, invalid/overflow recovery, block invariance (blocks 1/32/64/127/512/1024), Web fade/clear + stale history, automation characterization/ceilings, gain true-mute/ramp. Ignored `full_sweep` (release only) runs analytic + real-render wide split/tone sweeps. |
+| `dsp_recovery.rs` | 7 | T3 (D1) invalid/overflow/NaN recovery: DC blocker, detector, zero-control bit match, overflow, channel isolation, input-gain x2 across modes, mid-routing-ramp recovery. |
+| `dsp_web_transitions.rs` | 4 | T5 (D2) Web mode: stale history not replayed after off, repeated toggles/reset leave clean buffers, 10 ms live-toggle fade, activation/reset does not fade. |
+| `dsp_crossover_sum.rs` | 4 (+1 ignored) | T1 (D5) wet flatness across splits/corners and sample rates; T2 (D4) phase-matched Mix/Delta. Ignored `full_sweep` (release only) runs analytic + real-render wide split/tone sweeps. |
+| `dsp_gain_ramp.rs` | 4 | T9 (D6): exact silence at minimum gain, anti-click gain ramp, NaN-while-muted recovery, bit-identical constant non-minimum gains. |
+| `dsp_block_invariance.rs` | 2 | T4 static settings and aligned parameter events are block-invariant (blocks 1/32/64/127/512/1024). |
+| `dsp_automation.rs` | 2 | T7 automation characterization and stepped controls stay finite/bounded. |
 | `rt_alloc.rs` | 2 | thread-local counting allocator asserts **zero allocations** across `prepare_block` + per-sample processing while parameters, modes, solo/bypass masks, gains (to mute/back), Web reversals, flags and split compensation change every block; also rapid-reversal 4096-step sweep. |
 | `robustness.rs` | 2 | NaN/∞/huge inputs through mono and stereo paths stay finite and within the ±2 ceiling |
+
+Shared measurement/render helpers (neutral values, tone generators, mono/stereo renders,
+level measurement) live in `tests/common/mod.rs`. The Phase 0 `tests/dsp_correctness.rs`
+file was split into the six `dsp_*.rs` files on 2026-12-20 with test names unchanged.
 
 ## Benchmarks (performance, not correctness)
 
@@ -69,26 +78,31 @@ Mix 50% 298.16 ns, Delta 298.19 ns, muted gain 102.47 ns, active gain ramp 136.9
 ```shell
 cargo test                 # all tests
 cargo test --lib           # lib-only (skips binaries)
-cargo test --release --test dsp_correctness full_sweep -- --ignored --nocapture
+cargo test --release --test dsp_crossover_sum full_sweep -- --ignored --nocapture
 cargo bench                # criterion (see [[Benchmarks]])
 ```
 
-## Test run record (2026-12-19)
+## Test run record (2026-12-20)
 
 Environment: Rust **1.99.1**, target `x86_64-pc-windows-msvc`.
 
 ```
 cargo test
 running 50 tests   (lib; 49 pass, 1 ignored fixture generator)
-running 24 tests   (dsp_correctness; 23 pass, 1 ignored full_sweep)
+running 2 tests    (dsp_automation; 2 pass)
+running 2 tests    (dsp_block_invariance; 2 pass)
+running 5 tests    (dsp_crossover_sum; 4 pass, 1 ignored full_sweep)
+running 4 tests    (dsp_gain_ramp; 4 pass)
+running 7 tests    (dsp_recovery; 7 pass)
+running 4 tests    (dsp_web_transitions; 4 pass)
 running 2 tests    (golden; 1 pass, 1 ignored generator)
 running 2 tests    (robustness; 2 pass)
 running 2 tests    (rt_alloc; 2 pass)
 test result: ok. 77 passed; 0 failed; 3 ignored
 ```
 
-The explicit release sweep `cargo test --release --test dsp_correctness full_sweep --
---ignored --nocapture` passes (5.56 s): 48 kHz analytic/real worst 0.075 dB, 44.1 kHz
+The explicit release sweep `cargo test --release --test dsp_crossover_sum full_sweep --
+--ignored --nocapture` passes (6.21 s): 48 kHz analytic/real worst 0.075 dB, 44.1 kHz
 0.071 dB, 96 kHz f32 low-split corner 0.370 dB logged separately; T2 98-tone Mix50 == wet
 and neutral Delta residual 0. `cargo clippy --all-targets -- -D warnings` is clean.
 
@@ -103,9 +117,10 @@ per sample, with Mix 50% 298.16 ns, Delta 298.19 ns, Mix 0% 298.47 ns, muted gai
 
 ## Phases 0 test additions (2026-12-18)
 
-- `tests/dsp_correctness.rs` T1–T9: T1 flatness, T2 Mix/Delta, T3 recovery, T4 block
-  invariance, T5 Web, T6 in `presets.rs`, T7 automation ceilings/characterization, T8 RT
-  allocation/benches, T9 gain mute/ramp.
+- Phase 0 `tests/dsp_correctness.rs` T1–T9 (split on 2026-12-20 into the six `tests/dsp_*.rs`
+  files above with shared helpers in `tests/common/mod.rs`): T1 flatness, T2 Mix/Delta,
+  T3 recovery, T4 block invariance, T5 Web, T6 in `presets.rs`, T7 automation
+  ceilings/characterization, T8 RT allocation/benches, T9 gain mute/ramp.
 - `tests/rt_alloc.rs` expanded to 2 tests with gain mute sweeps, invalid samples, rapid
   Web reversals, flags, compensation, mono/stereo: zero allocations.
 - `benches/dsp_benchmarks.rs` adds corrected-path benches near the existing full-process

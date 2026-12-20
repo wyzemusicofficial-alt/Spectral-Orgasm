@@ -49,6 +49,14 @@ Update this note whenever the implementation meaningfully changes.
 > `REMEDIATION_PLAN.md` are tracked in git. Baseline re-verified on this tree:
 > `cargo fmt --all -- --check` and `cargo clippy --all-targets -- -D warnings` clean,
 > `cargo test`: **77 passed / 0 failed / 3 ignored**.
+>
+> **Remediation Phase 3 - 2026-12-20.** `tests/dsp_correctness.rs` split into six
+> topic-focused integration test binaries (`tests/dsp_recovery.rs`,
+> `dsp_web_transitions.rs`, `dsp_crossover_sum.rs`, `dsp_gain_ramp.rs`,
+> `dsp_block_invariance.rs`, `dsp_automation.rs`) plus shared helpers in
+> `tests/common/mod.rs`. Test names unchanged: 24 tests (23 pass + 1 ignored `full_sweep`);
+> `cargo test`: **77 passed / 0 failed / 3 ignored**; fmt and clippy clean; golden hashes
+> untouched.
 
 > **Hardening update - 2026-12-10 (branch `hardening`).** The editor-reopen panic was
 > refuted: nice-plug 0.3 calls `Plugin::editor()` once at construction and reuses the
@@ -127,9 +135,11 @@ Update this note whenever the implementation meaningfully changes.
   `installer.iss`, GitHub Actions workflow for macOS CLAP. See [[Build Guide]].
 - **Tests & benches**: inline `#[cfg(test)]` modules in `transientshaper`, `combfilter`,
   `biquad`, `params`, `presets`, `gui::widgets`, `gui::settings`, `gui::analyzer`, `spectrum`,
-  plus integration tests `tests/dsp_correctness.rs`, `tests/golden_dsp.rs`,
+  plus integration tests `tests/dsp_recovery.rs`, `tests/dsp_web_transitions.rs`,
+  `tests/dsp_crossover_sum.rs`, `tests/dsp_gain_ramp.rs`, `tests/dsp_block_invariance.rs`,
+  `tests/dsp_automation.rs` (shared helpers `tests/common/mod.rs`), `tests/golden_dsp.rs`,
   `tests/rt_alloc.rs`, `tests/robustness.rs` - **77 passing tests** (`cargo test`,
-  2026-12-19; 3 ignored generators/sweep). Criterion bench
+  2026-12-20; 3 ignored generators/sweep). Criterion bench
   `benches/dsp_benchmarks.rs` includes the original 7 cases plus Phase 0 corrected-path
   cases (`mix50`, `mix0`, `delta`, `gain_muted`, `gain_ramp`, `block512_web_toggle`);
   baseline in `docs/bench_after.md` / `docs/bench_baseline.md`. See [[Testing Overview]].

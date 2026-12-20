@@ -40,9 +40,11 @@ sources: [PROMPT_FOR_NEXT_AGENT.md, gui_redesign2.md, target/, installer_output/
 > O(1) comb history invalidation replaces the Web-off full-buffer clear
 > ([[ADR-0012 O(1) Comb History Invalidation]]), gain slider badges show `-inf` at minimum,
 > slider click jumps to pointer, and CI enforces `cargo fmt --all -- --check` on `gui-neon`
-> as well. Large remaining refactors (DSP test split, per-band module pairing) stay
-> proposals until owner prioritization; they are sequenced with the rest of the review
-> follow-up in `docs/overview/REMEDIATION_PLAN.md`.
+> as well. Remediation Phase 3 (2026-12-20) split `tests/dsp_correctness.rs` into
+> topic-focused files under `tests/` with shared helpers in `tests/common/mod.rs` (test
+> names/count unchanged). Per-band module pairing stays a proposal until owner prioritization;
+> it is sequenced with the rest of the review follow-up in
+> `docs/overview/REMEDIATION_PLAN.md`.
 
 **How this list was derived:** repo evidence (pending task files, built artifacts,
 recent prompt documents, missing infrastructure). It is `derived`, not an owner-authored
