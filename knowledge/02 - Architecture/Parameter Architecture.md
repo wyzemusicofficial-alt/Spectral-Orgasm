@@ -2,8 +2,8 @@
 title: Parameter Architecture
 role: architecture
 verification: verified
-verified_on: 2026-12-18
-sources: [src/params.rs, src/lib.rs, src/presets.rs, src/dsp/chain.rs]
+verified_on: 2026-12-20
+sources: [src/params.rs, src/lib.rs, src/presets.rs, src/dsp/chain.rs, src/dsp/band.rs]
 ---
 
 # Parameter Architecture
@@ -45,7 +45,9 @@ Conventions (verified):
 
 ## Per-band envelope multipliers (12 float) — 0.1–10×, skew 0.5, Log 5 ms
 
-Multiply the base times per band (`src/dsp/chain.rs::prepare_block`).
+Multiply the base times per band (`ChannelProcessor::apply_block` →
+`BandState::apply_block` in `src/dsp/band.rs`; the last input per band is grouped into
+`BandValues` in `src/lib.rs`).
 Defaults: `*_fast_attack_mult` 1.0, `*_fast_release_mult` 1.0,
 `*_slow_attack_mult` 4.0, `*_slow_release_mult` 4.0 for each of
 `low_`, `mid_`, `high_`.
@@ -113,7 +115,9 @@ as **S / B chips** in each band-card header (`src/gui/widgets.rs::mini_toggle`).
 ## Consumption rules (verified in `src/lib.rs` / `src/dsp/chain.rs`)
 
 - `process()` rebuilds the whole `ProcessingValues` snapshot **every block** from atomic
-  reads — no parameter is read per-sample from the atomics.
+  reads — no parameter is read per-sample from the atomics. The per-band parameters
+  (attack/sustain/gain, four envelope multipliers, comb delay/feedback/mix) are grouped
+  into `bands: [BandValues; 3]` (`src/dsp/band.rs`).
 - Gains/mix are converted to linear domain at snapshot time (`10^(dB/20)`, `% / 100`);
   the exact `-24 dB` minimum for In/Out maps to `0.0` (true mute).
 - Bool flags are read raw (they switch stages that are then applied per sample). The

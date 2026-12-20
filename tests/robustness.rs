@@ -5,53 +5,32 @@
 //! inputs cannot occur in normal audio, but a broken host, a rogue automation source, or
 //! an upstream plugin can produce them.
 
-use spectral_orgasm::dsp::chain::{CombParams, ProcessingValues, SpectralProcessor};
+use spectral_orgasm::dsp::chain::{BandValues, CombParams, ProcessingValues, SpectralProcessor};
 
 fn base_values() -> ProcessingValues {
+    let band = |delay_ms: f32| BandValues {
+        attack: 0.0,
+        sustain: 0.0,
+        gain: 1.0,
+        fast_attack_mult: 1.0,
+        fast_release_mult: 1.0,
+        slow_attack_mult: 4.0,
+        slow_release_mult: 4.0,
+        comb: CombParams {
+            delay_ms,
+            feedback: 0.5,
+            mix: 0.5,
+        },
+    };
     ProcessingValues {
         input_gain: 1.0,
         output_gain: 1.0,
         mix: 1.0,
-        low_attack: 0.0,
-        low_sustain: 0.0,
-        mid_attack: 0.0,
-        mid_sustain: 0.0,
-        high_attack: 0.0,
-        high_sustain: 0.0,
-        low_gain: 1.0,
-        mid_gain: 1.0,
-        high_gain: 1.0,
+        bands: [band(5.0), band(3.0), band(1.5)],
         low_freq: 200.0,
         high_freq: 4000.0,
         env_attack_ms: 5.0,
         env_release_ms: 50.0,
-        low_fast_attack_mult: 1.0,
-        low_fast_release_mult: 1.0,
-        low_slow_attack_mult: 4.0,
-        low_slow_release_mult: 4.0,
-        mid_fast_attack_mult: 1.0,
-        mid_fast_release_mult: 1.0,
-        mid_slow_attack_mult: 4.0,
-        mid_slow_release_mult: 4.0,
-        high_fast_attack_mult: 1.0,
-        high_fast_release_mult: 1.0,
-        high_slow_attack_mult: 4.0,
-        high_slow_release_mult: 4.0,
-        web_low: CombParams {
-            delay_ms: 5.0,
-            feedback: 0.5,
-            mix: 0.5,
-        },
-        web_mid: CombParams {
-            delay_ms: 3.0,
-            feedback: 0.5,
-            mix: 0.5,
-        },
-        web_high: CombParams {
-            delay_ms: 1.5,
-            feedback: 0.5,
-            mix: 0.5,
-        },
         web_mode: false,
         delta: false,
         safety_clip: false,

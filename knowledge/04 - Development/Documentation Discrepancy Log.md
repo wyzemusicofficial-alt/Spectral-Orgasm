@@ -81,6 +81,22 @@ neon restyle.
   `cargo test --release --test dsp_crossover_sum full_sweep -- --ignored --nocapture`.
   ADR-0011/0012 `sources:` keep the old filename as historical provenance.
 
+**2026-12-20 (branch `gui-neon`, remediation Phase 4):**
+
+- [[Audio Signal Flow]], [[Threading and Real-Time Safety]], [[Codebase Architecture]],
+  [[Parameter Architecture]], [[Web Mode Comb Filter]] and [[Transient Shaper]] updated for
+  the `src/dsp/band.rs` pairing (`BandValues`/`BandState`), `ProcessingValues.bands`,
+  `ChannelProcessor.bands` and the shared `finalize_sample`.
+- [[Web Mode Comb Filter]] also corrected two stale claims found while verifying:
+  comb count is **6** (2 channels × 3 bands, ≈ 450 KiB), not 12 ≈ 900 KB; and the comb
+  integration runs through `SpectralProcessor::prepare_block` →
+  `ChannelProcessor::apply_block` → `BandState::apply_block`, with per-band `web_mix`
+  blending during the 10 ms fade (the old text said `prepare_block` and "only when
+  `vals.web_mode`").
+- [[Project Status]] and [[Current Priorities]] refreshed for Phase 4 (golden hashes
+  byte-identical, `chain.rs` 719 lines, 77 passed / 0 failed / 3 ignored, bundle rebuilt
+  `2026-12-20T11:32:14Z`).
+
 ## Policy (see [[Vault Conventions]])
 
 - Never copy a claim from files 1–5, 7–11 into new docs without checking `src/` first.

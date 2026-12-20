@@ -20,7 +20,7 @@ use nice_plug_egui::{
 };
 use rtrb::RingBuffer;
 
-use dsp::chain::{CombParams, ProcessingValues, SpectralProcessor};
+use dsp::chain::{BandValues, CombParams, ProcessingValues, SpectralProcessor};
 
 /// Initial logical window size for the editor (layout is designed for this at 100 %).
 const WINDOW_SIZE: LogicalSize<f32> = LogicalSize::new(gui::BASE_WIDTH, gui::BASE_HEIGHT);
@@ -144,46 +144,54 @@ impl Plugin for SpectralOrgasm {
             input_gain: params::gain_db_to_linear(self.params.input_gain.value()),
             output_gain: params::gain_db_to_linear(self.params.output_gain.value()),
             mix: self.params.mix.value() / 100.0,
-            low_attack: self.params.low_attack.value(),
-            low_sustain: self.params.low_sustain.value(),
-            mid_attack: self.params.mid_attack.value(),
-            mid_sustain: self.params.mid_sustain.value(),
-            high_attack: self.params.high_attack.value(),
-            high_sustain: self.params.high_sustain.value(),
-            low_gain: 10.0_f32.powf(self.params.low_gain.value() / 20.0),
-            mid_gain: 10.0_f32.powf(self.params.mid_gain.value() / 20.0),
-            high_gain: 10.0_f32.powf(self.params.high_gain.value() / 20.0),
+            bands: [
+                BandValues {
+                    attack: self.params.low_attack.value(),
+                    sustain: self.params.low_sustain.value(),
+                    gain: 10.0_f32.powf(self.params.low_gain.value() / 20.0),
+                    fast_attack_mult: self.params.low_fast_attack_mult.value(),
+                    fast_release_mult: self.params.low_fast_release_mult.value(),
+                    slow_attack_mult: self.params.low_slow_attack_mult.value(),
+                    slow_release_mult: self.params.low_slow_release_mult.value(),
+                    comb: CombParams {
+                        delay_ms: self.params.web_low_delay.value(),
+                        feedback: self.params.web_low_feedback.value(),
+                        mix: self.params.web_low_mix.value() / 100.0,
+                    },
+                },
+                BandValues {
+                    attack: self.params.mid_attack.value(),
+                    sustain: self.params.mid_sustain.value(),
+                    gain: 10.0_f32.powf(self.params.mid_gain.value() / 20.0),
+                    fast_attack_mult: self.params.mid_fast_attack_mult.value(),
+                    fast_release_mult: self.params.mid_fast_release_mult.value(),
+                    slow_attack_mult: self.params.mid_slow_attack_mult.value(),
+                    slow_release_mult: self.params.mid_slow_release_mult.value(),
+                    comb: CombParams {
+                        delay_ms: self.params.web_mid_delay.value(),
+                        feedback: self.params.web_mid_feedback.value(),
+                        mix: self.params.web_mid_mix.value() / 100.0,
+                    },
+                },
+                BandValues {
+                    attack: self.params.high_attack.value(),
+                    sustain: self.params.high_sustain.value(),
+                    gain: 10.0_f32.powf(self.params.high_gain.value() / 20.0),
+                    fast_attack_mult: self.params.high_fast_attack_mult.value(),
+                    fast_release_mult: self.params.high_fast_release_mult.value(),
+                    slow_attack_mult: self.params.high_slow_attack_mult.value(),
+                    slow_release_mult: self.params.high_slow_release_mult.value(),
+                    comb: CombParams {
+                        delay_ms: self.params.web_high_delay.value(),
+                        feedback: self.params.web_high_feedback.value(),
+                        mix: self.params.web_high_mix.value() / 100.0,
+                    },
+                },
+            ],
             low_freq: self.params.low_freq.value(),
             high_freq: self.params.high_freq.value(),
             env_attack_ms: self.params.attack_time.value(),
             env_release_ms: self.params.release_time.value(),
-            low_fast_attack_mult: self.params.low_fast_attack_mult.value(),
-            low_fast_release_mult: self.params.low_fast_release_mult.value(),
-            low_slow_attack_mult: self.params.low_slow_attack_mult.value(),
-            low_slow_release_mult: self.params.low_slow_release_mult.value(),
-            mid_fast_attack_mult: self.params.mid_fast_attack_mult.value(),
-            mid_fast_release_mult: self.params.mid_fast_release_mult.value(),
-            mid_slow_attack_mult: self.params.mid_slow_attack_mult.value(),
-            mid_slow_release_mult: self.params.mid_slow_release_mult.value(),
-            high_fast_attack_mult: self.params.high_fast_attack_mult.value(),
-            high_fast_release_mult: self.params.high_fast_release_mult.value(),
-            high_slow_attack_mult: self.params.high_slow_attack_mult.value(),
-            high_slow_release_mult: self.params.high_slow_release_mult.value(),
-            web_low: CombParams {
-                delay_ms: self.params.web_low_delay.value(),
-                feedback: self.params.web_low_feedback.value(),
-                mix: self.params.web_low_mix.value() / 100.0,
-            },
-            web_mid: CombParams {
-                delay_ms: self.params.web_mid_delay.value(),
-                feedback: self.params.web_mid_feedback.value(),
-                mix: self.params.web_mid_mix.value() / 100.0,
-            },
-            web_high: CombParams {
-                delay_ms: self.params.web_high_delay.value(),
-                feedback: self.params.web_high_feedback.value(),
-                mix: self.params.web_high_mix.value() / 100.0,
-            },
             web_mode: self.params.web_mode.value(),
             delta: self.params.delta.value(),
             safety_clip: self.params.safety_clip.value(),

@@ -13,7 +13,7 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
-use spectral_orgasm::dsp::chain::{CombParams, ProcessingValues, SpectralProcessor};
+use spectral_orgasm::dsp::chain::{BandValues, CombParams, ProcessingValues, SpectralProcessor};
 
 struct TrackingAllocator;
 
@@ -54,50 +54,29 @@ fn note_alloc() {
 }
 
 fn base_values() -> ProcessingValues {
+    let band = |delay_ms: f32| BandValues {
+        attack: 0.0,
+        sustain: 0.0,
+        gain: 1.0,
+        fast_attack_mult: 1.0,
+        fast_release_mult: 1.0,
+        slow_attack_mult: 4.0,
+        slow_release_mult: 4.0,
+        comb: CombParams {
+            delay_ms,
+            feedback: 0.5,
+            mix: 0.5,
+        },
+    };
     ProcessingValues {
         input_gain: 1.0,
         output_gain: 1.0,
         mix: 1.0,
-        low_attack: 0.0,
-        low_sustain: 0.0,
-        mid_attack: 0.0,
-        mid_sustain: 0.0,
-        high_attack: 0.0,
-        high_sustain: 0.0,
-        low_gain: 1.0,
-        mid_gain: 1.0,
-        high_gain: 1.0,
+        bands: [band(5.0), band(3.0), band(1.5)],
         low_freq: 200.0,
         high_freq: 4000.0,
         env_attack_ms: 5.0,
         env_release_ms: 50.0,
-        low_fast_attack_mult: 1.0,
-        low_fast_release_mult: 1.0,
-        low_slow_attack_mult: 4.0,
-        low_slow_release_mult: 4.0,
-        mid_fast_attack_mult: 1.0,
-        mid_fast_release_mult: 1.0,
-        mid_slow_attack_mult: 4.0,
-        mid_slow_release_mult: 4.0,
-        high_fast_attack_mult: 1.0,
-        high_fast_release_mult: 1.0,
-        high_slow_attack_mult: 4.0,
-        high_slow_release_mult: 4.0,
-        web_low: CombParams {
-            delay_ms: 5.0,
-            feedback: 0.5,
-            mix: 0.5,
-        },
-        web_mid: CombParams {
-            delay_ms: 3.0,
-            feedback: 0.5,
-            mix: 0.5,
-        },
-        web_high: CombParams {
-            delay_ms: 1.5,
-            feedback: 0.5,
-            mix: 0.5,
-        },
         web_mode: false,
         delta: false,
         safety_clip: false,
@@ -127,9 +106,9 @@ fn dsp_chain_is_allocation_free_after_prepare() {
     for block in 0..128 {
         match block % 8 {
             0 => {
-                values.low_attack = 6.0;
-                values.mid_sustain = -6.0;
-                values.high_attack = 3.0;
+                values.bands[0].attack = 6.0;
+                values.bands[1].sustain = -6.0;
+                values.bands[2].attack = 3.0;
                 values.web_mode = true;
                 values.solo = [true, false, false];
             }
@@ -157,16 +136,16 @@ fn dsp_chain_is_allocation_free_after_prepare() {
                 values.low_freq = 300.0;
                 values.high_freq = 2_500.0;
                 values.web_mode = true;
-                values.web_low.delay_ms = 1.25;
-                values.web_mid.delay_ms = 12.0;
-                values.web_high.delay_ms = 49.0;
+                values.bands[0].comb.delay_ms = 1.25;
+                values.bands[1].comb.delay_ms = 12.0;
+                values.bands[2].comb.delay_ms = 49.0;
             }
             6 => {
-                values.web_low.feedback = -0.9;
-                values.web_mid.feedback = 0.9;
-                values.web_high.feedback = 0.0;
-                values.web_low.mix = 0.0;
-                values.web_mid.mix = 1.0;
+                values.bands[0].comb.feedback = -0.9;
+                values.bands[1].comb.feedback = 0.9;
+                values.bands[2].comb.feedback = 0.0;
+                values.bands[0].comb.mix = 0.0;
+                values.bands[1].comb.mix = 1.0;
             }
             7 => {
                 values.web_mode = false;

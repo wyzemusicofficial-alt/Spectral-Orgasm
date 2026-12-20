@@ -1,6 +1,6 @@
 //! DSP acceptance tests - T5 (D2): Web mode stale-history and toggle transitions.
 
-use spectral_orgasm::dsp::chain::{CombParams, ProcessingValues, SpectralProcessor};
+use spectral_orgasm::dsp::chain::{BandValues, CombParams, ProcessingValues, SpectralProcessor};
 
 mod common;
 use common::{base_values, sine, SR};
@@ -12,21 +12,32 @@ use common::{base_values, sine, SR};
 fn web_values(delays: [f32; 3], feedback: f32, mix: f32) -> ProcessingValues {
     let mut values = base_values();
     values.web_mode = true;
-    values.web_low = CombParams {
-        delay_ms: delays[0],
-        feedback,
-        mix,
-    };
-    values.web_mid = CombParams {
-        delay_ms: delays[1],
-        feedback,
-        mix,
-    };
-    values.web_high = CombParams {
-        delay_ms: delays[2],
-        feedback,
-        mix,
-    };
+    values.bands = [
+        BandValues {
+            comb: CombParams {
+                delay_ms: delays[0],
+                feedback,
+                mix,
+            },
+            ..values.bands[0]
+        },
+        BandValues {
+            comb: CombParams {
+                delay_ms: delays[1],
+                feedback,
+                mix,
+            },
+            ..values.bands[1]
+        },
+        BandValues {
+            comb: CombParams {
+                delay_ms: delays[2],
+                feedback,
+                mix,
+            },
+            ..values.bands[2]
+        },
+    ];
     values
 }
 

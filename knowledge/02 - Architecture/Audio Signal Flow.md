@@ -2,31 +2,34 @@
 title: Audio Signal Flow
 role: architecture
 verification: verified
-verified_on: 2026-12-18
-sources: [src/lib.rs, src/params.rs, src/dsp/chain.rs, src/dsp/crossover.rs, src/dsp/transientshaper.rs, src/dsp/combfilter.rs]
+verified_on: 2026-12-20
+sources: [src/lib.rs, src/params.rs, src/dsp/chain.rs, src/dsp/band.rs, src/dsp/crossover.rs, src/dsp/transientshaper.rs, src/dsp/combfilter.rs]
 ---
 
 # Audio Signal Flow
 
-The complete per-sample processing path, transcribed from source (2026-12-18).
+The complete per-sample processing path, transcribed from source (2026-12-20).
 Entry point: `SpectralOrgasm::process()` in `src/lib.rs`.
 
 ## Block level (once per `process()` call)
 
 1. **Parameter snapshot** - all 47 params are read (atomics via `FloatParam::value()` /
    `BoolParam::value()`) and converted into one `ProcessingValues` **`Copy` struct**:
-   dB values → linear gains (`10^(dB/20)`), percentages → 0..1, comb settings into
-   `CombParams { delay_ms, feedback, mix }`. The gain minimum maps to exact `0.0` (true
-   mute); see [[Parameter Architecture]]. No allocation.
+   dB values → linear gains (`10^(dB/20)`), percentages → 0..1, and each band's Attack,
+   Sustain, linear gain, four envelope multipliers and comb settings are grouped into one
+   `BandValues` (`src/dsp/band.rs`) in `bands: [BandValues; 3]`. Top-level fields cover
+   `input_gain`, `output_gain`, `mix`, crossover frequencies, envelope base times, mode
+   flags and `solo`/`bypass`. The gain minimum maps to exact `0.0` (true mute); see
+   [[Parameter Architecture]]. No allocation.
 2. **`processor.prepare_block(&vals)`** — pushes fresh coefficients to DSP blocks:
    - crossover `set_frequencies(low_freq, high_freq)` on both channels (recomputes biquad
      coefficients, including the low-band high-split all-pass for D5, only if a frequency
      moved > 0.1 Hz),
-   - per-band envelope times = `env_attack_ms × fast_attack_mult` etc. (recompute only if
-     time changed > 0.001 ms),
-   - comb delay/feedback/mix on all 6 combs **always** (so toggling Web on is instant),
-   - Web-mode fade target / one-time comb-history invalidation when a fade-out settles,
-     gain-ramp targets (10 ms linear, snap on activation/reset), and audition routing
+   - `ChannelProcessor::apply_block` loops the 3 `BandState`s on each channel: per-band
+     envelope times = `base_envelope_time × {band}_*_mult` in the same f32 order as before
+     (recompute only if time changed > 0.001 ms), then comb delay/feedback/mix on all 6
+     combs **always** (so toggling Web on is instant),
+   - gain-ramp targets (10 ms linear, snap on activation/reset), and audition routing
      targets plus ramp increment on both channels.
 3. **Per-sample loop** — `buffer.iter_samples()`; stereo frames take the
    `process_stereo_sample(l, r, &vals)` path, mono frames `process_mono_sample`.
@@ -48,12 +51,12 @@ input sample
    │        ▼  (dc-blocked signal continues into the splitter)
    ├─ ThreeBandCrossover: LR4 low split @ low_freq; low band carries a 2nd-order all-pass
    │   at high_freq (D5) so the neutral sum is flat
-   │        ├─► low  ─► TransientProcessor(low) ─► × low_gain ─► comb_low (if WEB) ─┐
-   │        └─► rest ─► LR4 high split @ high_freq                                   │
-   │                 ├─► mid   ─► TransientProcessor(mid) ─► × mid_gain ─► comb_mid ─┤
-   │                 └─► high  ─► TransientProcessor(high)─► × high_gain─► comb_high ┤
-   │                                                                                │
-   └──────────────────────────────────────────── wet = low' + mid' + high' ◄─────────┘
+   │        ├─► low  ─► BandState[LOW].trans  ─► × band.gain ─► .comb (if WEB) ─┐
+   │        └─► rest ─► LR4 high split @ high_freq                              │
+   │                 ├─► mid   ─► BandState[MID].trans  ─► × band.gain ─► .comb ┤
+   │                 └─► high  ─► BandState[HIGH].trans ─► × band.gain ─► .comb ┤
+   │                                                                           │
+   └────────────────────────────────────────── wet = band[0] + band[1] + band[2] ◄┘
 ```
 
 Notes (verified):
@@ -61,6 +64,12 @@ Notes (verified):
   filter states are reset and bands/envelopes return to their zero-control trajectory.
 - **D6:** `input_gain` and `output_gain` share a 10 ms linear ramp (`GainRamp`), snap on
   activation/reset, and hold bit-identical when the target is unchanged.
+- **Band ownership (Phase 4, 2026-12-20):** `src/dsp/band.rs` defines `BandValues`,
+  `BandState` (one `TransientProcessor` + one `CombFilter` per band per channel) and the
+  `BANDS`/`LOW`/`MID`/`HIGH` indices. `ChannelProcessor.bands` replaces the six flat
+  trans/comb fields, and `process_with_input_gain` loops the bands for shaping, gain and
+  comb processing. The per-band order of f32 multiplications is unchanged, so golden
+  output is bit-identical.
 - The DC blocker sits **before** the crossover, so it shapes *both* wet and reference; the
   GUI caption now says "DC blocker at input · safety clip at output".
 - **D4:** the second value returned from `process()` is the **ordered post-D5 raw band
@@ -68,24 +77,31 @@ Notes (verified):
   post-DC dry signal. `ChannelProcessor::process` computes it from the splitter's raw
   outputs; `reference` feeds both the Mix crossfade and Delta.
 - Mono mode uses only the `left` `ChannelProcessor`; the right one is idle.
+- **Web mode:** the fade target/position advances per sample in
+  `process_with_input_gain`; a settled fade-out invalidates all 3 band combs once, and
+  `update_sample_rate` resets the fade priming so activation snaps to the current target.
 - **Audition routing** sits between each band's comb and the wet sum. Every band's
   shaper, gain and comb still run (state stays warm); the router selects raw vs. shaped
-  content and applies a 15 ms per-sample gate. All-off takes the original
-  `p_low + p_mid + p_high` path, so default output is bit-identical
+  content and applies a 15 ms per-sample gate. All-off takes the original band-sum path,
+  so default output is bit-identical
   ([[ADR-0010 Per-Band Solo and Bypass Routing]]).
 
-## Output stage (`process_stereo_sample` / `process_mono_sample`)
+## Output stage (shared `finalize_sample`)
 
 ```
-if delta:   out = wet − reference
-else:       out = reference × (1 − mix) + wet × mix          (linear crossfade)
+out = if delta: wet − reference
+      else:     reference × (1 − mix) + wet × mix                        (linear crossfade)
 out ×= output_gain ramp (10 ms linear; exact 0 at minimum)
-if safety_clip: out = clamp(out, −1, +1)
 non-finite out → 0
+if safety_clip: out = clamp(out, −1, +1)
 out = clamp(out, −2, +2)          ← always-on final ceiling
 ```
 
-Order matters: safety clip is applied **after** output gain; the ±2.0 clamp is the last
+`finalize_sample(wet, dry, vals, output_gain)` in `src/dsp/chain.rs` implements this one
+rule for both paths. `process_stereo_sample` advances the shared output-gain ramp **once
+per frame** and calls the helper for L and R; `process_mono_sample` advances its own ramp
+step and calls it once. Order matters: the non-finite guard runs before Safety Clip,
+safety clip is applied **after** output gain, and the ±2.0 clamp is the last
 operation on every sample. Because the Mix/Delta reference is the same ordered band sum
 as the wet path ([[ADR-0011 Phase 0 DSP Correctness Hardening]]), Mix 50% matches wet
 within 0.001 dB and neutral Delta cancels; Mix 0% is the crossover all-pass (flat
@@ -131,11 +147,12 @@ construction** — see [[Web Mode Comb Filter]] and
 ## Sample-rate handling
 
 - `activate()` → `update_sample_rate(sr)` recomputes: DC coefficient, both crossovers
-  (including the low-band high-split all-pass), all 6 transient followers, all 6 comb
-  delay lengths (comb preserves delay **time** in ms), and the audition-routing ramp
-  increment. Gain ramps snap to targets on activation.
-- `reset()` zeroes crossover/envelope/comb/DC state on both channels, snaps gain ramps to
-  their targets, and returns the audition gates to neutral.
+  (including the low-band high-split all-pass), all 6 transient followers and all 6 comb
+  delay lengths through `BandState::update_sample_rate` (comb preserves delay **time** in
+  ms), and the audition-routing ramp increment. Gain ramps snap to targets on activation.
+- `reset()` zeroes crossover/envelope/comb/DC state on both channels (via
+  `ChannelProcessor::reset` → `BandState::reset`), snaps gain ramps to their targets, and
+  returns the audition gates to neutral.
 
 ## Analyze-only path (GUI thread, not in the audio path)
 

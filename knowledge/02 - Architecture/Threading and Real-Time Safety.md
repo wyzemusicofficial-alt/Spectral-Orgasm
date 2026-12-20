@@ -2,14 +2,14 @@
 title: Threading and Real-Time Safety
 role: architecture
 verification: verified
-verified_on: 2026-12-18
-sources: [src/lib.rs, src/dsp/chain.rs, src/dsp/combfilter.rs, src/dsp/biquad.rs, src/dsp/transientshaper.rs, src/spectrum.rs, src/gui/mod.rs, src/presets.rs, tests/rt_alloc.rs, Cargo.toml]
+verified_on: 2026-12-20
+sources: [src/lib.rs, src/dsp/chain.rs, src/dsp/band.rs, src/dsp/combfilter.rs, src/dsp/biquad.rs, src/dsp/transientshaper.rs, src/spectrum.rs, src/gui/mod.rs, src/presets.rs, tests/rt_alloc.rs, Cargo.toml]
 ---
 
 # Threading and Real-Time Safety
 
 The plugin's threading model and the rules that keep the audio callback real-time safe.
-Verified against source 2026-12-18.
+Verified against source 2026-12-20.
 
 ## Threads
 
@@ -28,14 +28,16 @@ shared with the audio thread.
 
 - **No locks.** No `Mutex`/`RwLock` is ever acquired on the audio path. Parameter values
   are read through `nice-plug`'s atomics (`FloatParam::value()`, `atomic_float::AtomicF32`).
-- **No heap allocation per block/sample.** `ProcessingValues` and `CombParams` are
-  `Copy` stacks structs; all state lives in pre-allocated structs:
+- **No heap allocation per block/sample.** `ProcessingValues`, `BandValues` and `CombParams`
+  are `Copy` stack structs (`src/dsp/band.rs` owns the per-band values and per-channel
+  `BandState`); all state lives in pre-allocated structs:
   - `CombFilter.buffer`: `Vec<f32>` with fixed 19 201 elements (50 ms @ 384 kHz plus one
     interpolator guard slot), allocated **once** in
-    `CombFilter::new()` (called from plugin construction / `ChannelProcessor::new`), never
+    `CombFilter::new()` (called from plugin construction / `BandState::new`), never
     resized afterwards; delay is a fractional `f32` sample count read with linear
     interpolation and a 20 ms one-pole glide ([[ADR-0008 Interpolated Smoothed Comb Delay]]);
-  - crossover/transient/comb state: plain `f32` fields;
+  - crossover/transient/comb state: plain `f32` fields; `ChannelProcessor` holds
+    `bands: [BandState; 3]` (each a `TransientProcessor` + `CombFilter`);
   - the FFT, window, and analyzer vectors live on the **GUI side** only.
 - **Cross-thread channel is lock-free and non-blocking**: `rtrb::RingBuffer` (SPSC).
   `push()` returns `Result`; the code does `let _ = push(...)` — when the GUI falls behind
@@ -51,10 +53,18 @@ shared with the audio thread.
 - **Phase 0 hardening (2026-12-18, [[ADR-0011 Phase 0 DSP Correctness Hardening]]):**
   D1 sanitizes `input × input_gain` before the DC blocker and resets non-finite DC/band
   state; D1 finite guards cover envelope followers, transient processors, biquad filters,
-  comb outputs and approach steps. D2 calls `CombFilter::clear_buffer()` once per comb
-  when a 10 ms Web fade-out settles (fixed-capacity fill, no allocation). D6 gain ramps
-  (`GainRamp`) are stack-resident fields, one shared ramp per gain, advanced per sample.
-  D4's raw band reference is computed from stack `f32`s. No locks or heap paths added.
+  comb outputs and approach steps. D2 calls `CombFilter::invalidate_history()` once per comb
+  when a 10 ms Web fade-out settles (O(1), ADR-0012). D6 gain ramps (`GainRamp`) are stack-resident fields, one shared ramp
+  per gain, advanced per sample. D4's raw band reference is computed from stack `f32`s.
+  No locks or heap paths added.
+- **Phase 4 refactor (2026-12-20):** per-band values and state are paired in
+  `src/dsp/band.rs` (`BandValues`, `BandState`, `ChannelProcessor::bands: [BandState; 3]`)
+  and mono/stereo share one private `#[inline] finalize_sample` rule (Delta/Mix → output
+  gain → finite guard → optional Safety Clip → ±2.0 clamp). `prepare_block` loops the
+  bands with the same f32 multiplication order; `process_with_input_gain` loops the bands
+  for shaping/gain/comb; the stereo path still advances the shared output-gain ramp once
+  per frame. Golden hashes are unchanged and `tests/rt_alloc.rs` still reports zero
+  allocations.
 - **Preset apply** (`Preset::apply`, P1) runs on the GUI host callback thread, not on the
   audio thread; it emits 47 balanced `ParamSetter` begin/set/end calls through host atomics.
 

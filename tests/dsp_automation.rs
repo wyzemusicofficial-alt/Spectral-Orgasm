@@ -192,10 +192,10 @@ fn t7_stepped_controls_stay_finite_and_bounded() {
                     "mix" => values.mix = if high { 1.0 } else { 0.0 },
                     "low_freq" => values.low_freq = if high { 500.0 } else { 20.0 },
                     "high_freq" => values.high_freq = if high { 16000.0 } else { 1000.0 },
-                    "low_attack" => values.low_attack = if high { 12.0 } else { -12.0 },
-                    "low_sustain" => values.low_sustain = if high { 12.0 } else { -12.0 },
-                    "mid_gain" => values.mid_gain = if high { 2.0 } else { 0.5 },
-                    "high_gain" => values.high_gain = if high { 2.0 } else { 0.5 },
+                    "low_attack" => values.bands[0].attack = if high { 12.0 } else { -12.0 },
+                    "low_sustain" => values.bands[0].sustain = if high { 12.0 } else { -12.0 },
+                    "mid_gain" => values.bands[1].gain = if high { 2.0 } else { 0.5 },
+                    "high_gain" => values.bands[2].gain = if high { 2.0 } else { 0.5 },
                     "env_attack_release" => {
                         if high {
                             values.env_attack_ms = 0.1;
@@ -205,9 +205,13 @@ fn t7_stepped_controls_stay_finite_and_bounded() {
                             values.env_release_ms = 500.0;
                         }
                     }
-                    "web_low_delay" => values.web_low.delay_ms = if high { 50.0 } else { 0.1 },
-                    "web_low_feedback" => values.web_low.feedback = if high { 0.95 } else { -0.95 },
-                    "web_low_mix" => values.web_low.mix = if high { 1.0 } else { 0.0 },
+                    "web_low_delay" => {
+                        values.bands[0].comb.delay_ms = if high { 50.0 } else { 0.1 }
+                    }
+                    "web_low_feedback" => {
+                        values.bands[0].comb.feedback = if high { 0.95 } else { -0.95 }
+                    }
+                    "web_low_mix" => values.bands[0].comb.mix = if high { 1.0 } else { 0.0 },
                     "web_mode" => values.web_mode = high,
                     "delta" => values.delta = high,
                     "safety_clip" => values.safety_clip = high,

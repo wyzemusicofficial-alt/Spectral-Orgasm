@@ -71,9 +71,9 @@ fn t4_static_settings_are_block_invariant() {
     }));
     configs.push(("shaped_mix_dc", {
         let mut v = base_values();
-        v.low_attack = 6.0;
-        v.mid_sustain = -4.0;
-        v.high_attack = 3.0;
+        v.bands[0].attack = 6.0;
+        v.bands[1].sustain = -4.0;
+        v.bands[2].attack = 3.0;
         v.mix = 0.37;
         v.dc_blocker = true;
         v
@@ -128,8 +128,8 @@ fn t4_events() -> Vec<(usize, ProcessingValues)> {
 
     v.low_freq = 500.0;
     v.high_freq = 1_200.0;
-    v.low_attack = 6.0;
-    v.high_sustain = -3.0;
+    v.bands[0].attack = 6.0;
+    v.bands[2].sustain = -3.0;
     events.push((2_000, v));
 
     v.input_gain = 0.5;

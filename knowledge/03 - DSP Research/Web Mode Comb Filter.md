@@ -2,14 +2,15 @@
 title: Web Mode Comb Filter
 role: dsp
 verification: verified
-verified_on: 2026-12-18
-sources: [src/dsp/combfilter.rs, src/dsp/chain.rs, src/params.rs]
+verified_on: 2026-12-20
+sources: [src/dsp/combfilter.rs, src/dsp/chain.rs, src/dsp/band.rs, src/params.rs]
 ---
 
 # Web Mode Comb Filter
 
-**Code:** `src/dsp/combfilter.rs` (`CombFilter`), gated in `src/dsp/chain.rs`.
-**Status:** verified against source 2026-12-18.
+**Code:** `src/dsp/combfilter.rs` (`CombFilter`), gated in `src/dsp/chain.rs`; one comb per
+band inside `BandState` (`src/dsp/band.rs`).
+**Status:** verified against source 2026-12-20.
 
 "Web mode" runs one feedback comb filter **per band per channel** (6 instances) to
 colour each band. Toggled by the `web_mode` bool param (GUI: WEB toggle + collapsible
@@ -46,8 +47,8 @@ gives the classic resonator/flanger/short-delay colouring depending on delay/fee
 - `MAX_DELAY_SAMPLES = 19_200` (50 ms @ 384 kHz); the buffer holds `BUFFER_LEN = 19_201`
   samples so the interpolator's second tap stays in range at full delay. Buffer is
   `vec![0.0; 19_201]` **allocated once in `new()`** — never resized; the RT path only
-  indexes it ([[Threading and Real-Time Safety]]). Twelve instances ≈ 900 KB per plugin
-  instance.
+  indexes it ([[Threading and Real-Time Safety]]). Six instances (2 channels × 3 bands)
+  ≈ 450 KiB per plugin instance.
 - **Fractional delay since 2026-12-12:** `delay_target`/`delay_current` are `f32` sample
   counts; `process()` linearly interpolates between the two neighbouring taps.
 - **Click-free changes:** `delay_current` glides to `delay_target` with a one-pole,
@@ -72,11 +73,14 @@ gives the classic resonator/flanger/short-delay colouring depending on delay/fee
 
 ## Integration (verified, `chain.rs`)
 
-- Each block, `prepare_block` pushes delay/feedback/mix to all six combs **unconditionally**
-  (comment: "always keep params fresh so toggling WEB on is instant").
-- In `ChannelProcessor::process`, combs run **after** the transient shaper and band gain,
-  only when `vals.web_mode` — so wet = Σ comb(band). Web fade blends the pre-Web wet sum
-  with the Web-processed sum; the comb state is only advanced while the fade/Web is active.
+- Each block, `SpectralProcessor::prepare_block` calls `ChannelProcessor::apply_block` on
+  both channels; `BandState::apply_block` pushes delay/feedback/mix to all six combs
+  **unconditionally** (comment: "always keep params fresh so toggling WEB on is instant").
+- In `ChannelProcessor::process_with_input_gain`, combs run **after** the transient shaper
+  and band gain. Fully-on Web (`web_mix == 1.0`) takes the original comb-only path
+  (`wet = Σ comb(band)`); fully-off skips the combs; a moving 10 ms fade blends the
+  pre-Web sample with the comb output per band. Comb state is only advanced while the
+  fade/Web is active.
 
 ## Audible character (derived, not measured)
 

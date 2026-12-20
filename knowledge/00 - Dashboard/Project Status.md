@@ -2,13 +2,13 @@
 title: Project Status
 role: status
 verification: verified
-verified_on: 2026-12-19
-sources: [Cargo.toml, src/lib.rs, src/dsp/, src/gui/, src/gui/settings.rs, src/presets.rs, target/release/, target/bundled/, benches/dsp_benchmarks.rs]
+verified_on: 2026-12-20
+sources: [Cargo.toml, src/lib.rs, src/dsp/, src/dsp/band.rs, src/gui/, src/gui/settings.rs, src/presets.rs, target/release/, target/bundled/, benches/dsp_benchmarks.rs]
 ---
 
 # Project Status
 
-Snapshot of what exists in the repository, verified against source on **2026-12-19**.
+Snapshot of what exists in the repository, verified against source on **2026-12-20**.
 Update this note whenever the implementation meaningfully changes.
 
 > **Phase 0 DSP correctness - 2026-12-18 (branch `gui-neon`, owner SOUND A / PRESET P1 /
@@ -57,6 +57,20 @@ Update this note whenever the implementation meaningfully changes.
 > `tests/common/mod.rs`. Test names unchanged: 24 tests (23 pass + 1 ignored `full_sweep`);
 > `cargo test`: **77 passed / 0 failed / 3 ignored**; fmt and clippy clean; golden hashes
 > untouched.
+>
+> **Remediation Phase 4 - 2026-12-20.** Per-band values and state are paired in
+> `src/dsp/band.rs` (`BANDS`/`LOW`/`MID`/`HIGH`, `CombParams`, `BandValues`, `BandState`).
+> `ProcessingValues.bands: [BandValues; 3]` replaces the flat 3×(attack/sustain/gain),
+> 12-mult and 3-comb fields; `ChannelProcessor.bands: [BandState; 3]` replaces the six
+> flat trans/comb fields, and `apply_block` loops the bands with the same f32
+> multiplication order and comb-setter order. Mono and stereo share one private `#[inline]
+> finalize_sample` rule (Delta/Mix → output gain → finite guard → Safety Clip → ±2.0 clamp),
+> with `output_gain_ramp.next()` still called once per frame. `chain.rs` dropped from
+> 876 to **719 lines**; **golden hashes are byte-identical** (`git diff --
+> tests/golden/hashes.golden` empty). `cargo test`: **77 passed / 0 failed / 3 ignored**;
+> `cargo clippy --all-targets -- -D warnings`, `cargo fmt --all -- --check`,
+> `cargo bench --no-run`, `cargo test --test rt_alloc` (zero allocations) and the release
+> `full_sweep` all pass. Bundle rebuilt `2026-12-20T11:32:14Z` (7,775,232 B).
 
 > **Hardening update - 2026-12-10 (branch `hardening`).** The editor-reopen panic was
 > refuted: nice-plug 0.3 calls `Plugin::editor()` once at construction and reuses the

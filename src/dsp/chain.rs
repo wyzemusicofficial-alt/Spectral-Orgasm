@@ -1,13 +1,7 @@
-use super::combfilter::CombFilter;
+use super::band::{BandState, BANDS, HIGH, LOW, MID};
 use super::crossover::ThreeBandCrossover;
-use super::transientshaper::TransientProcessor;
 
-#[derive(Clone, Copy)]
-pub struct CombParams {
-    pub delay_ms: f32,
-    pub feedback: f32,
-    pub mix: f32,
-}
+pub use super::band::{BandValues, CombParams};
 
 #[derive(Clone, Copy)]
 pub struct ProcessingValues {
@@ -16,16 +10,8 @@ pub struct ProcessingValues {
     pub output_gain: f32,
     pub mix: f32,
 
-    // Smoothed Transient Settings
-    pub low_attack: f32,
-    pub low_sustain: f32,
-    pub mid_attack: f32,
-    pub mid_sustain: f32,
-    pub high_attack: f32,
-    pub high_sustain: f32,
-    pub low_gain: f32,
-    pub mid_gain: f32,
-    pub high_gain: f32,
+    // Per-band transient settings, gains, envelope multipliers and comb settings
+    pub bands: [BandValues; BANDS],
 
     // Crossover
     pub low_freq: f32,
@@ -34,25 +20,6 @@ pub struct ProcessingValues {
     // Envelope Times (base)
     pub env_attack_ms: f32,
     pub env_release_ms: f32,
-
-    // Per-band envelope multipliers
-    pub low_fast_attack_mult: f32,
-    pub low_fast_release_mult: f32,
-    pub low_slow_attack_mult: f32,
-    pub low_slow_release_mult: f32,
-    pub mid_fast_attack_mult: f32,
-    pub mid_fast_release_mult: f32,
-    pub mid_slow_attack_mult: f32,
-    pub mid_slow_release_mult: f32,
-    pub high_fast_attack_mult: f32,
-    pub high_fast_release_mult: f32,
-    pub high_slow_attack_mult: f32,
-    pub high_slow_release_mult: f32,
-
-    // Comb
-    pub web_low: CombParams,
-    pub web_mid: CombParams,
-    pub web_high: CombParams,
 
     // Flags
     pub web_mode: bool,
@@ -68,13 +35,7 @@ pub struct ProcessingValues {
 pub struct ChannelProcessor {
     pub crossover: ThreeBandCrossover,
 
-    pub trans_low: TransientProcessor,
-    pub trans_mid: TransientProcessor,
-    pub trans_high: TransientProcessor,
-
-    pub comb_low: CombFilter,
-    pub comb_mid: CombFilter,
-    pub comb_high: CombFilter,
+    pub bands: [BandState; BANDS],
 
     pub dc_state: (f32, f32),
 
@@ -98,38 +59,9 @@ pub struct ChannelProcessor {
 
 impl ChannelProcessor {
     pub fn new(sr: f32) -> Self {
-        // Base times matching legacy defaults (env_attack=5ms, env_release=50ms, slow_mult=4.0)
-        const BASE_FAST_ATTACK: f32 = 5.0;
-        const BASE_FAST_RELEASE: f32 = 50.0;
-        const BASE_SLOW_ATTACK: f32 = 20.0; // 5.0 * 4.0
-        const BASE_SLOW_RELEASE: f32 = 200.0; // 50.0 * 4.0
-
         Self {
             crossover: ThreeBandCrossover::new(sr, 200.0, 4000.0),
-            trans_low: TransientProcessor::new(
-                sr,
-                BASE_FAST_ATTACK,
-                BASE_FAST_RELEASE,
-                BASE_SLOW_ATTACK,
-                BASE_SLOW_RELEASE,
-            ),
-            trans_mid: TransientProcessor::new(
-                sr,
-                BASE_FAST_ATTACK,
-                BASE_FAST_RELEASE,
-                BASE_SLOW_ATTACK,
-                BASE_SLOW_RELEASE,
-            ),
-            trans_high: TransientProcessor::new(
-                sr,
-                BASE_FAST_ATTACK,
-                BASE_FAST_RELEASE,
-                BASE_SLOW_ATTACK,
-                BASE_SLOW_RELEASE,
-            ),
-            comb_low: CombFilter::new(sr),
-            comb_mid: CombFilter::new(sr),
-            comb_high: CombFilter::new(sr),
+            bands: [BandState::new(sr), BandState::new(sr), BandState::new(sr)],
             dc_state: (0.0, 0.0),
             band_gate: [1.0; 3],
             band_mix: [1.0; 3],
@@ -175,12 +107,9 @@ impl ChannelProcessor {
 
     pub fn reset(&mut self) {
         self.crossover.reset();
-        self.trans_low.reset();
-        self.trans_mid.reset();
-        self.trans_high.reset();
-        self.comb_low.reset();
-        self.comb_mid.reset();
-        self.comb_high.reset();
+        for band in &mut self.bands {
+            band.reset();
+        }
         self.dc_state = (0.0, 0.0);
         self.band_gate = [1.0; 3];
         self.band_mix = [1.0; 3];
@@ -190,6 +119,18 @@ impl ChannelProcessor {
         self.web_mix = 0.0;
         self.web_primed = false;
         self.comb_dirty = false;
+    }
+
+    /// Push fresh per-band envelope times and comb settings for the coming block.
+    pub fn apply_block(
+        &mut self,
+        bands: &[BandValues; BANDS],
+        base_attack_ms: f32,
+        base_release_ms: f32,
+    ) {
+        for (state, values) in self.bands.iter_mut().zip(bands) {
+            state.apply_block(values, base_attack_ms, base_release_ms);
+        }
     }
 
     // Returns (Wet, Reference). The reference is the phase-matched sum of the raw
@@ -236,20 +177,16 @@ impl ChannelProcessor {
         let (low, mid, high) = self.crossover.process(dry);
         // Raw band reference captured before shaping, band gain, Web or audition.
         let reference = low + mid + high;
+        let band_inputs = [low, mid, high];
 
         // Transient Shaping
-        let mut p_low = self
-            .trans_low
-            .process(low, vals.low_attack, vals.low_sustain)
-            * vals.low_gain;
-        let mut p_mid = self
-            .trans_mid
-            .process(mid, vals.mid_attack, vals.mid_sustain)
-            * vals.mid_gain;
-        let mut p_high = self
-            .trans_high
-            .process(high, vals.high_attack, vals.high_sustain)
-            * vals.high_gain;
+        let mut p: [f32; BANDS] = std::array::from_fn(|band| {
+            let values = &vals.bands[band];
+            self.bands[band]
+                .trans
+                .process(band_inputs[band], values.attack, values.sustain)
+                * values.gain
+        });
 
         // Web mode crossfade. Fully on keeps the original comb-only path; fully off
         // skips the combs. Transitions ramp linearly over 10 ms from the current
@@ -263,23 +200,21 @@ impl ChannelProcessor {
             self.web_mix = approach(self.web_mix, web_target, self.web_step);
         }
         if self.web_mix == 1.0 {
-            p_low = self.comb_low.process(p_low);
-            p_mid = self.comb_mid.process(p_mid);
-            p_high = self.comb_high.process(p_high);
+            for (state, sample) in self.bands.iter_mut().zip(p.iter_mut()) {
+                *sample = state.comb.process(*sample);
+            }
             self.comb_dirty = true;
         } else if self.web_mix > 0.0 {
-            let wet_low = self.comb_low.process(p_low);
-            let wet_mid = self.comb_mid.process(p_mid);
-            let wet_high = self.comb_high.process(p_high);
-            self.comb_dirty = true;
             let mix = self.web_mix;
-            p_low += (wet_low - p_low) * mix;
-            p_mid += (wet_mid - p_mid) * mix;
-            p_high += (wet_high - p_high) * mix;
+            for (state, sample) in self.bands.iter_mut().zip(p.iter_mut()) {
+                let wet = state.comb.process(*sample);
+                *sample += (wet - *sample) * mix;
+            }
+            self.comb_dirty = true;
         } else if self.comb_dirty {
-            self.comb_low.invalidate_history();
-            self.comb_mid.invalidate_history();
-            self.comb_high.invalidate_history();
+            for band in &mut self.bands {
+                band.comb.invalidate_history();
+            }
             self.comb_dirty = false;
         }
 
@@ -288,11 +223,24 @@ impl ChannelProcessor {
         // fade the band in or out over ~15 ms.
         let wet = if self.routing_active {
             self.advance_routing();
-            blend_band(low, p_low, self.band_mix[0], self.band_gate[0])
-                + blend_band(mid, p_mid, self.band_mix[1], self.band_gate[1])
-                + blend_band(high, p_high, self.band_mix[2], self.band_gate[2])
+            blend_band(
+                band_inputs[LOW],
+                p[LOW],
+                self.band_mix[LOW],
+                self.band_gate[LOW],
+            ) + blend_band(
+                band_inputs[MID],
+                p[MID],
+                self.band_mix[MID],
+                self.band_gate[MID],
+            ) + blend_band(
+                band_inputs[HIGH],
+                p[HIGH],
+                self.band_mix[HIGH],
+                self.band_gate[HIGH],
+            )
         } else {
-            p_low + p_mid + p_high
+            p[LOW] + p[MID] + p[HIGH]
         };
         (wet, reference)
     }
@@ -416,27 +364,15 @@ impl SpectralProcessor {
         self.left.crossover.update_sample_rate(sr);
         self.right.crossover.update_sample_rate(sr);
 
-        self.left.trans_low.update_sample_rate(sr);
-        self.left.trans_mid.update_sample_rate(sr);
-        self.left.trans_high.update_sample_rate(sr);
-        self.right.trans_low.update_sample_rate(sr);
-        self.right.trans_mid.update_sample_rate(sr);
-        self.right.trans_high.update_sample_rate(sr);
-
-        self.left.comb_low.update_sample_rate(sr);
-        self.left.comb_mid.update_sample_rate(sr);
-        self.left.comb_high.update_sample_rate(sr);
-        self.right.comb_low.update_sample_rate(sr);
-        self.right.comb_mid.update_sample_rate(sr);
-        self.right.comb_high.update_sample_rate(sr);
-
-        self.left.routing_step = routing_step(sr);
-        self.right.routing_step = routing_step(sr);
-        self.left.web_step = web_fade_step(sr);
-        self.right.web_step = web_fade_step(sr);
-        // Activation/reset snaps Web to its current target instead of fading.
-        self.left.web_primed = false;
-        self.right.web_primed = false;
+        for ch in [&mut self.left, &mut self.right] {
+            for band in &mut ch.bands {
+                band.update_sample_rate(sr);
+            }
+            ch.routing_step = routing_step(sr);
+            ch.web_step = web_fade_step(sr);
+            // Activation/reset snaps Web to its current target instead of fading.
+            ch.web_primed = false;
+        }
     }
 
     pub fn reset(&mut self) {
@@ -463,73 +399,9 @@ impl SpectralProcessor {
         self.right
             .set_routing(vals.solo, vals.bypass, self.sample_rate);
 
-        // Update Envelope Times (per-band)
-        // Low band
-        self.left.trans_low.set_envelope_times(
-            vals.env_attack_ms * vals.low_fast_attack_mult,
-            vals.env_release_ms * vals.low_fast_release_mult,
-            vals.env_attack_ms * vals.low_slow_attack_mult,
-            vals.env_release_ms * vals.low_slow_release_mult,
-        );
-        self.right.trans_low.set_envelope_times(
-            vals.env_attack_ms * vals.low_fast_attack_mult,
-            vals.env_release_ms * vals.low_fast_release_mult,
-            vals.env_attack_ms * vals.low_slow_attack_mult,
-            vals.env_release_ms * vals.low_slow_release_mult,
-        );
-
-        // Mid band
-        self.left.trans_mid.set_envelope_times(
-            vals.env_attack_ms * vals.mid_fast_attack_mult,
-            vals.env_release_ms * vals.mid_fast_release_mult,
-            vals.env_attack_ms * vals.mid_slow_attack_mult,
-            vals.env_release_ms * vals.mid_slow_release_mult,
-        );
-        self.right.trans_mid.set_envelope_times(
-            vals.env_attack_ms * vals.mid_fast_attack_mult,
-            vals.env_release_ms * vals.mid_fast_release_mult,
-            vals.env_attack_ms * vals.mid_slow_attack_mult,
-            vals.env_release_ms * vals.mid_slow_release_mult,
-        );
-
-        // High band
-        self.left.trans_high.set_envelope_times(
-            vals.env_attack_ms * vals.high_fast_attack_mult,
-            vals.env_release_ms * vals.high_fast_release_mult,
-            vals.env_attack_ms * vals.high_slow_attack_mult,
-            vals.env_release_ms * vals.high_slow_release_mult,
-        );
-        self.right.trans_high.set_envelope_times(
-            vals.env_attack_ms * vals.high_fast_attack_mult,
-            vals.env_release_ms * vals.high_fast_release_mult,
-            vals.env_attack_ms * vals.high_slow_attack_mult,
-            vals.env_release_ms * vals.high_slow_release_mult,
-        );
-
-        // Update Comb Filters — always keep params fresh so toggling WEB on is instant
-        // Low
-        self.left.comb_low.set_delay_ms(vals.web_low.delay_ms);
-        self.left.comb_low.set_feedback(vals.web_low.feedback);
-        self.left.comb_low.set_mix(vals.web_low.mix);
-        self.right.comb_low.set_delay_ms(vals.web_low.delay_ms);
-        self.right.comb_low.set_feedback(vals.web_low.feedback);
-        self.right.comb_low.set_mix(vals.web_low.mix);
-
-        // Mid
-        self.left.comb_mid.set_delay_ms(vals.web_mid.delay_ms);
-        self.left.comb_mid.set_feedback(vals.web_mid.feedback);
-        self.left.comb_mid.set_mix(vals.web_mid.mix);
-        self.right.comb_mid.set_delay_ms(vals.web_mid.delay_ms);
-        self.right.comb_mid.set_feedback(vals.web_mid.feedback);
-        self.right.comb_mid.set_mix(vals.web_mid.mix);
-
-        // High
-        self.left.comb_high.set_delay_ms(vals.web_high.delay_ms);
-        self.left.comb_high.set_feedback(vals.web_high.feedback);
-        self.left.comb_high.set_mix(vals.web_high.mix);
-        self.right.comb_high.set_delay_ms(vals.web_high.delay_ms);
-        self.right.comb_high.set_feedback(vals.web_high.feedback);
-        self.right.comb_high.set_mix(vals.web_high.mix);
+        for ch in [&mut self.left, &mut self.right] {
+            ch.apply_block(&vals.bands, vals.env_attack_ms, vals.env_release_ms);
+        }
     }
 
     pub fn process_stereo_sample(
@@ -546,32 +418,13 @@ impl SpectralProcessor {
             self.right
                 .process_with_input_gain(r_in, vals, self.dc_coeff, input_gain);
 
-        let (mut final_l, mut final_r) = if vals.delta {
-            (wet_l - dry_l, wet_r - dry_r)
-        } else {
-            let l_mixed = dry_l * (1.0 - vals.mix) + wet_l * vals.mix;
-            let r_mixed = dry_r * (1.0 - vals.mix) + wet_r * vals.mix;
-            (l_mixed, r_mixed)
-        };
-
-        // Output Gain (shared ramp)
+        // Output Gain (shared ramp): one step per stereo frame for both channels.
         let output_gain = self.output_gain_ramp.next();
-        final_l *= output_gain;
-        final_r *= output_gain;
 
-        // A hostile host or upstream plugin can hand us NaN even though the DSP stages
-        // themselves reject non-finite values. NaN survives the dry/wet crossfade and
-        // `clamp()`, so turn it into silence before the protection stages.
-        final_l = finite_or_zero(final_l);
-        final_r = finite_or_zero(final_r);
-
-        // Safety Clip
-        if vals.safety_clip {
-            final_l = final_l.clamp(-1.0, 1.0);
-            final_r = final_r.clamp(-1.0, 1.0);
-        }
-
-        (final_l.clamp(-2.0, 2.0), final_r.clamp(-2.0, 2.0))
+        (
+            finalize_sample(wet_l, dry_l, vals, output_gain),
+            finalize_sample(wet_r, dry_r, vals, output_gain),
+        )
     }
 
     pub fn process_mono_sample(&mut self, input: f32, vals: &ProcessingValues) -> f32 {
@@ -580,24 +433,35 @@ impl SpectralProcessor {
             .left
             .process_with_input_gain(input, vals, self.dc_coeff, input_gain);
 
-        let mut final_out = if vals.delta {
-            wet - dry
-        } else {
-            dry * (1.0 - vals.mix) + wet * vals.mix
-        };
-
         let output_gain = self.output_gain_ramp.next();
-        final_out *= output_gain;
-
-        // See the stereo path: NaN can only arrive from outside the DSP stages here.
-        final_out = finite_or_zero(final_out);
-
-        if vals.safety_clip {
-            final_out = final_out.clamp(-1.0, 1.0);
-        }
-
-        final_out.clamp(-2.0, 2.0)
+        finalize_sample(wet, dry, vals, output_gain)
     }
+}
+
+/// Final per-sample output stage shared by the mono and stereo paths: Delta/Mix
+/// crossfade, output gain, non-finite guard, optional Safety Clip and the ±2.0 ceiling.
+/// The caller advances the output-gain ramp once per frame.
+#[inline]
+fn finalize_sample(wet: f32, dry: f32, vals: &ProcessingValues, output_gain: f32) -> f32 {
+    let mut out = if vals.delta {
+        wet - dry
+    } else {
+        dry * (1.0 - vals.mix) + wet * vals.mix
+    };
+
+    out *= output_gain;
+
+    // A hostile host or upstream plugin can hand us NaN even though the DSP stages
+    // themselves reject non-finite values. NaN survives the dry/wet crossfade and
+    // `clamp()`, so turn it into silence before the protection stages.
+    out = finite_or_zero(out);
+
+    // Safety Clip
+    if vals.safety_clip {
+        out = out.clamp(-1.0, 1.0);
+    }
+
+    out.clamp(-2.0, 2.0)
 }
 
 /// Replace non-finite samples with silence. Finite audio is passed through bit-exactly.
@@ -677,50 +541,29 @@ mod tests {
     use super::*;
 
     fn base_values() -> ProcessingValues {
+        let band = |delay_ms: f32| BandValues {
+            attack: 0.0,
+            sustain: 0.0,
+            gain: 1.0,
+            fast_attack_mult: 1.0,
+            fast_release_mult: 1.0,
+            slow_attack_mult: 4.0,
+            slow_release_mult: 4.0,
+            comb: CombParams {
+                delay_ms,
+                feedback: 0.5,
+                mix: 0.5,
+            },
+        };
         ProcessingValues {
             input_gain: 1.0,
             output_gain: 1.0,
             mix: 1.0,
-            low_attack: 0.0,
-            low_sustain: 0.0,
-            mid_attack: 0.0,
-            mid_sustain: 0.0,
-            high_attack: 0.0,
-            high_sustain: 0.0,
-            low_gain: 1.0,
-            mid_gain: 1.0,
-            high_gain: 1.0,
+            bands: [band(5.0), band(3.0), band(1.5)],
             low_freq: 200.0,
             high_freq: 4000.0,
             env_attack_ms: 5.0,
             env_release_ms: 50.0,
-            low_fast_attack_mult: 1.0,
-            low_fast_release_mult: 1.0,
-            low_slow_attack_mult: 4.0,
-            low_slow_release_mult: 4.0,
-            mid_fast_attack_mult: 1.0,
-            mid_fast_release_mult: 1.0,
-            mid_slow_attack_mult: 4.0,
-            mid_slow_release_mult: 4.0,
-            high_fast_attack_mult: 1.0,
-            high_fast_release_mult: 1.0,
-            high_slow_attack_mult: 4.0,
-            high_slow_release_mult: 4.0,
-            web_low: CombParams {
-                delay_ms: 5.0,
-                feedback: 0.5,
-                mix: 0.5,
-            },
-            web_mid: CombParams {
-                delay_ms: 3.0,
-                feedback: 0.5,
-                mix: 0.5,
-            },
-            web_high: CombParams {
-                delay_ms: 1.5,
-                feedback: 0.5,
-                mix: 0.5,
-            },
             web_mode: false,
             delta: false,
             safety_clip: false,

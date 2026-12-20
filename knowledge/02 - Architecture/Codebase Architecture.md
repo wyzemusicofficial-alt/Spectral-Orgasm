@@ -2,13 +2,13 @@
 title: Codebase Architecture
 role: architecture
 verification: verified
-verified_on: 2026-11-10
-sources: [Cargo.toml, src/lib.rs, src/dsp/mod.rs, src/gui/mod.rs, xtask/src/main.rs]
+verified_on: 2026-12-20
+sources: [Cargo.toml, src/lib.rs, src/dsp/mod.rs, src/dsp/band.rs, src/gui/mod.rs, xtask/src/main.rs]
 ---
 
 # Codebase Architecture
 
-Module map of the `spectral_orgasm` crate, verified against source 2026-11-10.
+Module map of the `spectral_orgasm` crate, verified against source 2026-12-20.
 Single crate (no workspace); `xtask/` is a separate helper crate with its own lockfile.
 
 ## Top-level layout
@@ -35,8 +35,9 @@ spectral_orgasm/
 |---|---|---|
 | crate root | `lib.rs` | `SpectralOrgasm` plugin impl: plugin metadata, I/O layouts, editor lifecycle, `process()` block loop, CLAP/VST3 export macros |
 | `params` | `params.rs` | `SpectralOrgasmParams` (`#[derive(Params)]`) - all 47 host parameters + range/smoother helpers |
-| `dsp` | `dsp/mod.rs` | re-exports the five DSP modules below |
-| `dsp::chain` | `dsp/chain.rs` | `SpectralProcessor` (L/R owner), `ChannelProcessor` (per-channel chain), `ProcessingValues`/`CombParams` (per-block value snapshot) |
+| `dsp` | `dsp/mod.rs` | declares the six DSP modules below | |
+| `dsp::band` | `dsp/band.rs` | `BANDS`/`LOW`/`MID`/`HIGH`, `CombParams`, `BandValues` (per-band block snapshot), `BandState` (per-channel transient shaper + comb) |
+| `dsp::chain` | `dsp/chain.rs` | `SpectralProcessor` (L/R owner), `ChannelProcessor` (per-channel chain, `bands: [BandState; 3]`), `ProcessingValues` (per-block value snapshot; re-exports `BandValues`/`CombParams`), shared `finalize_sample` |
 | `dsp::crossover` | `dsp/crossover.rs` | `ThreeBandCrossover` — two `LinkwitzRileyFilter` stages |
 | `dsp::biquad` | `dsp/biquad.rs` | `BiquadCoeffs` (RBJ LP/HP), `BiquadFilter` (TDF-II), `LinkwitzRileyFilter` (LR4 cascade) |
 | `dsp::transientshaper` | `dsp/transientshaper.rs` | `EnvelopeFollower` (one-pole), `TransientProcessor` (fast/slow envelope → attack/sustain gain) |
@@ -57,7 +58,7 @@ spectral_orgasm/
 SpectralOrgasm (plugin instance)
 ├── Arc<SpectralOrgasmParams>          → shared with host + editor (atomics inside)
 ├── SpectralProcessor                  → owned by plugin, used only on audio thread
-│     ├── left:  ChannelProcessor       (crossover, 3× transient, 3× comb, dc_state)
+│     ├── left:  ChannelProcessor       (crossover, bands: [BandState; 3], dc_state)
 │     └── right: ChannelProcessor
 ├── EguiEditorState + RepaintNotifier  → editor window state (nice-plug-egui)
 ├── rtrb::Producer<f32>                → audio→GUI sample stream (8192 slots)

@@ -11,7 +11,7 @@
 
 use std::collections::BTreeMap;
 
-use spectral_orgasm::dsp::chain::{CombParams, ProcessingValues, SpectralProcessor};
+use spectral_orgasm::dsp::chain::{BandValues, CombParams, ProcessingValues, SpectralProcessor};
 
 const SAMPLE_RATES: [u32; 2] = [44_100, 48_000];
 const CHUNK_SIZES: [usize; 4] = [1, 31, 64, 512];
@@ -25,50 +25,29 @@ struct Config {
 }
 
 fn base_values() -> ProcessingValues {
+    let band = |delay_ms: f32| BandValues {
+        attack: 0.0,
+        sustain: 0.0,
+        gain: 1.0,
+        fast_attack_mult: 1.0,
+        fast_release_mult: 1.0,
+        slow_attack_mult: 4.0,
+        slow_release_mult: 4.0,
+        comb: CombParams {
+            delay_ms,
+            feedback: 0.5,
+            mix: 0.5,
+        },
+    };
     ProcessingValues {
         input_gain: 1.0,
         output_gain: 1.0,
         mix: 1.0,
-        low_attack: 0.0,
-        low_sustain: 0.0,
-        mid_attack: 0.0,
-        mid_sustain: 0.0,
-        high_attack: 0.0,
-        high_sustain: 0.0,
-        low_gain: 1.0,
-        mid_gain: 1.0,
-        high_gain: 1.0,
+        bands: [band(5.0), band(3.0), band(1.5)],
         low_freq: 200.0,
         high_freq: 4000.0,
         env_attack_ms: 5.0,
         env_release_ms: 50.0,
-        low_fast_attack_mult: 1.0,
-        low_fast_release_mult: 1.0,
-        low_slow_attack_mult: 4.0,
-        low_slow_release_mult: 4.0,
-        mid_fast_attack_mult: 1.0,
-        mid_fast_release_mult: 1.0,
-        mid_slow_attack_mult: 4.0,
-        mid_slow_release_mult: 4.0,
-        high_fast_attack_mult: 1.0,
-        high_fast_release_mult: 1.0,
-        high_slow_attack_mult: 4.0,
-        high_slow_release_mult: 4.0,
-        web_low: CombParams {
-            delay_ms: 5.0,
-            feedback: 0.5,
-            mix: 0.5,
-        },
-        web_mid: CombParams {
-            delay_ms: 3.0,
-            feedback: 0.5,
-            mix: 0.5,
-        },
-        web_high: CombParams {
-            delay_ms: 1.5,
-            feedback: 0.5,
-            mix: 0.5,
-        },
         web_mode: false,
         delta: false,
         safety_clip: false,
@@ -91,18 +70,18 @@ fn configs() -> Vec<Config> {
     };
 
     push("default", &|_| {});
-    push("low_attack_p12", &|v| v.low_attack = 12.0);
-    push("low_attack_m12", &|v| v.low_attack = -12.0);
-    push("low_sustain_p12", &|v| v.low_sustain = 12.0);
-    push("low_sustain_m12", &|v| v.low_sustain = -12.0);
-    push("mid_attack_p12", &|v| v.mid_attack = 12.0);
-    push("mid_attack_m12", &|v| v.mid_attack = -12.0);
-    push("mid_sustain_p12", &|v| v.mid_sustain = 12.0);
-    push("mid_sustain_m12", &|v| v.mid_sustain = -12.0);
-    push("high_attack_p12", &|v| v.high_attack = 12.0);
-    push("high_attack_m12", &|v| v.high_attack = -12.0);
-    push("high_sustain_p12", &|v| v.high_sustain = 12.0);
-    push("high_sustain_m12", &|v| v.high_sustain = -12.0);
+    push("low_attack_p12", &|v| v.bands[0].attack = 12.0);
+    push("low_attack_m12", &|v| v.bands[0].attack = -12.0);
+    push("low_sustain_p12", &|v| v.bands[0].sustain = 12.0);
+    push("low_sustain_m12", &|v| v.bands[0].sustain = -12.0);
+    push("mid_attack_p12", &|v| v.bands[1].attack = 12.0);
+    push("mid_attack_m12", &|v| v.bands[1].attack = -12.0);
+    push("mid_sustain_p12", &|v| v.bands[1].sustain = 12.0);
+    push("mid_sustain_m12", &|v| v.bands[1].sustain = -12.0);
+    push("high_attack_p12", &|v| v.bands[2].attack = 12.0);
+    push("high_attack_m12", &|v| v.bands[2].attack = -12.0);
+    push("high_sustain_p12", &|v| v.bands[2].sustain = 12.0);
+    push("high_sustain_m12", &|v| v.bands[2].sustain = -12.0);
     push("web", &|v| v.web_mode = true);
     push("delta", &|v| v.delta = true);
     push("solo_low", &|v| v.solo = [true, false, false]);
@@ -113,8 +92,8 @@ fn configs() -> Vec<Config> {
     push("dc_blocker", &|v| v.dc_blocker = true);
 
     let mut mono = base_values();
-    mono.low_attack = 6.0;
-    mono.mid_sustain = -3.0;
+    mono.bands[0].attack = 6.0;
+    mono.bands[1].sustain = -3.0;
     out.push(Config {
         name: "mono",
         values: mono,

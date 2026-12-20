@@ -2,14 +2,14 @@
 title: Transient Shaper
 role: dsp
 verification: verified
-verified_on: 2026-11-10
-sources: [src/dsp/transientshaper.rs, src/dsp/chain.rs, benches/dsp_benchmarks.rs]
+verified_on: 2026-12-20
+sources: [src/dsp/transientshaper.rs, src/dsp/chain.rs, src/dsp/band.rs, benches/dsp_benchmarks.rs]
 ---
 
 # Transient Shaper
 
 **Code:** `src/dsp/transientshaper.rs` (`TransientProcessor`, `EnvelopeFollower`).
-**Status:** verified against source 2026-11-10.
+**Status:** verified against source 2026-12-20.
 
 The core effect of the plugin: per-band separation of *transient* (attack) content from
 *sustain* content using two envelope followers at different speeds, then applying
@@ -24,11 +24,13 @@ band input ──┬──► fast_envelope (EnvelopeFollower) ──┐
              └──► slow_envelope (EnvelopeFollower) ──┴──► ratio math ──► gain ──► output
 ```
 
-Base envelope times (constructed in `ChannelProcessor::new`, `chain.rs`):
+Base envelope times (constructed in `BandState::new`, `src/dsp/band.rs`, called from
+`ChannelProcessor::new`):
 fast = 5 ms attack / 50 ms release; slow = 20 ms / 200 ms (comment: "legacy defaults …
 slow = 4× fast"). At runtime the times come from parameters:
-`prepare_block` sets `fast = base_attack × {band}_fast_*_mult`,
-`slow = base_attack × {band}_slow_*_mult` (see [[Parameter Architecture]]).
+`BandState::apply_block` sets `fast = base_attack × band.fast_attack_mult`,
+`slow = base_attack × band.slow_attack_mult` (and the release equivalents) in the same
+f32 multiplication order as before (see [[Parameter Architecture]]).
 
 ## Algorithm (verified, `process()`)
 

@@ -1,5 +1,5 @@
 use criterion::{criterion_group, criterion_main, Criterion};
-use spectral_orgasm::dsp::chain::{CombParams, ProcessingValues, SpectralProcessor};
+use spectral_orgasm::dsp::chain::{BandValues, CombParams, ProcessingValues, SpectralProcessor};
 use spectral_orgasm::dsp::combfilter::CombFilter;
 use spectral_orgasm::dsp::crossover::ThreeBandCrossover;
 use spectral_orgasm::dsp::transientshaper::TransientProcessor;
@@ -99,50 +99,29 @@ fn benchmark_full_chain(c: &mut Criterion) {
 /// crossover 200/4000 Hz, base envelope times 5/50 ms with 1x fast / 4x slow multipliers,
 /// Attack 6/3/9 dB on low/mid/high, unity band gain, 100 % wet.
 fn bench_values(web_mode: bool) -> ProcessingValues {
+    let band = |attack: f32, delay_ms: f32| BandValues {
+        attack,
+        sustain: 0.0,
+        gain: 1.0,
+        fast_attack_mult: 1.0,
+        fast_release_mult: 1.0,
+        slow_attack_mult: 4.0,
+        slow_release_mult: 4.0,
+        comb: CombParams {
+            delay_ms,
+            feedback: 0.5,
+            mix: 0.5,
+        },
+    };
     ProcessingValues {
         input_gain: 1.0,
         output_gain: 1.0,
         mix: 1.0,
-        low_attack: 6.0,
-        low_sustain: 0.0,
-        mid_attack: 3.0,
-        mid_sustain: 0.0,
-        high_attack: 9.0,
-        high_sustain: 0.0,
-        low_gain: 1.0,
-        mid_gain: 1.0,
-        high_gain: 1.0,
+        bands: [band(6.0, 5.0), band(3.0, 3.0), band(9.0, 1.5)],
         low_freq: 200.0,
         high_freq: 4000.0,
         env_attack_ms: 5.0,
         env_release_ms: 50.0,
-        low_fast_attack_mult: 1.0,
-        low_fast_release_mult: 1.0,
-        low_slow_attack_mult: 4.0,
-        low_slow_release_mult: 4.0,
-        mid_fast_attack_mult: 1.0,
-        mid_fast_release_mult: 1.0,
-        mid_slow_attack_mult: 4.0,
-        mid_slow_release_mult: 4.0,
-        high_fast_attack_mult: 1.0,
-        high_fast_release_mult: 1.0,
-        high_slow_attack_mult: 4.0,
-        high_slow_release_mult: 4.0,
-        web_low: CombParams {
-            delay_ms: 5.0,
-            feedback: 0.5,
-            mix: 0.5,
-        },
-        web_mid: CombParams {
-            delay_ms: 3.0,
-            feedback: 0.5,
-            mix: 0.5,
-        },
-        web_high: CombParams {
-            delay_ms: 1.5,
-            feedback: 0.5,
-            mix: 0.5,
-        },
         web_mode,
         delta: false,
         safety_clip: false,

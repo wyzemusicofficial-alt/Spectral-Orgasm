@@ -42,9 +42,11 @@ sources: [PROMPT_FOR_NEXT_AGENT.md, gui_redesign2.md, target/, installer_output/
 > slider click jumps to pointer, and CI enforces `cargo fmt --all -- --check` on `gui-neon`
 > as well. Remediation Phase 3 (2026-12-20) split `tests/dsp_correctness.rs` into
 > topic-focused files under `tests/` with shared helpers in `tests/common/mod.rs` (test
-> names/count unchanged). Per-band module pairing stays a proposal until owner prioritization;
-> it is sequenced with the rest of the review follow-up in
-> `docs/overview/REMEDIATION_PLAN.md`.
+> names/count unchanged). Remediation Phase 4 (2026-12-20) delivered the per-band pairing
+> (`src/dsp/band.rs`: `BandValues`/`BandState`, `ProcessingValues.bands` and
+> `ChannelProcessor.bands`) and shared mono/stereo `finalize_sample`; golden hashes stayed
+> bit-identical and `chain.rs` dropped from 876 to 719 lines. Verification and bundle
+> rebuild done; later phases remain in `docs/overview/REMEDIATION_PLAN.md`.
 
 **How this list was derived:** repo evidence (pending task files, built artifacts,
 recent prompt documents, missing infrastructure). It is `derived`, not an owner-authored

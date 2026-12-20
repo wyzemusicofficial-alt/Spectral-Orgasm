@@ -214,9 +214,9 @@ fn t2_neutral_delta_is_silent_but_shaping_leaves_residual() {
 
     // A non-neutral control must leave a real residual.
     let mut boosted = delta;
-    boosted.low_attack = 6.0;
-    boosted.mid_attack = 6.0;
-    boosted.high_attack = 6.0;
+    boosted.bands[0].attack = 6.0;
+    boosted.bands[1].attack = 6.0;
+    boosted.bands[2].attack = 6.0;
     let boosted_peak = residual_peak(&boosted, &impulses);
     assert!(
         boosted_peak > 1e-4,
