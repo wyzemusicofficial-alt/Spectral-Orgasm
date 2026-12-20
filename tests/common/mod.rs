@@ -77,15 +77,6 @@ pub fn sine(len: usize, freq: f64, peak: f64) -> Vec<f32> {
         .collect()
 }
 
-pub fn render_mono(values: &ProcessingValues, input: &[f32]) -> Vec<f32> {
-    let mut processor = SpectralProcessor::new(SR);
-    processor.prepare_block(values);
-    input
-        .iter()
-        .map(|&sample| processor.process_mono_sample(sample, values))
-        .collect()
-}
-
 pub fn render_stereo(values: &ProcessingValues, left: &[f32], right: &[f32]) -> Vec<(f32, f32)> {
     let mut processor = SpectralProcessor::new(SR);
     processor.prepare_block(values);

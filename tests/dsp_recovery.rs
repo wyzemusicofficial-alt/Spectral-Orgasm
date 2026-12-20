@@ -4,7 +4,16 @@ use spectral_orgasm::dsp::chain::{ProcessingValues, SpectralProcessor};
 use spectral_orgasm::dsp::transientshaper::TransientProcessor;
 
 mod common;
-use common::{base_values, render_mono, render_stereo, sine, SR};
+use common::{base_values, render_stereo, sine, SR};
+
+fn render_mono(values: &ProcessingValues, input: &[f32]) -> Vec<f32> {
+    let mut processor = SpectralProcessor::new(SR);
+    processor.prepare_block(values);
+    input
+        .iter()
+        .map(|&sample| processor.process_mono_sample(sample, values))
+        .collect()
+}
 
 // ---------------------------------------------------------------------------
 // T3 (D1): recovery after invalid / overflow samples

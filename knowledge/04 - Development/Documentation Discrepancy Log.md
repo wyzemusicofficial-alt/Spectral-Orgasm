@@ -70,6 +70,17 @@ neon restyle.
   refreshed for the Phase 0 fixes; root stale files listed in rows 1–5 remain historical
   and are not to be trusted as current (see AGENTS.md §4).
 
+**2026-12-20 (branch `gui-neon`, remediation Phase 3):**
+
+- [[Testing Overview]] and [[Project Status]] updated for the split of
+  `tests/dsp_correctness.rs` into six `tests/dsp_*.rs` binaries plus `tests/common/mod.rs`
+  (same 24 test names, 23 pass + 1 ignored `full_sweep`; 77 passed / 0 failed / 3 ignored).
+- Historical entries in `PROGRESS.md:144`, `docs/bench_after.md:91`,
+  `PHASE0_DEEPSEEK_PROMPT_v2.md` and `docs/prompts/PHASE0_DEEPSEEK_PROMPT.md` still name
+  `--test dsp_correctness` for the release sweep; the current command is
+  `cargo test --release --test dsp_crossover_sum full_sweep -- --ignored --nocapture`.
+  ADR-0011/0012 `sources:` keep the old filename as historical provenance.
+
 ## Policy (see [[Vault Conventions]])
 
 - Never copy a claim from files 1–5, 7–11 into new docs without checking `src/` first.
