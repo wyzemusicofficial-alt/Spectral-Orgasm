@@ -93,7 +93,7 @@ All default `false`; all-off reproduces the pre-routing output bit-for-bit
 Solo decides audibility, bypass selects content. Both are smoothed inside
 `ChannelProcessor` (15 ms linear ramp, per sample), because the declared
 `FloatParam` smoothers are never stepped by this plugin. The six flags are exposed
-as **S / B chips** in each band-card header (`src/gui/widgets.rs::mini_toggle`).
+as **S / B chips** in each band-card header (`src/gui/widgets/toggles.rs::mini_toggle`).
 
 ## Web / comb controls (9 float)
 

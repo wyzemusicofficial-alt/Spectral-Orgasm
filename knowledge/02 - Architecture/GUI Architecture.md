@@ -3,7 +3,7 @@ title: GUI Architecture
 role: architecture
 verification: verified
 verified_on: 2026-12-20
-sources: [src/lib.rs, src/gui/mod.rs, src/gui/theme.rs, src/gui/widgets.rs, src/gui/analyzer.rs, src/gui/preset_bar.rs, src/gui/scale_menu.rs, src/bin/preview.rs]
+sources: [src/lib.rs, src/gui/mod.rs, src/gui/theme.rs, src/gui/widgets/, src/gui/analyzer.rs, src/gui/preset_bar.rs, src/gui/scale_menu.rs, src/bin/preview.rs]
 ---
 
 # GUI Architecture
@@ -29,7 +29,7 @@ stale; see [[Documentation Discrepancy Log]]).
 | Layer | File | Role |
 |---|---|---|
 | Theme | `gui/theme.rs` | palette, band identities, spacing constants, panel frames, text/chevron helpers — **single source of truth for visuals** |
-| Widgets | `gui/widgets.rs` | reusable primitives: rotary knob, horizontal slider, value badge/pill, toggle, accordion header, band card, three-column layout |
+| Widgets | `gui/widgets/` | reusable primitives (split by kind): `knob.rs`, `slider.rs` (sliders + column layout), `toggles.rs` (toggles + accordion header), `badge.rs` (badge/value pill), `band_card.rs`; shared helpers re-exported from `mod.rs` |
 | Analyzer | `gui/analyzer.rs` | spectrum plot + LR curve overlay + draggable crossover handles |
 | Page | `gui/mod.rs` | `SpectralOrgasmEditor` + section order and page-level layout |
 
@@ -79,7 +79,7 @@ ui(ui, frame) per repaint:
 Parameter edits always go through `gui_ctx.param_setter()` (`ParamSetter`), cloned once per
 frame so widgets can borrow individual `FloatParam`s freely.
 
-## Widget interaction conventions (verified in `widgets.rs`)
+## Widget interaction conventions (verified in `widgets/`)
 
 - Knobs: vertical drag adjusts; dragging is **frame-rate independent** (anchored at drag
   start, uses total pointer travel, not per-frame `drag_delta()`); **Shift = quarter

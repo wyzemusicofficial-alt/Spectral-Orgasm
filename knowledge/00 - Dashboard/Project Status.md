@@ -74,12 +74,15 @@ Update this note whenever the implementation meaningfully changes.
 > `full_sweep` all pass. Bundle rebuilt `2026-12-20T11:32:14Z` (7,775,232 B).
 >
 > **Remediation Phase 5 - 2026-12-20.** GUI section state moved out of
-> `src/gui/mod.rs` (1,361 → 765 lines): `src/gui/preset_bar.rs` owns `PresetBarState`
+> `src/gui/mod.rs` (1,361 → 768 lines): `src/gui/preset_bar.rs` owns `PresetBarState`
 > (manager, cached list, dropdown, selection, save name, editor window handle, pending
 > import) and draws the strip via `PresetBarState::show`; `src/gui/scale_menu.rs` owns
 > `ScaleMenuState` (open flag + persisted default scale) and draws the GUI-scale menu.
-> Behaviour unchanged (background import thread from `c851559` kept); `cargo test`:
-> **77 passed / 0 failed / 3 ignored**; fmt and clippy clean; golden hashes untouched.
+> `src/gui/widgets.rs` split into `src/gui/widgets/` (`mod.rs`, `knob.rs`, `slider.rs`,
+> `toggles.rs`, `badge.rs`, `band_card.rs`; each < 500 lines, public items re-exported
+> from `mod.rs`, tests moved beside their code with names unchanged). Behaviour unchanged
+> (background import thread from `c851559` kept); `cargo test`: **77 passed / 0 failed /
+> 3 ignored**; fmt and clippy clean; golden hashes untouched.
 >
 > **Artifact sync - 2026-12-20 23:06.** Installed copies in
 > `C:\Program Files\Common Files\CLAP\Spectral Orgasm.clap` and

@@ -3,12 +3,12 @@ title: Theme and Widgets
 role: ui
 verification: verified
 verified_on: 2026-12-12
-sources: [src/gui/theme.rs, src/gui/widgets.rs]
+sources: [src/gui/theme.rs, src/gui/widgets/]
 ---
 
 # Theme and Widgets
 
-The two visual layers of the editor, per `src/gui/theme.rs` and `src/gui/widgets.rs`
+The two visual layers of the editor, per `src/gui/theme.rs` and `src/gui/widgets/`
 (verified 2026-11-10). Edit **here** first for any visual change — panels/cards elsewhere
 consume these constants.
 
@@ -79,7 +79,11 @@ egui has no tracking by default, which made 8–10 pt capitals read as a solid b
   can attach a chevron/underline to the real text width instead of guessing.
 - `chevron()` — vector triangle disclosure arrows (egui default fonts lack `▸`/`▾`).
 
-## Widgets (`widgets.rs`)
+## Widgets (`widgets/`)
+
+Split in remediation Phase 5 (2026-12-20) into `mod.rs` (shared metrics, parameter-write
+and drag helpers, re-exports), `knob.rs`, `slider.rs` (sliders + column layout), `toggles.rs`
+(toggles + accordion header), `badge.rs` (badge/value pill) and `band_card.rs`.
 
 Layout metrics (pub consts): `KNOB_SIZE 76`, `SLIDER_ROW_H 22`, `HEADER_H 30`,
 `ROW_PITCH 26`, `HEADING_H 18`, `COLUMN_GAP 26`, `BAND_CARD_H 168`.

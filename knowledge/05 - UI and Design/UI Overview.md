@@ -3,7 +3,7 @@ title: UI Overview
 role: ui
 verification: verified
 verified_on: 2026-12-20
-sources: [src/gui/mod.rs, src/gui/widgets.rs, src/gui/settings.rs, src/gui/preset_bar.rs, src/gui/scale_menu.rs, src/lib.rs, src/bin/preview.rs]
+sources: [src/gui/mod.rs, src/gui/widgets/, src/gui/settings.rs, src/gui/preset_bar.rs, src/gui/scale_menu.rs, src/lib.rs, src/bin/preview.rs]
 ---
 
 # UI Overview

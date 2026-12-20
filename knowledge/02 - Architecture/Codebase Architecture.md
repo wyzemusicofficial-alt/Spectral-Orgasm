@@ -44,9 +44,11 @@ spectral_orgasm/
 | `dsp::combfilter` | `dsp/combfilter.rs` | `CombFilter` — fixed 19 201-sample interpolated feedback delay line |
 | `spectrum` | `spectrum.rs` | `SpectrumAnalyzer` — GUI-thread FFT (realfft 2048, Hann) over the rtrb consumer |
 | `presets` | `presets.rs` | `Preset`/`PresetManager`/`SharedPresetManager` — JSON preset I/O, "Clean" seeding |
-| `gui` | `gui/mod.rs` | `SpectralOrgasmEditor` — section order, header, preset bar, rack, accordions, footer |
+| `gui` | `gui/mod.rs` | `SpectralOrgasmEditor` — section order, header, rack, accordions, footer |
+| `gui::preset_bar` | `gui/preset_bar.rs` | `PresetBarState` — preset strip state (manager, list, selection, import dialog) + drawing |
+| `gui::scale_menu` | `gui/scale_menu.rs` | `ScaleMenuState` — GUI-scale menu state + drawing |
 | `gui::theme` | `gui/theme.rs` | palette, band identities, spacing constants, frames, text helpers |
-| `gui::widgets` | `gui/widgets.rs` | knobs, sliders, toggles, value badges, accordion header, band card, column layout |
+| `gui::widgets` | `gui/widgets/` | knobs (`knob.rs`), sliders + columns (`slider.rs`), toggles + accordion header (`toggles.rs`), badges (`badge.rs`), band card (`band_card.rs`); shared helpers re-exported from `mod.rs` |
 | `gui::analyzer` | `gui/analyzer.rs` | spectrum plot, LR curve overlay, draggable crossover handles |
 | bin `preview` | `bin/preview.rs` | standalone editor window with synthetic signal (dev harness) |
 
@@ -67,7 +69,8 @@ SpectralOrgasm (plugin instance)
       ├── Arc<SpectralOrgasmParams>
       ├── SpectrumAnalyzer (holds rtrb::Consumer + FFT state)
       ├── Option<GuiContext>           → captured in build(), dropped in editor_closed()
-      └── SharedPresetManager (Arc<Mutex<PresetManager>>, GUI thread only)
+      ├── PresetBarState               → SharedPresetManager (GUI thread only) + list/selection/import state
+      └── ScaleMenuState               → scale menu open flag + persisted default
 ```
 
 Key lifecycle facts (verified):

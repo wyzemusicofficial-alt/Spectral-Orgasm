@@ -41,12 +41,12 @@ below are `verified` unless marked otherwise.
 | Live spectrum | FFT 2048, Hann window, −80…+12 dB bins, log-frequency plot 20 Hz–20 kHz | `src/spectrum.rs`, `src/gui/analyzer.rs` |
 | Crossover response overlay | LR4 magnitude curves for the 3 bands drawn over the spectrum | `src/gui/analyzer.rs` |
 | Draggable crossover handles | click-drag near a handle line sets `low_freq`/`high_freq`; guards keep low < high−100 Hz | `src/gui/analyzer.rs` |
-| Band cards | three cards with 3 knobs each (Attack/Sustain/Gain), live band-range subtitle, and S / B chips (solo / bypass) | `src/gui/mod.rs`, `src/gui/widgets.rs` |
+| Band cards | three cards with 3 knobs each (Attack/Sustain/Gain), live band-range subtitle, and S / B chips (solo / bypass) | `src/gui/mod.rs`, `src/gui/widgets/band_card.rs` |
 | Utility rack | Envelope times, In/Out/Mix sliders, WEB + Δ toggles | `src/gui/mod.rs` |
 | Web controls panel | collapsible; 3 columns × (Delay/Feedback/Mix) | `src/gui/mod.rs` |
 | Advanced panel | collapsible; Safety Clip + DC Blocker toggles | `src/gui/mod.rs` |
 | Preset bar | dropdown load, name+SAVE, DELETE, IMPORT (native `rfd` dialog) | `src/gui/mod.rs` (`preset_bar`) |
-| Knob interaction | drag = adjust (frame-rate independent), shift = fine, right/double-click = reset | `src/gui/widgets.rs` |
+| Knob interaction | drag = adjust (frame-rate independent), shift = fine, right/double-click = reset | `src/gui/widgets/knob.rs` |
 | Footer hint | "DRAG TO ADJUST • DOUBLE-CLICK TO RESET • SHIFT FOR FINE TUNE" + version | `src/gui/mod.rs` |
 | ~60 fps repaint | `request_repaint_after(16 ms)` while open | `src/gui/mod.rs` |
 
