@@ -2,7 +2,7 @@
 title: Preset System
 role: ui
 verification: verified
-verified_on: 2026-12-18
+verified_on: 2026-12-20
 sources: [src/presets.rs, src/gui/mod.rs]
 ---
 
@@ -73,8 +73,16 @@ Layout L→R: **dropdown (170 px)** → name field (140 px) → **SAVE (52)** �
 - Save: button click **or Enter in the focused field** → `Preset::from_params` → save →
   clears field + selection, refreshes list.
 - DELETE: enabled only when a preset is selected **and** manager exists; refreshes list.
-- IMPORT: `rfd::FileDialog` filter `*.json` → `import_preset` (validate + copy into
-  preset dir) → refresh list.
+- IMPORT: click spawns a background thread that opens an `rfd::FileDialog` (filter
+  `*.json`, parented to the editor window when available). The frame polls a channel for
+  the result (`try_recv`, non-blocking), then runs `import_preset` (validate + copy into
+  the preset dir) and refreshes the list. While a dialog is pending the button shows `...`
+  and ignores clicks. This keeps the modal dialog off the egui/baseview UI callback; a
+  synchronous dialog there re-entered `ui()` through the host message loop and deadlocked
+  the `nice-plug-egui` editor mutex (FL Studio 26, 2026-12-20; owner retest PASS for VST3
+  and CLAP — IMPORT no longer crashes/freezes plugin or host; cancel/valid/malformed
+  import behaviour unverified). Cancel or a disconnected worker just clears the pending
+  state.
 - All buttons use accent-tinted hover states; disabled state uses `BG_INSET` + `TEXT_DIM`;
   the dropdown hover uses `BG_INSET_HOT`; idle borders are `NEON_BORDER`. A missing
   manager also dims the dropdown text and the SAVE label (not just the borders).

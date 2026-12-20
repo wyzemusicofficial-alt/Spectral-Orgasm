@@ -41,8 +41,9 @@ Update this note whenever the implementation meaningfully changes.
 > checks `cargo fmt --all -- --check` on `main`, `hardening` and `gui-neon`. Source formatted
 > in a dedicated commit. `cargo test`: **77 passed / 0 failed / 3 ignored**; clippy
 > `-D warnings` and `cargo fmt --all -- --check` pass; bundle rebuilt
-> `2026-12-19T12:15:39Z` (7,743,488 B; clap-validator 33/0/0/11; fresh manual FL delta
-> verification UNVERIFIED).
+> `2026-12-19T12:15:39Z` (7,743,488 B; clap-validator 33/0/0/11). Current bundle rebuilt
+> again 2026-12-20 for the import-crash fix (that fix's IMPORT retest is PASS, see below;
+> the earlier post-review delta retest remains UNVERIFIED).
 
 > **Hardening update - 2026-12-10 (branch `hardening`).** The editor-reopen panic was
 > refuted: nice-plug 0.3 calls `Plugin::editor()` once at construction and reuses the
@@ -108,7 +109,10 @@ Update this note whenever the implementation meaningfully changes.
   lock-free `rtrb` ring buffer; runs on the GUI thread only. The rolling window is a
   fixed `[f32; 2048]` ring (no per-sample front removal or reallocation).
 - **Presets** (`src/presets.rs`): JSON presets (save/load/delete/import, versioned `v1`,
-  built-in "Clean" seeded into the platform data dir), `rfd` native file dialog import.
+  built-in "Clean" seeded into the platform data dir). Import runs the `rfd` native file
+  dialog on a background thread and applies the result on the GUI thread (2026-12-20 fix
+  for an FL Studio 26 host crash / UI deadlock when the modal dialog was opened inside the
+  editor callback).
 - **GUI preferences** (`src/gui/settings.rs`): `UiSettings` persists the GUI scale to
   `<platform data dir>/ui.json`, clamped to 50–200 %, best-effort I/O (a read-only data dir
   falls back to 100 %).
@@ -135,6 +139,14 @@ Update this note whenever the implementation meaningfully changes.
 - Legacy leftovers: `target/release/spectral_orgasm_{clap,vst3}.dll`,
   `target/release/standalone_ui.exe` — from older build systems, **not** produced by the
   current pipeline (xtask reports them as legacy/ignored)
+
+> **2026-12-20 fix (code):** Preset IMPORT no longer opens the native file dialog on the
+> egui/baseview UI thread. It now spawns a worker thread for `rfd` and polls the result via
+> `mpsc::try_recv()` in the frame, preventing the FL Studio 26 UI deadlock/crash reported on
+> import click. Re-bundled (`target/bundled/...` updated 2026-12-20). Manual FL Studio 26
+> retest: **PASS** in FL Studio 26 for both VST3 and CLAP — IMPORT no longer
+> crashes/freezes plugin or host. Not yet retested: cancel path, valid/malformed import
+> behaviour.
 
 ## ❌ Not present / not verified
 

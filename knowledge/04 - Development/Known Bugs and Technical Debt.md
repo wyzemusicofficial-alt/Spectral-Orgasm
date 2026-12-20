@@ -146,11 +146,23 @@ Branch `gui-neon`; evidence in `PROGRESS.md` and
 - Still uncovered: `prepare_block` / param-snapshot cost (per block), DC blocker in
   isolation, and any block-level wall-clock CPU% measurement.
 
-### 🟦 12. Editor `preset_bar` position coupled to magic constants
-- `preset_bar` re-derives the bar rect by `cursor − (100 − 58)` to overlap `header`'s
-  painted backdrop — fragile coupling; changing header height/layout breaks the bar
-  silently (no assert). Code comments acknowledge the trick.
-  See [[Preset System]].
+### ✅ 12. Preset IMPORT dialog deadlocked/crashed FL Studio 26 — **fixed 2026-12-20**
+- **Confidence:** verified against code/deps (not reproduced in a DAW by this agent).
+  Report: clicking IMPORT in FL Studio 26 (latest) crashed the plugin UI / host.
+- **Cause:** `preset_bar` called `rfd::FileDialog::pick_file()` synchronously inside the
+  egui `ui()` callback (`src/gui/mod.rs`). `nice-plug-egui` holds a non-reentrant
+  `parking_lot::Mutex<A>` for the whole frame; the Windows `rfd` backend runs
+  `IFileOpenDialog::Show()` on the calling thread, which pumps a modal message loop and
+  re-enters baseview's `WM_TIMER` → `on_frame` → `ui()`, self-deadlocking on that mutex.
+  (Secondary: `CoInitializeEx(APARTMENTTHREADED)` would fail on an MTA host UI thread.)
+- **Fix:** capture `frame.baseview_window().platform_handle()` in `build()`, run the dialog
+  on a spawned worker thread (parented to the plugin window), and collect the result with a
+  non-blocking `mpsc::try_recv()` poll in `preset_bar`; the button shows `...` while
+  pending. No dependency/version change. `cargo fmt/clippy/test` pass; bundled 2026-12-20.
+- **Manual verification (owner, 2026-12-20):** PASS in FL Studio 26 for **both VST3 and
+  CLAP** — clicking IMPORT no longer crashes or freezes the plugin UI or the host. Cancel
+  path and valid/malformed import behaviour remain **unverified** for this bundle (see
+  `MANUAL_TESTS.md`).
 
 ### 13. Benchmark skipped the per-sample dB→linear conversion — ✅ FIXED 2026-11-10
 - **Original issue (verified):** the shaper/chain benches passed **literal** dB values

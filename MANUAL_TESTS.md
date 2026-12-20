@@ -24,6 +24,16 @@ imply any of these pass.
 - **Shorthand:** `PASS` on an item below means the tested build/host/format/rates/buffer
   recorded above. Anything not covered by that run is marked **UNVERIFIED**.
 
+## Preset IMPORT crash fix retest (FL Studio 26, 2026-12-20)
+
+- **Result:** **PASS** for the 2026-12-20 bundle (`src/gui/mod.rs` import-dialog threading fix).
+- **Host:** FL Studio 26 (latest, owner's install), Windows.
+- **Formats:** VST3 and CLAP — both PASS.
+- **Coverage:** clicking **IMPORT** no longer crashes or freezes the plugin UI or the FL
+  Studio host, in either format.
+- **Not covered here:** cancel path, valid-preset import, malformed-JSON import —
+  **UNVERIFIED** for this bundle.
+
 ## 1. Editor lifecycle (A1)
 
 - [x] PASS: Open the plugin in a host, close the editor, reopen it 3x. No panic, no blank window.

@@ -23,6 +23,7 @@ pub const BASE_WIDTH: f32 = 1180.0;
 pub const BASE_HEIGHT: f32 = 820.0;
 
 use std::sync::atomic::Ordering;
+use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -30,7 +31,7 @@ use atomic_float::AtomicF32;
 use egui::{CornerRadius, Pos2, Rect, Sense, Vec2};
 use nice_plug::context::gui::{GuiContext, ParamSetter};
 use nice_plug::prelude::FloatParam;
-use nice_plug_egui::baseview::HandlerError;
+use nice_plug_egui::baseview::{HandlerError, PlatformHandle};
 use nice_plug_egui::{Frame, NiceEguiApp};
 
 use self::analyzer::CrossoverHandle;
@@ -77,6 +78,10 @@ pub struct SpectralOrgasmEditor {
     gui_menu_open: bool,
     /// GUI scale persisted with "Set as default" (menu shows it for comparison).
     ui_scale_default: f32,
+    /// Editor window handle, captured while the editor is open (used to parent native dialogs).
+    window_handle: Option<PlatformHandle>,
+    /// Receives the result of a background preset-import dialog, if one is pending.
+    import_pending: Option<mpsc::Receiver<Option<std::path::PathBuf>>>,
 }
 
 impl SpectralOrgasmEditor {
@@ -108,6 +113,8 @@ impl SpectralOrgasmEditor {
             dragging_crossover: None,
             gui_menu_open: false,
             ui_scale_default: UiSettings::clamp_scale(ui_scale),
+            window_handle: None,
+            import_pending: None,
         }
     }
 }
@@ -117,15 +124,23 @@ impl NiceEguiApp for SpectralOrgasmEditor {
         &mut self,
         egui_ctx: egui::Context,
         gui_ctx: GuiContext,
-        _frame: &mut Frame,
+        frame: &mut Frame,
     ) -> Result<(), HandlerError> {
         // Stock egui widgets (text field, scroll bar, tooltips) use the same palette.
         th::apply_visuals(&egui_ctx);
         self.gui_ctx = Some(gui_ctx);
+        // Keep the editor window handle so native dialogs can be owned by the plugin window.
+        self.window_handle = Some(frame.baseview_window().platform_handle());
         Ok(())
     }
 
     fn editor_closed(&mut self) {
+        // The dialog thread (if any) owns a clone of this handle and exits when its
+        // mpsc sender drops after the dialog closes; clear our side so we never hand
+        // out a stale handle. Drop any pending receiver so a late result is ignored
+        // rather than applied after reopen.
+        self.window_handle = None;
+        self.import_pending = None;
         self.gui_ctx = None;
     }
 
@@ -842,22 +857,46 @@ fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor, rect: Rect) 
         }
     }
 
+    // Collect the result of a background import dialog (non-blocking).
+    if let Some(rx) = editor.import_pending.as_ref() {
+        match rx.try_recv() {
+            Ok(Some(path)) => {
+                if let Some(m) = editor.preset_manager.as_ref() {
+                    if m.import_preset(&path).is_ok() {
+                        if let Ok(list) = m.list_presets() {
+                            editor.preset_list = list;
+                        }
+                    }
+                }
+                editor.import_pending = None;
+            }
+            Ok(None) | Err(mpsc::TryRecvError::Disconnected) => {
+                editor.import_pending = None;
+            }
+            Err(mpsc::TryRecvError::Empty) => {}
+        }
+    }
+
     // ── IMPORT button (right-aligned) ────────────────────────────────────────
     let import_w = 64.0;
     let import_rect = Rect::from_min_size(
         Pos2::new(rect.right() - margin - import_w, inner_top),
         Vec2::new(import_w, 24.0),
     );
+    let import_busy = editor.import_pending.is_some();
+    let import_enabled = manager.is_some() && !import_busy;
     let import_resp = ui.interact(import_rect, ui.id().with("preset_import"), Sense::click());
-    let import_hot = import_resp.hovered() && manager.is_some();
-    let import_bg = if import_hot {
+    let import_hot = import_resp.hovered() && import_enabled;
+    let import_bg = if import_busy {
+        th::ACCENT.linear_multiply(0.06)
+    } else if import_hot {
         th::ACCENT.linear_multiply(0.25)
-    } else if manager.is_some() {
+    } else if import_enabled {
         th::ACCENT.linear_multiply(0.1)
     } else {
         th::BG_INSET
     };
-    let import_border = if manager.is_some() {
+    let import_border = if import_enabled || import_busy {
         th::NEON_BORDER
     } else {
         th::TEXT_DIM
@@ -874,29 +913,37 @@ fn preset_bar(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor, rect: Rect) 
         &painter,
         import_rect.center(),
         egui::Align2::CENTER_CENTER,
-        egui::RichText::new("IMPORT")
+        egui::RichText::new(if import_busy { "..." } else { "IMPORT" })
             .size(th::FONT_BODY)
             .strong()
-            .color(if manager.is_some() {
+            .color(if import_enabled || import_busy {
                 th::TEXT_PRIMARY
             } else {
                 th::TEXT_DIM
             }),
     );
 
-    if import_hot && import_resp.clicked() {
-        if let Some(m) = editor.preset_manager.as_ref() {
-            if let Some(path) = rfd::FileDialog::new()
-                .add_filter("JSON preset", &["json"])
-                .pick_file()
-            {
-                if m.import_preset(&path).is_ok() {
-                    if let Ok(list) = m.list_presets() {
-                        editor.preset_list = list;
-                    }
-                }
+    if import_hot
+        && import_resp.clicked()
+        && editor.import_pending.is_none()
+        && editor.preset_manager.is_some()
+    {
+        let (tx, rx) = mpsc::channel();
+        editor.import_pending = Some(rx);
+        let parent = editor.window_handle.clone();
+        let egui_ctx = ui.ctx().clone();
+        std::thread::spawn(move || {
+            // Run the native dialog off the editor/UI thread. Opening it inside the
+            // egui frame deadlocks (the baseview message loop re-enters ui() while
+            // nice-plug-egui holds the editor mutex) and can crash the host.
+            let mut dialog = rfd::FileDialog::new().add_filter("JSON preset", &["json"]);
+            if let Some(parent) = parent.as_ref() {
+                dialog = dialog.set_parent(parent);
             }
-        }
+            let result = dialog.pick_file();
+            let _ = tx.send(result);
+            egui_ctx.request_repaint();
+        });
     }
 }
 
