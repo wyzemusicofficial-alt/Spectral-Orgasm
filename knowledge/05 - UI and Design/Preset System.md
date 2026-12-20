@@ -79,10 +79,10 @@ Layout L→R: **dropdown (170 px)** → name field (140 px) → **SAVE (52)** �
   the preset dir) and refreshes the list. While a dialog is pending the button shows `...`
   and ignores clicks. This keeps the modal dialog off the egui/baseview UI callback; a
   synchronous dialog there re-entered `ui()` through the host message loop and deadlocked
-  the `nice-plug-egui` editor mutex (FL Studio 26, 2026-12-20; owner retest PASS for VST3
-  and CLAP — IMPORT no longer crashes/freezes plugin or host; cancel/valid/malformed
-  import behaviour unverified). Cancel or a disconnected worker just clears the pending
-  state.
+  the `nice-plug-egui` editor mutex (FL Studio 26, 2026-12-20; owner manual retest PASS for
+  VST3 and CLAP on the latest `6b86cb7` bundle — plugin works with no issues and IMPORT
+  neither crashes nor freezes plugin or host). Cancel or a disconnected worker just clears
+  the pending state.
 - All buttons use accent-tinted hover states; disabled state uses `BG_INSET` + `TEXT_DIM`;
   the dropdown hover uses `BG_INSET_HOT`; idle borders are `NEON_BORDER`. A missing
   manager also dims the dropdown text and the SAVE label (not just the borders).

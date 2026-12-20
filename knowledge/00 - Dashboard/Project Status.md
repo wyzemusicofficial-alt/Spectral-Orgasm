@@ -30,8 +30,9 @@ Update this note whenever the implementation meaningfully changes.
 > protection, mono/stereo, Phase 0 gain/mix/crossover, solo/bypass, presets/state,
 > automation and reopened project all passed with no clicks/dropouts/stale echoes/crashes.
 > Full record and unverified items (CLAP, 384 kHz, 64/512 buffers, 96 kHz step, §7 hostile
-> host input, post-test editor badge) are in `MANUAL_TESTS.md`. Current `55faeac` /
-> bundle `12:15:39Z` manual verification remains **UNVERIFIED pending delta retest**.
+> host input, post-test editor badge) are in `MANUAL_TESTS.md`. The `55faeac` /
+> bundle `12:15:39Z` delta retest is superseded by the 2026-12-20 manual retest of the
+> latest bundle (VST3 + CLAP PASS, see below).
 
 > **Post-Phase-0 review fixes - 2026-12-19 (branch `gui-neon`).** `docs/overview/` findings
 > addressed: Web-off history invalidation is now O(1) via `CombFilter::valid_len` /
@@ -42,8 +43,8 @@ Update this note whenever the implementation meaningfully changes.
 > in a dedicated commit. `cargo test`: **77 passed / 0 failed / 3 ignored**; clippy
 > `-D warnings` and `cargo fmt --all -- --check` pass; bundle rebuilt
 > `2026-12-19T12:15:39Z` (7,743,488 B; clap-validator 33/0/0/11). Current bundle rebuilt
-> again 2026-12-20 for the import-crash fix (that fix's IMPORT retest is PASS, see below;
-> the earlier post-review delta retest remains UNVERIFIED).
+> again 2026-12-20 for the import-crash fix (that fix's IMPORT retest is PASS; the earlier
+> post-review delta retest is superseded by the 2026-12-20 PASS on the latest bundle).
 >
 > **Overview review bookkeeping - 2026-12-20.** The `docs/overview/` review reports and
 > `REMEDIATION_PLAN.md` are tracked in git. Baseline re-verified on this tree:
@@ -71,6 +72,14 @@ Update this note whenever the implementation meaningfully changes.
 > `cargo clippy --all-targets -- -D warnings`, `cargo fmt --all -- --check`,
 > `cargo bench --no-run`, `cargo test --test rt_alloc` (zero allocations) and the release
 > `full_sweep` all pass. Bundle rebuilt `2026-12-20T11:32:14Z` (7,775,232 B).
+>
+> **Artifact sync - 2026-12-20 23:06.** Installed copies in
+> `C:\Program Files\Common Files\CLAP\Spectral Orgasm.clap` and
+> `C:\Program Files\Common Files\VST3\Spectral Orgasm.vst3\Spectral Orgasm.vst3` were
+> refreshed to the 22:32:14 repo DLL (`1B1ED22F2BB91317…`, 7,775,232 B);
+> `installer_output/Spectral Orgasm Setup.exe` was rebuilt (4,237,070 B, 23:05:38) and the
+> `.zip` refreshed with it. Manual FL Studio 26 retest of this refactor build: **PASS** for
+> both VST3 and CLAP — both work with no issues, including preset IMPORT.
 
 > **Hardening update - 2026-12-10 (branch `hardening`).** The editor-reopen panic was
 > refuted: nice-plug 0.3 calls `Plugin::editor()` once at construction and reuses the

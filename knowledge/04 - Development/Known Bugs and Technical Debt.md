@@ -160,8 +160,8 @@ Branch `gui-neon`; evidence in `PROGRESS.md` and
   non-blocking `mpsc::try_recv()` poll in `preset_bar`; the button shows `...` while
   pending. No dependency/version change. `cargo fmt/clippy/test` pass; bundled 2026-12-20.
 - **Manual verification (owner, 2026-12-20):** PASS in FL Studio 26 for **both VST3 and
-  CLAP** — clicking IMPORT no longer crashes or freezes the plugin UI or the host. Cancel
-  path and valid/malformed import behaviour remain **unverified** for this bundle (see
+  CLAP** on the latest bundle (`6b86cb7`, `1B1ED22F…`) — plugin works with no issues and
+  clicking IMPORT no longer crashes or freezes the plugin UI or the host (see
   `MANUAL_TESTS.md`).
 
 ### 13. Benchmark skipped the per-sample dB→linear conversion — ✅ FIXED 2026-11-10

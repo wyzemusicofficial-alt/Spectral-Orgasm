@@ -18,40 +18,51 @@ imply any of these pass.
   project. Result: all passed; no audible clicks/dropouts/stale echoes, no crashes.
 - **`-inf` entry:** done through the host parameter text field, not the plugin editor
   (editor badges are read-only display, not text inputs).
-- **Post-test delta:** current HEAD `55faeac` / bundle `2026-12-19T12:15:39Z` includes
-  post-test commits `03af6b9`, `c04327a`, `8345f60`; manual FL verification for that
-  bundle is **UNVERIFIED pending delta retest**.
+- **Post-test delta:** HEAD `55faeac` / bundle `2026-12-19T12:15:39Z` includes post-test
+  commits `03af6b9`, `c04327a`, `8345f60`; that delta retest is superseded by the
+  2026-12-20 manual PASS on the latest bundle below.
 - **Shorthand:** `PASS` on an item below means the tested build/host/format/rates/buffer
   recorded above. Anything not covered by that run is marked **UNVERIFIED**.
 
 ## Preset IMPORT crash fix retest (FL Studio 26, 2026-12-20)
 
-- **Result:** **PASS** for the 2026-12-20 bundle (`src/gui/mod.rs` import-dialog threading fix).
+- **Result:** **PASS** for the latest 2026-12-20 bundle (`6b86cb7`, DLL 7,775,232 B,
+  SHA-256 `1B1ED22F2BB91317…`, 22:32:14) as well as the earlier import-dialog fix build.
 - **Host:** FL Studio 26 (latest, owner's install), Windows.
 - **Formats:** VST3 and CLAP — both PASS.
-- **Coverage:** clicking **IMPORT** no longer crashes or freezes the plugin UI or the FL
-  Studio host, in either format.
-- **Current-bundle rebuild (2026-12-20 21:52):** `cargo xtask bundle spectral_orgasm --release`
-  at HEAD `fd5f873` (source unchanged since `c851559`); `target/bundled/Spectral Orgasm.clap`
-  and `.../Spectral Orgasm.vst3` are 7,777,792 B each, both newer than the last source edit
-  (`src/gui/mod.rs`, 2026-12-20 20:59). clap-validator 0.4.1: **33 success / 0 failed /
-  0 warnings / 11 skipped**.
-- **Not covered here — owner checks still UNVERIFIED for this bundle (VST3 and CLAP):**
-  - [ ] **UNVERIFIED:** Cancel the IMPORT file dialog (X / Esc) — button returns from `...`,
-        nothing else changes.
-  - [ ] **UNVERIFIED:** Import a valid preset `.json` — copied into the preset directory,
-        preset list refreshes.
-  - [ ] **UNVERIFIED:** Import a malformed `.json` — no crash, preset list unchanged.
-  - [ ] **UNVERIFIED:** Repeat cancel / valid / malformed import checks in **both** VST3 and
-        CLAP; record host, format and result rows.
+- **Coverage:** owner manual retest of the latest build in FL Studio 26 — both VST3 and CLAP
+  work perfectly fine with no issues reported, including preset **IMPORT** (no crash/freeze
+  in plugin or host).
+- **Owner manual pass builds:** PASS first recorded on the 2026-12-20 20:58 import-fix
+  build; **reverified PASS on the 22:32 Phase 3/4 refactor build** (the build installed in
+  `Program Files\Common Files\CLAP` and `...\VST3`).
+- **Current-bundle state (2026-12-20 22:32):** after the Phase 3 test split and Phase 4 DSP
+  refactor, HEAD `6b86cb7`; `target/release/spectral_orgasm.dll`,
+  `target/bundled/Spectral Orgasm.clap` and `.../Spectral Orgasm.vst3` are all 7,775,232 B,
+  SHA-256 `1B1ED22F2BB91317…`, timestamp 2026-12-20 22:32:14 (newer than the last source
+  edit, 22:25:09). `cargo fmt --all -- --check`, `cargo clippy --all-targets -- -D warnings`
+  and `cargo test` were re-run at this HEAD: 77 passed / 0 failed / 3 ignored.
+  `clap-validator` was not re-run on this rebuild (not on PATH in this session; the
+  33 success / 0 failed / 0 warnings / 11 skipped result belongs to the earlier 21:52
+  bundle).
+- **Installed copies refreshed (2026-12-20 23:06):**
+  `C:\Program Files\Common Files\CLAP\Spectral Orgasm.clap` and
+  `C:\Program Files\Common Files\VST3\Spectral Orgasm.vst3\Spectral Orgasm.vst3` now match
+  the repo DLL byte-for-byte (7,775,232 B, SHA-256 `1B1ED22F2BB91317…`). Note: the installed
+  VST3 is the flat file under the `.vst3` folder, while `installer.iss` targets
+  `...\Contents\x86_64-win\Spectral Orgasm.vst3`.
+- [x] **PASS (owner manual retest, FL Studio 26):** preset **IMPORT** in both VST3 and
+      CLAP on the latest bundle (`6b86cb7`, `1B1ED22F…`) — no issues reported.
 
 ## Installer rebuild (2026-12-20)
 
 - **Compile:** **PASS** — `installer.iss` compiled with the Inno Setup 6 CLI bundled at
   `C:\Users\AnonGamer1\AppData\Local\Programs\Antigravity IDE\resources\app\node_modules\innosetup\bin\ISCC.exe`
-  (not on PATH) against `target\release\spectral_orgasm.dll` (7,777,792 B, 2026-12-20
-  21:52:18). Output: `installer_output/Spectral Orgasm Setup.exe`, 4,238,861 B, 2026-12-20
-  21:57:20. The compile compressed the 21:52 DLL; no source or installer script changes.
+  (not on PATH) against `target\release\spectral_orgasm.dll` (7,775,232 B, 2026-12-20
+  22:32:14, SHA-256 `1B1ED22F2BB91317…`). Output: `installer_output/Spectral Orgasm Setup.exe`,
+  4,237,070 B, 2026-12-20 23:05:38; `installer_output/Spectral Orgasm Setup.zip` refreshed
+  23:05:53 (3,757,421 B) with the same exe. The compile compressed the 22:32 DLL; no source
+  or installer script changes.
 - [ ] **UNVERIFIED (owner):** `installer.iss` header comment is still stale (mentions legacy
       `*_clap.dll` / `*_vst3.dll`); the project `opencode.jsonc` permission rule denies
       agent edits to `installer.iss`, so this needs an owner edit. `[Files]` already points
