@@ -44,6 +44,11 @@ Update this note whenever the implementation meaningfully changes.
 > `2026-12-19T12:15:39Z` (7,743,488 B; clap-validator 33/0/0/11). Current bundle rebuilt
 > again 2026-12-20 for the import-crash fix (that fix's IMPORT retest is PASS, see below;
 > the earlier post-review delta retest remains UNVERIFIED).
+>
+> **Overview review bookkeeping - 2026-12-20.** The `docs/overview/` review reports and
+> `REMEDIATION_PLAN.md` are tracked in git. Baseline re-verified on this tree:
+> `cargo fmt --all -- --check` and `cargo clippy --all-targets -- -D warnings` clean,
+> `cargo test`: **77 passed / 0 failed / 3 ignored**.
 
 > **Hardening update - 2026-12-10 (branch `hardening`).** The editor-reopen panic was
 > refuted: nice-plug 0.3 calls `Plugin::editor()` once at construction and reuses the

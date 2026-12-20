@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Spectral Orgasm — architecture deepening candidates</title>
+  <style>
+    :root { color-scheme: dark; --bg:#090c12; --panel:#111722; --edge:#293448; --text:#e7edf7; --muted:#a8b3c5; --cyan:#38bdf8; --purple:#c084fc; --amber:#fbbf24; }
+    * { box-sizing:border-box } body { margin:0; background:radial-gradient(ellipse at 15% 0%,#132538 0,transparent 44%),var(--bg); color:var(--text); font:16px/1.55 system-ui,Segoe UI,sans-serif }
+    main { max-width:1100px; margin:0 auto; padding:48px 24px 80px } h1 { font-size:clamp(2rem,5vw,3.7rem); line-height:1.04; margin:.2em 0 } h2 { margin:0 0 12px } h3 { margin:0 0 8px } p { color:var(--muted) } code { color:#bae6fd; background:#0b1724; padding:2px 5px; border-radius:4px }
+    .eyebrow { color:var(--cyan); text-transform:uppercase; letter-spacing:.15em; font-weight:700; font-size:.8rem } .lead { font-size:1.15rem; max-width:800px }
+    .card { margin:24px 0; padding:24px; border:1px solid var(--edge); border-radius:18px; background:linear-gradient(145deg,#131b27,#0e131c); box-shadow:0 18px 60px #0005 }
+    .tags { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0 16px } .tag { border:1px solid var(--edge); border-radius:99px; padding:3px 10px; color:var(--muted); font-size:.82rem }
+    .strong { color:#86efac; border-color:#166534 } .worth { color:#fde68a; border-color:#854d0e }
+    .split { display:grid; grid-template-columns:1fr 1fr; gap:14px; margin:18px 0 } .diagram { border:1px solid var(--edge); border-radius:12px; padding:14px; min-height:130px; background:#090e16 }
+    .label { color:var(--muted); text-transform:uppercase; font-size:.72rem; letter-spacing:.1em; margin-bottom:10px }
+    .flow { display:flex; align-items:center; justify-content:center; gap:8px; flex-wrap:wrap; min-height:74px }
+    .node { padding:9px 11px; border:1px solid #33506a; border-radius:9px; background:#122338; text-align:center; color:var(--text); font-size:.9rem }
+    .node.warn { border-color:#854d0e; background:#251b0d } .node.good { border-color:#166534; background:#0d2118 } .arrow { color:var(--cyan); font-size:1.3rem }
+    .list { display:grid; grid-template-columns:repeat(3,1fr); gap:10px } .list div { background:#0c121b; padding:12px; border-radius:10px; color:var(--muted) }
+    footer { color:var(--muted); border-top:1px solid var(--edge); margin-top:36px; padding-top:20px }
+    @media(max-width:700px){.split,.list{grid-template-columns:1fr} main{padding:28px 16px}}
+  </style>
+</head>
+<body><main>
+  <div class="eyebrow">Explore only · no interfaces designed or issues filed</div>
+  <h1>Three places to deepen Spectral Orgasm</h1>
+  <p class="lead">Candidates are grounded in current Rust source and recent history. They use the project terms <em>module, interface, depth, seam, adapter, leverage, locality</em>. The deletion test rejects abstractions that only move the same complexity.</p>
+  <div class="tags"><span class="tag">Branch gui-neon</span><span class="tag">Range 65bbb82..HEAD</span><span class="tag">Source checked 2026-12-19</span></div>
+
+  <section class="card">
+    <div class="eyebrow">01 · Strong · real-time risk</div><h2>Invalidate Web history in O(1)</h2>
+    <div class="tags"><span class="tag">src/dsp/chain.rs:250–280</span><span class="tag">src/dsp/combfilter.rs:1–10,188–191</span><span class="tag strong">Strong</span></div>
+    <p>After a Web fade reaches zero, each channel clears three 19,201-float histories from the sample path. Stereo can clear about 0.44 MiB of samples at the same moment. This is bounded and allocation-free, but the callback spike has no timing test.</p>
+    <div class="split">
+      <div class="diagram"><div class="label">Before</div><div class="flow"><div class="node">fade reaches 0</div><span class="arrow">→</span><div class="node warn">6 × 19,201 writes<br>on audio sample</div></div></div>
+      <div class="diagram"><div class="label">After candidate</div><div class="flow"><div class="node">fade reaches 0</div><span class="arrow">→</span><div class="node good">invalidate history<br>O(1)</div><span class="arrow">→</span><div class="node">old echoes unreadable</div></div></div>
+    </div>
+    <div class="list"><div><b>Interface / seam</b><br>Comb history owns invalidation; channel asks to discard.</div><div><b>Leverage / locality</b><br>Protects RT timing and localizes no-replay semantics.</div><div><b>Deletion test</b><br>Pass only if full `.fill(0)` leaves the sample path.</div></div>
+  </section>
+
+  <section class="card">
+    <div class="eyebrow">02 · Strong · repeated band behavior</div><h2>Pair band values and DSP state</h2>
+    <div class="tags"><span class="tag">src/dsp/chain.rs:13–66,401–427,445–527</span><span class="tag">src/lib.rs:151–215</span><span class="tag strong">Strong</span></div>
+    <p>Low/Mid/High properties are flat fields, read manually in the plugin, then updated with repeated left/right envelope and comb setters. Per-band additions require touching multiple lists. A fixed-size band module can deepen this shared rule without allocation or dynamic dispatch.</p>
+    <div class="split">
+      <div class="diagram"><div class="label">Before</div><div class="flow"><div class="node">flat low_* fields</div><div class="node">flat mid_* fields</div><div class="node">flat high_* fields</div><span class="arrow">→</span><div class="node warn">explicit setter blocks × channels</div></div></div>
+      <div class="diagram"><div class="label">After candidate</div><div class="flow"><div class="node">[BandValues; 3]</div><span class="arrow">→</span><div class="node good">[BandState; 3]<br>shared update rule</div></div></div>
+    </div>
+    <div class="list"><div><b>Interface / seam</b><br>A band has a real shared algorithm; no adapter needed.</div><div><b>Leverage / locality</b><br>Per-band changes and stereo parity stay together.</div><div><b>Deletion test</b><br>Remove repeated lists, do not wrap them in helpers.</div></div>
+  </section>
+
+  <section class="card">
+    <div class="eyebrow">03 · Worth exploring · UI maintainability</div><h2>Deepen cohesive editor sections</h2>
+    <div class="tags"><span class="tag">src/gui/mod.rs:53–80,132–230,237–1309</span><span class="tag">src/gui/widgets.rs:1–835</span><span class="tag worth">Worth exploring</span></div>
+    <p>The 1,311-line editor module owns lifecycle and multiple disclosure, preset and scale states while laying out the full page. Existing widget and analyzer seams are already real. Deepen only a section that can own state and expose a smaller interface; keep egui as chosen by ADR-0002.</p>
+    <div class="split">
+      <div class="diagram"><div class="label">Before</div><div class="flow"><div class="node warn">editor module<br>lifecycle + presets + UI + settings</div></div></div>
+      <div class="diagram"><div class="label">After candidate</div><div class="flow"><div class="node">editor shell</div><span class="arrow">→</span><div class="node good">preset/settings<br>section modules</div><span class="arrow">→</span><div class="node">shared params</div></div></div>
+    </div>
+    <div class="list"><div><b>Interface / seam</b><br>Use section seams where state ownership is coherent.</div><div><b>Leverage / locality</b><br>Tests and changes stay inside one section.</div><div><b>Deletion test</b><br>Reject one-function files and pass-through wrappers.</div></div>
+  </section>
+
+  <section class="card"><div class="eyebrow">Top recommendation</div><h2>Start with O(1) Web-history invalidation</h2><p>It removes a large, event-triggered memory write from the audio callback and can be verified against the existing “stale echoes do not replay” tests. Measure the current path first, then retain behavior while deleting callback work.</p></section>
+  <footer>Source of domain terms and decisions: <code>knowledge/01 - Product/Feature Inventory.md</code> and <code>knowledge/08 - Decisions/</code>. No <code>GLOSSARY.md</code> or <code>docs/adr/</code> found. The review stopped after listing candidates; no grilling loop or GitHub issues.</footer>
+</main></body></html>

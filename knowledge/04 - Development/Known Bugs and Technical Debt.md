@@ -82,7 +82,7 @@ Branch `gui-neon`; evidence in `PROGRESS.md` and
 
 ## Open items
 
-### 🟥 1. Editor reopen likely panics — `initial_editor.take().unwrap()`
+### ✅ 1. Editor reopen "likely panics" — **REFUTED** (latent footgun only)
 - **Status 2026-12-10: REFUTED (no code change).** The `take().unwrap()` is real
   (`src/lib.rs:109-117`) and stays a latent footgun, but no host path reaches a second
   call: `Plugin::editor()` is queried once at instance construction, and each open calls
