@@ -31,8 +31,32 @@ imply any of these pass.
 - **Formats:** VST3 and CLAP — both PASS.
 - **Coverage:** clicking **IMPORT** no longer crashes or freezes the plugin UI or the FL
   Studio host, in either format.
-- **Not covered here:** cancel path, valid-preset import, malformed-JSON import —
-  **UNVERIFIED** for this bundle.
+- **Current-bundle rebuild (2026-12-20 21:52):** `cargo xtask bundle spectral_orgasm --release`
+  at HEAD `fd5f873` (source unchanged since `c851559`); `target/bundled/Spectral Orgasm.clap`
+  and `.../Spectral Orgasm.vst3` are 7,777,792 B each, both newer than the last source edit
+  (`src/gui/mod.rs`, 2026-12-20 20:59). clap-validator 0.4.1: **33 success / 0 failed /
+  0 warnings / 11 skipped**.
+- **Not covered here — owner checks still UNVERIFIED for this bundle (VST3 and CLAP):**
+  - [ ] **UNVERIFIED:** Cancel the IMPORT file dialog (X / Esc) — button returns from `...`,
+        nothing else changes.
+  - [ ] **UNVERIFIED:** Import a valid preset `.json` — copied into the preset directory,
+        preset list refreshes.
+  - [ ] **UNVERIFIED:** Import a malformed `.json` — no crash, preset list unchanged.
+  - [ ] **UNVERIFIED:** Repeat cancel / valid / malformed import checks in **both** VST3 and
+        CLAP; record host, format and result rows.
+
+## Installer rebuild (owner)
+
+- [ ] **UNVERIFIED (owner):** Inno Setup is not installed in the agent environment
+      (`iscc` / `compil32` not found), so `installer.iss` could not be compiled to
+      `installer_output/Spectral Orgasm Setup.exe` for this bundle. The existing
+      `installer_output/Spectral Orgasm Setup.exe` is stale (2026-10-26).
+- [ ] **UNVERIFIED (owner):** `installer.iss` header comment is still stale (mentions legacy
+      `*_clap.dll` / `*_vst3.dll`); the project `opencode.jsonc` permission rule denies
+      agent edits to `installer.iss`, so this needs an owner edit. `[Files]` already points
+      at `target\release\spectral_orgasm.dll` (one cdylib for both formats).
+- [ ] **UNVERIFIED (owner):** After compiling in Inno Setup, install
+      `Spectral Orgasm Setup.exe` and verify CLAP/VST3 load and version 0.1.0.
 
 ## 1. Editor lifecycle (A1)
 
