@@ -3,13 +3,13 @@ title: Preset System
 role: ui
 verification: verified
 verified_on: 2026-12-20
-sources: [src/presets.rs, src/gui/mod.rs]
+sources: [src/presets.rs, src/gui/preset_bar.rs, src/gui/mod.rs]
 ---
 
 # Preset System
 
-Backend (`src/presets.rs`) + UI (`preset_bar` in `src/gui/mod.rs`), verified
-2026-12-18. File-based JSON presets — independent from host/session state saving.
+Backend (`src/presets.rs`) + UI (`PresetBarState` in `src/gui/preset_bar.rs`), verified
+2026-12-20. File-based JSON presets — independent from host/session state saving.
 
 ## Format (verified)
 
@@ -61,7 +61,12 @@ Failure handling (verified): `SharedPresetManager::new().ok()` — if the data d
 created the editor still opens; the preset bar degrades (disabled-looking controls,
 `manager.is_none()` branches), per the "fail silently" requirement in the original task.
 
-## UI: `preset_bar` (verified, rect supplied by the 48 px header row)
+Editor wiring (remediation Phase 5): `PresetBarState` owns the manager, cached list,
+dropdown/selection/save-name, editor `window_handle` and `import_pending` receiver.
+`SpectralOrgasmEditor::new` constructs it; `build()` calls `set_window_handle(Some(handle))`
+and `editor_closed()` calls `on_editor_closed()` (clears handle + pending import).
+
+## UI: `PresetBarState::show` (`src/gui/preset_bar.rs`, rect supplied by the 48 px header row)
 
 Layout L→R: **dropdown (170 px)** → name field (140 px) → **SAVE (52)** → **DELETE (56)**
 → … **IMPORT (64, right-aligned)**.
@@ -69,7 +74,7 @@ Layout L→R: **dropdown (170 px)** → name field (140 px) → **SAVE (52)** �
 - Dropdown: click toggles; list paints on an egui **Foreground layer** so it overlays
   later sections; height trimmed to remaining viewport (`clip_rect` logic) so long lists
   can't run off-screen; outside-press or bar-click closes it; clicking an entry loads it
-  via `Preset::apply` and sets `preset_selected` (filename).
+  via `Preset::apply` and sets `PresetBarState::selected` (filename).
 - Save: button click **or Enter in the focused field** → `Preset::from_params` → save →
   clears field + selection, refreshes list.
 - DELETE: enabled only when a preset is selected **and** manager exists; refreshes list.

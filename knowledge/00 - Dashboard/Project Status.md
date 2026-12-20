@@ -73,6 +73,14 @@ Update this note whenever the implementation meaningfully changes.
 > `cargo bench --no-run`, `cargo test --test rt_alloc` (zero allocations) and the release
 > `full_sweep` all pass. Bundle rebuilt `2026-12-20T11:32:14Z` (7,775,232 B).
 >
+> **Remediation Phase 5 - 2026-12-20.** GUI section state moved out of
+> `src/gui/mod.rs` (1,361 → 765 lines): `src/gui/preset_bar.rs` owns `PresetBarState`
+> (manager, cached list, dropdown, selection, save name, editor window handle, pending
+> import) and draws the strip via `PresetBarState::show`; `src/gui/scale_menu.rs` owns
+> `ScaleMenuState` (open flag + persisted default scale) and draws the GUI-scale menu.
+> Behaviour unchanged (background import thread from `c851559` kept); `cargo test`:
+> **77 passed / 0 failed / 3 ignored**; fmt and clippy clean; golden hashes untouched.
+>
 > **Artifact sync - 2026-12-20 23:06.** Installed copies in
 > `C:\Program Files\Common Files\CLAP\Spectral Orgasm.clap` and
 > `C:\Program Files\Common Files\VST3\Spectral Orgasm.vst3\Spectral Orgasm.vst3` were

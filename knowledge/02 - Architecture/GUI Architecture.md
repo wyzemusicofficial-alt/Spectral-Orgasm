@@ -2,8 +2,8 @@
 title: GUI Architecture
 role: architecture
 verification: verified
-verified_on: 2026-11-10
-sources: [src/lib.rs, src/gui/mod.rs, src/gui/theme.rs, src/gui/widgets.rs, src/gui/analyzer.rs, src/bin/preview.rs]
+verified_on: 2026-12-20
+sources: [src/lib.rs, src/gui/mod.rs, src/gui/theme.rs, src/gui/widgets.rs, src/gui/analyzer.rs, src/gui/preset_bar.rs, src/gui/scale_menu.rs, src/bin/preview.rs]
 ---
 
 # GUI Architecture
@@ -33,6 +33,12 @@ stale; see [[Documentation Discrepancy Log]]).
 | Analyzer | `gui/analyzer.rs` | spectrum plot + LR curve overlay + draggable crossover handles |
 | Page | `gui/mod.rs` | `SpectralOrgasmEditor` + section order and page-level layout |
 
+Two state-owning section modules sit beside the page module (remediation Phase 5):
+`gui/preset_bar.rs` owns `PresetBarState` (preset manager, cached list, dropdown,
+selection, save name, window handle, pending import) and draws the strip;
+`gui/scale_menu.rs` owns `ScaleMenuState` (open flag + persisted default scale) and draws
+the GUI-scale menu. `header()` in `mod.rs` calls into both.
+
 **Design rule (documented in code, verified):** sections allocate *fixed rectangles* and
 paint into them (`ui.allocate_exact_size`, `ui.put(rect, …)`, `painter.rect_filled`) —
 deliberately **not** nested auto-layout, because a previous auto-layout implementation
@@ -43,8 +49,10 @@ squeezed band cards and the output section off-screen. This rule is preserved in
 
 `params: Arc<SpectralOrgasmParams>`, `analyzer: SpectrumAnalyzer` (owns the rtrb consumer),
 `sample_rate: Arc<AtomicF32>`, `gui_ctx: Option<GuiContext>` (captured in `build()`,
-cleared in `editor_closed()`), preset state (`preset_manager`, `preset_list`,
-`preset_dropdown_open`, `preset_selected`, `preset_save_name`), disclosure state
+cleared in `editor_closed()`), `presets: PresetBarState` (manager, cached list, dropdown
+open flag, selected filename, save name, editor window handle, pending import receiver;
+the handle is set in `build()` and handle + receiver are cleared by `on_editor_closed()`),
+`scale_menu: ScaleMenuState` (open flag + persisted default scale), disclosure state
 (`web_open`, `advanced_open`), and `dragging_crossover: Option<CrossoverHandle>`.
 
 ## Frame lifecycle (`NiceEguiApp` impl)
@@ -57,8 +65,8 @@ ui(ui, frame) per repaint:
    2. paint background (BG_APP)
    3. request_repaint_after(16 ms)    — ~60 Hz refresh
    4. ScrollArea::vertical {
-        header            — title, subtitle, rule, preset-bar backdrop
-        preset_bar        — dropdown / SAVE / DELETE / IMPORT   (needs editor state)
+        header            — title, subtitle, rule; calls presets.show(...) (preset strip)
+                            and scale_menu.show(...) when its menu is open
         band_cards        — LOW | MID | HIGH knobs (needs ParamSetter)
         analyzer::show    — spectrum + curves + crossover drag
         rack              — ENVELOPE | OUTPUT | MODES (WEB, Δ)

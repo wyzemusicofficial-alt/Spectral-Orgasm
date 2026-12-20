@@ -45,8 +45,11 @@ sources: [PROMPT_FOR_NEXT_AGENT.md, gui_redesign2.md, target/, installer_output/
 > names/count unchanged). Remediation Phase 4 (2026-12-20) delivered the per-band pairing
 > (`src/dsp/band.rs`: `BandValues`/`BandState`, `ProcessingValues.bands` and
 > `ChannelProcessor.bands`) and shared mono/stereo `finalize_sample`; golden hashes stayed
-> bit-identical and `chain.rs` dropped from 876 to 719 lines. Verification and bundle
-> rebuild done; later phases remain in `docs/overview/REMEDIATION_PLAN.md`.
+> bit-identical and `chain.rs` dropped from 876 to 719 lines. Phase 5 (2026-12-20) moved
+> preset-strip state to `src/gui/preset_bar.rs` (`PresetBarState`) and GUI-scale-menu state
+> to `src/gui/scale_menu.rs` (`ScaleMenuState`), shrinking `src/gui/mod.rs` from 1,361 to
+> 765 lines with behaviour unchanged. Verification and bundle rebuild done; later phases
+> remain in `docs/overview/REMEDIATION_PLAN.md`.
 
 **How this list was derived:** repo evidence (pending task files, built artifacts,
 recent prompt documents, missing infrastructure). It is `derived`, not an owner-authored

@@ -2,8 +2,8 @@
 title: UI Overview
 role: ui
 verification: verified
-verified_on: 2026-12-15
-sources: [src/gui/mod.rs, src/gui/widgets.rs, src/gui/settings.rs, src/lib.rs, src/bin/preview.rs]
+verified_on: 2026-12-20
+sources: [src/gui/mod.rs, src/gui/widgets.rs, src/gui/settings.rs, src/gui/preset_bar.rs, src/gui/scale_menu.rs, src/lib.rs, src/bin/preview.rs]
 ---
 
 # UI Overview
@@ -36,8 +36,9 @@ and [[GUI Architecture]] for host integration.
 - The default lives in `<platform data dir>/ui.json` (`{"scale": 1.5}`) next to `presets/`.
   It is per installation, not per project, and seeds `EguiEditorState::from_size` when the
   plugin instance is created.
-- The menu is hand-painted rather than stock buttons: `scale_menu_row` draws each 22 px
-  row with `HUD_RADIUS`/`NEON_BORDER`, an accent selected state and a pointing-hand
+- The menu is hand-painted rather than stock buttons: `scale_menu_row` (in
+  `gui/scale_menu.rs`) draws each 22 px row with `HUD_RADIUS`/`NEON_BORDER`, an accent
+  selected state and a pointing-hand
   hover. "Already the default" allocates `Sense::hover()`, so it is visibly and
   functionally disabled. `apply_visuals` (called once in `build()`) maps egui's stock
   widget/scroll-bar/tooltip styles onto the palette and forces the dark theme.
@@ -75,8 +76,9 @@ When adding UI: compute rects explicitly, keep column math aligned via
 `widgets::three_columns`, and re-check the scrollable total height.
 
 The preset strip is not a separate section: `header` computes an explicit preset
-rect on its own 48 px row and passes it to `preset_bar`. The old magic
-`cursor − (100 − 58)` offset is gone (tech-debt #12 resolved).
+rect on its own 48 px row and passes it to `PresetBarState::show` (state and drawing in
+`src/gui/preset_bar.rs`). The old magic `cursor − (100 − 58)` offset is gone (tech-debt
+#12 resolved).
 
 Typography is tokenised (`FONT_MICRO` … `FONT_WORDMARK` in `theme.rs`) and headings use
 `theme::caps()` for tracking. Opened accordions hide their double stroke via
@@ -86,8 +88,12 @@ painter clip cannot halve the border.
 ## State machine bits (verified)
 
 - Accordions: `web_open`, `advanced_open` booleans (both **closed by default**).
-- `gui_menu_open` — title/scale menu visibility; `ui_scale_default` mirrors the value in
-  `ui.json` so the menu can show "Already the default".
+- `ScaleMenuState` (`gui/scale_menu.rs`): `open` — title/scale menu visibility;
+  `default_scale` mirrors the value in `ui.json` so the menu can show "Already the
+  default".
+- `PresetBarState` (`gui/preset_bar.rs`): manager, cached preset list, dropdown open
+  flag, selected filename, save-name text, editor window handle and pending import
+  receiver; handle + pending import are cleared when the editor closes.
 - `dragging_crossover: Option<Low|High>` — set on drag start near a handle, cleared on
   release; parameter gestures wrapped in `setter.begin/end_set_parameter`.
 - `gui_ctx: Option<GuiContext>` — `Some` only while the editor is open; widgets no-op
