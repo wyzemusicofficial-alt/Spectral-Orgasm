@@ -45,18 +45,20 @@ imply any of these pass.
   - [ ] **UNVERIFIED:** Repeat cancel / valid / malformed import checks in **both** VST3 and
         CLAP; record host, format and result rows.
 
-## Installer rebuild (owner)
+## Installer rebuild (2026-12-20)
 
-- [ ] **UNVERIFIED (owner):** Inno Setup is not installed in the agent environment
-      (`iscc` / `compil32` not found), so `installer.iss` could not be compiled to
-      `installer_output/Spectral Orgasm Setup.exe` for this bundle. The existing
-      `installer_output/Spectral Orgasm Setup.exe` is stale (2026-10-26).
+- **Compile:** **PASS** — `installer.iss` compiled with the Inno Setup 6 CLI bundled at
+  `C:\Users\AnonGamer1\AppData\Local\Programs\Antigravity IDE\resources\app\node_modules\innosetup\bin\ISCC.exe`
+  (not on PATH) against `target\release\spectral_orgasm.dll` (7,777,792 B, 2026-12-20
+  21:52:18). Output: `installer_output/Spectral Orgasm Setup.exe`, 4,238,861 B, 2026-12-20
+  21:57:20. The compile compressed the 21:52 DLL; no source or installer script changes.
 - [ ] **UNVERIFIED (owner):** `installer.iss` header comment is still stale (mentions legacy
       `*_clap.dll` / `*_vst3.dll`); the project `opencode.jsonc` permission rule denies
       agent edits to `installer.iss`, so this needs an owner edit. `[Files]` already points
       at `target\release\spectral_orgasm.dll` (one cdylib for both formats).
-- [ ] **UNVERIFIED (owner):** After compiling in Inno Setup, install
-      `Spectral Orgasm Setup.exe` and verify CLAP/VST3 load and version 0.1.0.
+- [ ] **UNVERIFIED (owner):** Install `installer_output/Spectral Orgasm Setup.exe` and verify
+      CLAP + VST3 load and version 0.1.0. Not run by the agent: the installer requires
+      admin rights and no host/DAW is available.
 
 ## 1. Editor lifecycle (A1)
 
