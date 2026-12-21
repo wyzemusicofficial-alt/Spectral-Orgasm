@@ -2,7 +2,7 @@
 title: Known Bugs and Technical Debt
 role: development
 verification: verified
-verified_on: 2026-12-18
+verified_on: 2026-12-21
 status: open
 sources: [src/lib.rs, src/gui/mod.rs, src/gui/settings.rs, src/spectrum.rs, src/dsp/combfilter.rs, src/dsp/chain.rs, src/dsp/biquad.rs, src/dsp/crossover.rs, src/params.rs, src/presets.rs, benches/dsp_benchmarks.rs, repo-root files]
 ---
@@ -77,8 +77,25 @@ Branch `gui-neon`; evidence in `PROGRESS.md` and
   with the host formatter (`format_gain_db`), so the editor reports `-inf` at bottom.
 - **Slider click-to-jump** — a plain click on a slider track now jumps to the pointer
   position; drag and double-click reset covered by egui interaction tests.
-- **Formatting/lint gate** — `cargo fmt --all -- --check` enforced in CI; source formatted in
+- **Formatting/lint gate** - `cargo fmt --all -- --check` enforced in CI; source formatted in
   a dedicated commit.
+
+## Resolved in remediation Phase 6 - 2026-12-21
+
+- **Pressed / pointer-down paint state (ui-review U-3)** - every painted control type
+  (knob, value pill, slider, mini toggle, `toggle_in`, accordion header) now paints a
+  distinct held state one step darker/more saturated than hover. Changes are instant (no
+  easing) and keep geometry and hit areas unchanged (`theme.rs` + `src/gui/widgets/`).
+- **Runtime visual verification (ui-review U-6)** - checks recorded in `MANUAL_TESTS.md`
+  (preview harness, not a DAW): gain In/Out `-inf` badge, slider click/drag/double-click,
+  200 % zoom with ScrollArea reaching the footer, long preset names, and hover/pressed/
+  disabled visuals at 100 % and 150 %. Two defects were found and fixed:
+  - long preset names overflowed the dropdown/list into neighbouring controls; names are
+    now ellipsized with `theme::paint_text_truncated`;
+  - the floating scroll bar covered the footer version and the IMPORT edge at 200 %;
+    the scroll bar is now solid and reserves its gutter whenever it is shown.
+- **12 envelope multipliers stay host-only** - unchanged and documented in
+  [[UI Overview]]; exposing them remains Phase 8 work.
 
 ## Open items
 

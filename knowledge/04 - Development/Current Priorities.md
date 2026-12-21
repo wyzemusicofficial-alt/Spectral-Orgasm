@@ -50,7 +50,12 @@ sources: [PROMPT_FOR_NEXT_AGENT.md, gui_redesign2.md, target/, installer_output/
 > to `src/gui/scale_menu.rs` (`ScaleMenuState`) and split `src/gui/widgets.rs` into
 > `src/gui/widgets/`; `src/gui/mod.rs` shrank from 1,361 to 768 lines with behaviour
 > unchanged. Verification and bundle rebuild done; later phases remain in
-> `docs/overview/REMEDIATION_PLAN.md`.
+> `docs/overview/REMEDIATION_PLAN.md`. Phase 6 (2026-12-21) added instant pointer-down
+> paint states to every painted control, ellipsized long preset names in the dropdown/list,
+> switched the scroll bar to a solid gutter-reserving style, and recorded preview-harness
+> runtime checks in `MANUAL_TESTS.md`; fmt/clippy clean, **77 passed / 0 failed / 3
+> ignored**, golden hashes unchanged, bundle rebuilt (7,764,208 B). The interactive FL
+> Studio pass on the Phase 6 build is still **UNVERIFIED** (owner).
 
 **How this list was derived:** repo evidence (pending task files, built artifacts,
 recent prompt documents, missing infrastructure). It is `derived`, not an owner-authored

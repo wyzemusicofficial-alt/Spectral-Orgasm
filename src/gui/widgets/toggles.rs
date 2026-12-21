@@ -33,14 +33,46 @@ pub fn mini_toggle(
 
     let painter = ui.painter_at(rect);
     let hot = response.hovered();
+    let pressed = response.is_pointer_button_down_on();
     let bg = if active {
-        accent.linear_multiply(if hot { 0.30 } else { 0.22 })
-    } else if hot {
-        th::BG_INSET_HOT
+        th::state_color(
+            accent.linear_multiply(0.22),
+            accent.linear_multiply(0.30),
+            accent.linear_multiply(0.38),
+            hot,
+            pressed,
+        )
     } else {
-        th::TOGGLE_OFF
+        th::state_color(
+            th::TOGGLE_OFF,
+            th::BG_INSET_HOT,
+            th::BG_INSET_PRESSED,
+            hot,
+            pressed,
+        )
     };
-    let border = if active { accent } else { th::NEON_BORDER };
+    let border = if active {
+        accent
+    } else {
+        th::state_color(
+            th::NEON_BORDER,
+            th::NEON_BORDER,
+            accent.linear_multiply(0.6),
+            hot,
+            pressed,
+        )
+    };
+    let text_col = if active {
+        accent
+    } else {
+        th::state_color(
+            th::TEXT_MUTED,
+            th::TEXT_MUTED,
+            th::TEXT_PRIMARY,
+            hot,
+            pressed,
+        )
+    };
 
     painter.rect_filled(rect, CornerRadius::same(th::HUD_RADIUS), bg);
     painter.rect_stroke(
@@ -57,7 +89,7 @@ pub fn mini_toggle(
         egui::RichText::new(label)
             .size(th::FONT_SMALL)
             .strong()
-            .color(if active { accent } else { th::TEXT_MUTED }),
+            .color(text_col),
     );
 
     response.on_hover_text(tooltip);
@@ -84,20 +116,53 @@ pub fn toggle_in(
 
     let painter = ui.painter_at(rect);
     let hot = response.hovered();
+    let pressed = response.is_pointer_button_down_on();
 
     let bg = if active {
-        accent.linear_multiply(if hot { 0.26 } else { 0.18 })
-    } else if hot {
-        th::BG_INSET_HOT
+        th::state_color(
+            accent.linear_multiply(0.18),
+            accent.linear_multiply(0.26),
+            accent.linear_multiply(0.34),
+            hot,
+            pressed,
+        )
     } else {
-        th::TOGGLE_OFF
+        th::state_color(
+            th::TOGGLE_OFF,
+            th::BG_INSET_HOT,
+            th::BG_INSET_PRESSED,
+            hot,
+            pressed,
+        )
     };
     let border = if active {
-        accent.linear_multiply(if hot { 0.75 } else { 0.5 })
+        th::state_color(
+            accent.linear_multiply(0.5),
+            accent.linear_multiply(0.75),
+            accent.linear_multiply(0.95),
+            hot,
+            pressed,
+        )
     } else {
-        th::NEON_BORDER
+        th::state_color(
+            th::NEON_BORDER,
+            th::NEON_BORDER,
+            accent.linear_multiply(0.6),
+            hot,
+            pressed,
+        )
     };
-    let text_col = if active { accent } else { th::TEXT_MUTED };
+    let text_col = if active {
+        accent
+    } else {
+        th::state_color(
+            th::TEXT_MUTED,
+            th::TEXT_MUTED,
+            th::TEXT_PRIMARY,
+            hot,
+            pressed,
+        )
+    };
 
     painter.rect_filled(rect, CornerRadius::same(th::HUD_RADIUS), bg);
     painter.rect_stroke(
@@ -162,11 +227,14 @@ pub fn accordion_header(
         CornerRadius::same(th::HUD_RADIUS)
     };
 
-    let fill = if response.hovered() {
-        th::BG_HEADER_HOT
-    } else {
-        th::BG_HEADER
-    };
+    let pressed = response.is_pointer_button_down_on();
+    let fill = th::state_color(
+        th::BG_HEADER,
+        th::BG_HEADER_HOT,
+        th::BG_HEADER_PRESSED,
+        response.hovered(),
+        pressed,
+    );
     painter.rect_filled(rect, rounding, fill);
     th::hud_surface_with_radius(&painter, rect, rounding, th::NEON_BORDER, accent);
     if !open {
@@ -174,7 +242,17 @@ pub fn accordion_header(
     }
 
     let cy = rect.center().y;
-    let text_color = if open { accent } else { th::TEXT_MUTED };
+    let text_color = if open {
+        accent
+    } else {
+        th::state_color(
+            th::TEXT_MUTED,
+            th::TEXT_MUTED,
+            th::TEXT_PRIMARY,
+            response.hovered(),
+            pressed,
+        )
+    };
     th::chevron(
         &painter,
         egui::Pos2::new(rect.left() + 15.0, cy),

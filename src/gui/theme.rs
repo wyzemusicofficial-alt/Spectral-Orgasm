@@ -18,11 +18,15 @@ pub const BG_HEADER: Color32 = Color32::from_rgb(0x0D, 0x10, 0x18);
 pub const BG_INSET: Color32 = Color32::from_rgb(0x0A, 0x0E, 0x16);
 /// Hover fill for inset controls that sit on `BG_INSET` (preset dropdown, menu rows).
 pub const BG_INSET_HOT: Color32 = Color32::from_rgb(0x1A, 0x1E, 0x2A);
+/// Held (pointer-down) fill for inset controls: darker and more saturated than hover.
+pub const BG_INSET_PRESSED: Color32 = Color32::from_rgb(0x10, 0x22, 0x32);
 /// Graph plotting area, darker still so the spectrum reads clearly.
 pub const BG_GRAPH: Color32 = Color32::from_rgb(0x06, 0x09, 0x0F);
 
 /// Hover fill for accordion header rows.
 pub const BG_HEADER_HOT: Color32 = Color32::from_rgb(0x12, 0x16, 0x21);
+/// Held (pointer-down) fill for accordion header rows.
+pub const BG_HEADER_PRESSED: Color32 = Color32::from_rgb(0x0E, 0x1E, 0x2D);
 
 /// Fainter rule for internal dividers between rack columns.
 pub const BORDER_DIVIDER: Color32 = Color32::from_rgb(0x16, 0x1B, 0x29);
@@ -202,8 +206,30 @@ pub const KNOB_ARC_GLOW_STEP: f32 = 3.0;
 pub const KNOB_INDICATOR_START: f32 = 0.20;
 pub const KNOB_INDICATOR_GAP: f32 = 3.5;
 pub const KNOB_INDICATOR_W: f32 = 2.0;
-/// Hover / drag brightens the halo alphas by this factor.
+/// Hover / drag brightens the halo alphas by this factor; a held press pushes it further.
 pub const KNOB_HOT_GAIN: f32 = 1.7;
+pub const KNOB_PRESSED_GAIN: f32 = 2.1;
+
+// ── Interaction states ────────────────────────────────────────────────────────
+
+/// Paint colour for rest / hover / held: each step one shade brighter than the last.
+///
+/// Every painted control uses this instead of nesting the same three-way choice inline.
+pub fn state_color(
+    rest: Color32,
+    hot: Color32,
+    held: Color32,
+    hovered: bool,
+    down: bool,
+) -> Color32 {
+    if down {
+        held
+    } else if hovered {
+        hot
+    } else {
+        rest
+    }
+}
 
 // ── Frames ────────────────────────────────────────────────────────────────────
 
@@ -254,7 +280,36 @@ pub fn paint_text(
     let galley = text
         .into()
         .into_galley(ui, None, f32::INFINITY, egui::FontSelection::Default);
+    paint_galley(painter, pos, align, galley)
+}
 
+/// Like [`paint_text`], but truncates a single line with an ellipsis to `max_width`.
+///
+/// Used for user-provided strings (preset names) that must not spill over neighbouring
+/// controls.
+pub fn paint_text_truncated(
+    ui: &egui::Ui,
+    painter: &egui::Painter,
+    pos: egui::Pos2,
+    align: egui::Align2,
+    max_width: f32,
+    text: impl Into<egui::WidgetText>,
+) -> egui::Rect {
+    let galley = text.into().into_galley(
+        ui,
+        Some(egui::TextWrapMode::Truncate),
+        max_width.max(0.0),
+        egui::FontSelection::Default,
+    );
+    paint_galley(painter, pos, align, galley)
+}
+
+fn paint_galley(
+    painter: &egui::Painter,
+    pos: egui::Pos2,
+    align: egui::Align2,
+    galley: std::sync::Arc<egui::Galley>,
+) -> egui::Rect {
     let size = galley.size();
     let [ax, ay] = align.0;
     let x = match ax {
@@ -442,8 +497,9 @@ pub fn seam_blend(painter: &Painter, header: Rect, body: Rect) {
 /// Map egui's stock widget, scrollbar and selection visuals onto the palette.
 ///
 /// Almost every control is hand-painted, but a few built-ins remain: the preset name
-/// `TextEdit`, the scroll bar (visible at 50 % GUI scale) and tooltips. Without this they
-/// would use egui's default grey theme inside an otherwise neon chassis.
+/// `TextEdit`, the scroll bar (shown when the window is shorter than the page, e.g. at
+/// 200 % zoom on a 1440p screen) and tooltips. Without this they would use egui's default
+/// grey theme inside an otherwise neon chassis.
 ///
 /// Called once from `SpectralOrgasmEditor::build()`. Both the dark and light styles are
 /// patched so a host that advertises a light system theme cannot flip the editor.
@@ -493,17 +549,15 @@ pub fn apply_visuals(ctx: &egui::Context) {
         v.widgets.open.fg_stroke = Stroke::new(1.0, ACCENT);
         v.widgets.open.corner_radius = CornerRadius::same(HUD_RADIUS);
 
+        // Solid (space-taking) rather than floating: a floating bar overlaps the right
+        // edge of the footer version and the preset bar's IMPORT button when the host
+        // clamps the window height. With no bar shown the layout is unchanged.
         let scroll = &mut s.spacing.scroll;
-        scroll.floating = true;
-        scroll.floating_width = 6.0;
-        scroll.bar_width = 10.0;
+        scroll.floating = false;
+        scroll.bar_width = 8.0;
+        scroll.bar_inner_margin = 4.0;
+        scroll.bar_outer_margin = 0.0;
         scroll.foreground_color = true;
-        scroll.dormant_handle_opacity = 0.45;
-        scroll.active_handle_opacity = 0.75;
-        scroll.interact_handle_opacity = 1.0;
-        scroll.dormant_background_opacity = 0.0;
-        scroll.active_background_opacity = 0.25;
-        scroll.interact_background_opacity = 0.5;
     });
 }
 

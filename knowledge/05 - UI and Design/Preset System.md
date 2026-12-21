@@ -2,7 +2,7 @@
 title: Preset System
 role: ui
 verification: verified
-verified_on: 2026-12-20
+verified_on: 2026-12-21
 sources: [src/presets.rs, src/gui/preset_bar.rs, src/gui/mod.rs]
 ---
 
@@ -92,8 +92,11 @@ Layout L→R: **dropdown (170 px)** → name field (140 px) → **SAVE (52)** �
   the dropdown hover uses `BG_INSET_HOT`; idle borders are `NEON_BORDER`. A missing
   manager also dims the dropdown text and the SAVE label (not just the borders).
 - List rows are opaque and keep the rounded first/last corners; the accent border is
-  painted **after** the rows so the fills cannot cover it. The name `TextEdit` uses
-  `FONT_BODY`; the stock widget palette comes from `theme::apply_visuals`.
+  painted **after** the rows so the fills cannot cover it. Preset names in the dropdown
+  and list are single-line ellipsized to the 170 px field (`paint_text_truncated`), so a
+  long name cannot spill over neighbouring controls. The name `TextEdit` uses `FONT_BODY`
+  and scrolls/clips horizontally inside its own rect; the stock widget palette comes from
+  `theme::apply_visuals`.
 
 **Layout note:** the bar occupies an explicit rect computed by `header` on the shared
 48 px row (no cursor math; tech-debt #12 is resolved).

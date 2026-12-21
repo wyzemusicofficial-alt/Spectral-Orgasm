@@ -2,7 +2,7 @@
 title: Theme and Widgets
 role: ui
 verification: verified
-verified_on: 2026-12-12
+verified_on: 2026-12-21
 sources: [src/gui/theme.rs, src/gui/widgets/]
 ---
 
@@ -23,7 +23,9 @@ consume these constants.
 | `BG_HEADER` | `#0D1018` | accordion header rows |
 | `BG_INSET` | `#0A0E16` | readout pills, badges, dropdown field, graph canvas backing |
 | `BG_INSET_HOT` | `#1A1E2A` | hover fill for inset controls (preset dropdown, menu rows) |
+| `BG_INSET_PRESSED` | `#102232` | held (pointer-down) fill for inset controls |
 | `BG_HEADER_HOT` | `#121621` | hover fill for accordion header rows |
+| `BG_HEADER_PRESSED` | `#0E1E2D` | held (pointer-down) fill for accordion header rows |
 | `BG_GRAPH` | `#06090F` | spectrum plotting area |
 | `NEON_BORDER` | `#1E3A4D` | HUD surface / accordion edge, badges, toggles |
 | `BORDER_DIVIDER` | `#161B29` | vertical rules between rack columns, menu divider |
@@ -66,18 +68,25 @@ egui has no tracking by default, which made 8–10 pt capitals read as a solid b
 - Neon tokens: `NEON_BORDER`, `HUD_GLOW_WASH/LIP/INSET`, `TITLE_GLOW_ALPHA/RADIUS`,
   `GLOW_WIDE/TIGHT_ALPHA`, `GLOW_SPREAD`, `BRACKET_LEN/WIDTH/INSET`,
   `SCANLINE_TINT/GAP`, `FOOTER_TICK_LEN`, `PLOT_GRID/PLOT_ZERO/FREQ_LABEL_BG`,
-  `HANDLE_BLOOM_R/ALPHA`, plus the `KNOB_*` set.
+  `HANDLE_BLOOM_R/ALPHA`, plus the `KNOB_*` set (`KNOB_HOT_GAIN` for hover/drag,
+  `KNOB_PRESSED_GAIN` for a held press).
 - Neon helpers: `glow_stroke` (two halos + core), `vertical_gradient` (4-vertex mesh),
   `corner_brackets`, `scanlines`, `hud_surface_with_radius` / `hud_surface` (border +
   glow wash + accent lip + brackets; strokes use `StrokeKind::Inside` so the painter's
   own rect clip cannot halve the edge), `seam_blend` (hides the double stroke where an
   open accordion body meets its header), `glow_text` (wordmark bloom), `apply_visuals`
   (maps egui's stock styles for `TextEdit`, scroll bars and tooltips onto the palette;
-  forces the dark theme; called once from `build()`).
-- `paint_text()` — paints styled text at an exact position via pre-laid-out galley
+  forces the dark theme; called once from `build()`). The scroll bar is **solid** rather
+  than floating, so when a short host window makes it appear it reserves its gutter
+  instead of covering the footer version / IMPORT edge.
+- `paint_text()` - paints styled text at an exact position via pre-laid-out galley
   (workaround: `Painter::text` can't style) and **returns the painted `Rect`**, so callers
   can attach a chevron/underline to the real text width instead of guessing.
-- `chevron()` — vector triangle disclosure arrows (egui default fonts lack `▸`/`▾`).
+- `paint_text_truncated()` - same, but single-line with an ellipsis at a maximum width;
+  used for user-supplied preset names in the dropdown and list.
+- `state_color(rest, hot, held, hovered, down)` - the rest / hover / pointer-down colour
+  for a painted control (each step one shade brighter); used by every pressed-state widget.
+- `chevron()` - vector triangle disclosure arrows (egui default fonts lack `▸`/`▾`).
 
 ## Widgets (`widgets/`)
 
@@ -89,6 +98,10 @@ Layout metrics (pub consts): `KNOB_SIZE 76`, `SLIDER_ROW_H 22`, `HEADER_H 30`,
 `ROW_PITCH 26`, `HEADING_H 18`, `COLUMN_GAP 26`, `BAND_CARD_H 168`.
 
 ### Primitives (all draw into explicitly allocated `Rect`s)
+
+Every painted control has an **instant pointer-down state** (one step darker/more
+saturated than hover, no easing, no geometry or hit-area change): knob rim + arc glow,
+value-pill border, slider fill/handle halo, mini toggle, `toggle_in` and accordion header.
 
 | Widget | Behaviour (verified) |
 |---|---|

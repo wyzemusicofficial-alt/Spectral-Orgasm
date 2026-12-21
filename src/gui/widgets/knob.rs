@@ -62,16 +62,18 @@ pub fn knob(
         norm = next;
     }
 
+    let hot = response.hovered() || response.dragged();
     draw_knob_body(
         ui,
         rect,
         norm,
         accent,
-        response.hovered() || response.dragged(),
+        hot,
+        response.is_pointer_button_down_on(),
     );
 }
 
-fn draw_knob_body(ui: &Ui, rect: Rect, norm: f32, accent: Color32, hovered: bool) {
+fn draw_knob_body(ui: &Ui, rect: Rect, norm: f32, accent: Color32, hovered: bool, pressed: bool) {
     let painter = ui.painter_at(rect);
     let center = rect.center();
     let radius = (rect.width().min(rect.height()) * 0.5 - 2.0).max(6.0);
@@ -96,19 +98,15 @@ fn draw_knob_body(ui: &Ui, rect: Rect, norm: f32, accent: Color32, hovered: bool
     }
     painter.add(egui::Shape::mesh(glass));
 
-    // 2. Rim. Hover / drag lights it in the band colour instead of adding a second box.
-    painter.circle_stroke(
-        center,
-        radius,
-        egui::Stroke::new(
-            1.0,
-            if hovered {
-                accent.linear_multiply(0.55)
-            } else {
-                th::KNOB_RIM
-            },
-        ),
+    // 2. Rim. Hover / drag lights it in the band colour; a held press brightens it further.
+    let rim = th::state_color(
+        th::KNOB_RIM,
+        accent.linear_multiply(0.55),
+        accent.linear_multiply(0.8),
+        hovered,
+        pressed,
     );
+    painter.circle_stroke(center, radius, egui::Stroke::new(1.0, rim));
 
     // 3. Fine tick ring. Every fifth tick is longer and brighter (0 / 25 / 50 / 75 / 100 %).
     let tick_outer = radius - th::KNOB_TICK_INSET;
@@ -148,7 +146,13 @@ fn draw_knob_body(ui: &Ui, rect: Rect, norm: f32, accent: Color32, hovered: bool
     );
 
     if (angle - a_min).abs() > 0.01 {
-        let gain = if hovered { th::KNOB_HOT_GAIN } else { 1.0 };
+        let gain = if pressed {
+            th::KNOB_PRESSED_GAIN
+        } else if hovered {
+            th::KNOB_HOT_GAIN
+        } else {
+            1.0
+        };
         for (alpha, step) in [
             (th::KNOB_ARC_GLOW_WIDE, th::KNOB_ARC_GLOW_STEP * 2.0),
             (th::KNOB_ARC_GLOW_MID, th::KNOB_ARC_GLOW_STEP),

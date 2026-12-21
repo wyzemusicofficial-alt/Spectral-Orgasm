@@ -2,13 +2,13 @@
 title: Project Status
 role: status
 verification: verified
-verified_on: 2026-12-20
+verified_on: 2026-12-21
 sources: [Cargo.toml, src/lib.rs, src/dsp/, src/dsp/band.rs, src/gui/, src/gui/settings.rs, src/presets.rs, target/release/, target/bundled/, benches/dsp_benchmarks.rs]
 ---
 
 # Project Status
 
-Snapshot of what exists in the repository, verified against source on **2026-12-20**.
+Snapshot of what exists in the repository, verified against source on **2026-12-21**.
 Update this note whenever the implementation meaningfully changes.
 
 > **Phase 0 DSP correctness - 2026-12-18 (branch `gui-neon`, owner SOUND A / PRESET P1 /
@@ -91,6 +91,21 @@ Update this note whenever the implementation meaningfully changes.
 > `installer_output/Spectral Orgasm Setup.exe` was rebuilt (4,237,070 B, 23:05:38) and the
 > `.zip` refreshed with it. Manual FL Studio 26 retest of this refactor build: **PASS** for
 > both VST3 and CLAP — both work with no issues, including preset IMPORT.
+>
+> **Remediation Phase 6 - 2026-12-21.** UI polish + runtime verification: every painted
+> control (knob, value pill, slider, mini toggle, `toggle_in`, accordion header) now has
+> an instant pointer-down paint state one step darker/more saturated than hover (no
+> animation, no geometry/hit-area change). Preview-harness runtime checks
+> (`MANUAL_TESTS.md`) confirmed the gain `-inf` badge, slider click/drag/double-click,
+> 200 % zoom + ScrollArea reaching the footer, and hover/pressed/disabled visuals at
+> 100 %/150 %, and found two defects that are fixed here: long preset names now ellipsize
+> inside the dropdown/list (`theme::paint_text_truncated`) instead of spilling over
+> neighbouring controls, and the scroll bar is now solid so it reserves a gutter instead
+> of covering the footer version / IMPORT edge when a host clamps the window height.
+> `cargo fmt` and clippy clean; `cargo test`: **77 passed / 0 failed / 3 ignored**; golden
+> hashes untouched. Bundle rebuilt `2026-12-21T03:20:28Z` (7,764,208 B; CLAP and VST3
+> byte-identical, SHA-256 `C78B8B874F3764E3…`). Interactive FL Studio pass on this build
+> remains **UNVERIFIED** (owner).
 
 > **Hardening update - 2026-12-10 (branch `hardening`).** The editor-reopen panic was
 > refuted: nice-plug 0.3 calls `Plugin::editor()` once at construction and reuses the

@@ -2,7 +2,7 @@
 title: UI Overview
 role: ui
 verification: verified
-verified_on: 2026-12-20
+verified_on: 2026-12-21
 sources: [src/gui/mod.rs, src/gui/widgets/, src/gui/settings.rs, src/gui/preset_bar.rs, src/gui/scale_menu.rs, src/lib.rs, src/bin/preview.rs]
 ---
 
@@ -108,8 +108,15 @@ painter clip cannot halve the border.
 - No **global** bypass button in the UI (host bypass or Mix 0 % play that role). Each
   band card has a **B** chip for per-band bypass and an **S** chip for non-exclusive
   solo ([[ADR-0010 Per-Band Solo and Bypass Routing]]).
-- The 12 per-band envelope multipliers have **no UI** (host automation only).
-- No dark/light toggle — theme constants only.
+- The 12 per-band envelope multipliers have **no UI** (host automation only); they stay
+  host-only until the Phase 8 proposal exposes them.
+- No dark/light toggle - theme constants only.
+- Painted controls have an instant pointer-down state (no animation); disabled buttons
+  (e.g. DELETE with no selection) do not react to hover or press.
+- Long preset names are ellipsized inside the 170 px dropdown/list field, and the preset
+  name `TextEdit` scrolls/clips within its own rect. At 200 % the **solid** scroll bar
+  reserves a gutter, so the ScrollArea reaches the footer without covering the version
+  text or the IMPORT edge.
 
 ## Development without a DAW
 

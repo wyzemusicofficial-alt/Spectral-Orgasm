@@ -71,6 +71,41 @@ imply any of these pass.
       CLAP + VST3 load and version 0.1.0. Not run by the agent: the installer requires
       admin rights and no host/DAW is available.
 
+## GUI runtime checks - preview harness (2026-12-21)
+
+**Not a DAW run.** `cargo build --release --bin preview`, editor in its own window at
+1180x820 (100 %), synthetic spectrum fed through the ring buffer. Screenshots and synthetic
+pointer/keyboard input were driven against the live window. The bundle was rebuilt after
+these checks (see [[Project Status]]).
+
+- [x] PASS: Gain In/Out at minimum show the `-inf` badge in the editor (In dragged to the
+      bottom; badge read `-inf`).
+- [x] PASS: Slider track single click jumps to the pointer (In clicked at ~25 % read
+      `-11.96 dB`); drag to minimum works; double-click resets to `0.00` with the handle
+      back at centre.
+- [x] PASS: 200 % zoom via the title menu: window requested 2360x1421 px (height clamped
+      by the OS on a 1440p screen); the ScrollArea scrolls to the footer
+      (`DRAG TO ADJUST ...` + version) with no clipped widgets. The preset dropdown hit
+      area still works at 200 % (opened by clicking the scaled position).
+- [x] PASS: A 67-character preset name is ellipsized inside the 170 px dropdown/list
+      field; a 60-character name typed into the preset name field scrolls/clips inside its
+      own rect and does not overlap SAVE/DELETE. (Before the Phase 6 fix the list row and
+      selected name ran across the band header and the wordmark.)
+- [x] PASS: Hover / pressed / disabled visuals read clearly at 100 % and 150 %: knob
+      rim+arc, pill border, slider fill+handle halo, mini toggle, `toggle_in` and
+      accordion header all change on pointer-down; disabled DELETE does not react to
+      hover or press.
+- [x] PASS (qualitative): analyzer updates on the synthetic signal (two captures 500 ms
+      apart differ across the plot). Preview CPU was ~48 % of one core (release build,
+      110 MB working set) with the synthetic FFT + 60 Hz repaint; this is a preview-harness
+      figure, not a host/audio measurement. Do not change the 16 ms cadence without
+      profiling a representative host.
+- [ ] **UNVERIFIED (owner):** interactive FL Studio pass on the Phase 6 build: audio
+      listening, host-driven 200 % resize, and the editor `-inf` badge on the final
+      bundle.
+- [ ] **UNVERIFIED:** pressed states under a non-100 % system DPI (only preview zoom at
+      100 % / 150 % / 200 % was exercised).
+
 ## 1. Editor lifecycle (A1)
 
 - [x] PASS: Open the plugin in a host, close the editor, reopen it 3x. No panic, no blank window.
@@ -132,9 +167,9 @@ the corresponding DSP paths but cannot establish host/listening behaviour.
 - [x] PASS: In/Out dragged to bottom is silent; dragging down and up on playing audio
       produced no clicks; entering `-inf` in the host parameter text field worked; save,
       close and reopen kept In/Out silent.
-- [ ] **UNVERIFIED:** Plugin editor badge displays `-inf` at the gain minimum. The tested
-      build `3b7e950` predates the badge fix (`03af6b9`, current bundle manual retest
-      pending).
+- [x] PASS (preview harness, 2026-12-21): Plugin editor badge displays `-inf` at the gain
+      minimum. Host FL Studio retest of the badge on the current bundle still not recorded
+      (see the GUI runtime checks above).
 - [x] PASS: Automate gains, Mix, crossovers and Web on a sustained tone and on transients;
       live playback matched offline bounce at buffer 2048, no glitches reported.
 - [ ] **UNVERIFIED:** 64-sample and 512-sample buffer runs from the original checklist

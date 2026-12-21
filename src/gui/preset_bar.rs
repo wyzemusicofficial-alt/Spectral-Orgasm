@@ -160,11 +160,12 @@ impl PresetBarState {
             egui::Stroke::new(1.0, dropdown_border),
             egui::StrokeKind::Middle,
         );
-        th::paint_text(
+        th::paint_text_truncated(
             ui,
             &painter,
             dropdown_rect.center(),
             egui::Align2::CENTER_CENTER,
+            dropdown_w - 12.0,
             egui::RichText::new(&selected_name)
                 .size(th::FONT_BODY)
                 .color(if manager.is_none() {
@@ -244,11 +245,12 @@ impl PresetBarState {
                         self.dropdown_open = false;
                     }
                 }
-                th::paint_text(
+                th::paint_text_truncated(
                     ui,
                     &list_painter,
                     Pos2::new(item_rect.left() + 6.0, item_rect.center().y),
                     egui::Align2::LEFT_CENTER,
+                    dropdown_w - 12.0,
                     egui::RichText::new(&info.name)
                         .size(th::FONT_LABEL)
                         .color(th::TEXT_PRIMARY),

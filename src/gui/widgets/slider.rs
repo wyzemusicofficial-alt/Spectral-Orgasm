@@ -74,6 +74,8 @@ pub fn slider(
 
     let norm = config.param.range().normalize(config.param.value());
 
+    let pressed = response.is_pointer_button_down_on();
+
     // Track bed.
     painter.rect_filled(
         Rect::from_min_max(
@@ -93,7 +95,7 @@ pub fn slider(
             Pos2::new(handle_x, cy + 4.0),
         ),
         4.0,
-        accent.linear_multiply(0.08),
+        accent.linear_multiply(if pressed { 0.12 } else { 0.08 }),
     );
     painter.rect_filled(
         Rect::from_min_max(
@@ -101,7 +103,7 @@ pub fn slider(
             Pos2::new(handle_x, cy + 2.5),
         ),
         CornerRadius::same(th::HUD_RADIUS),
-        accent.linear_multiply(0.55),
+        accent.linear_multiply(if pressed { 0.75 } else { 0.55 }),
     );
 
     // Handle.
@@ -110,7 +112,13 @@ pub fn slider(
     painter.circle_filled(
         handle,
         7.0,
-        accent.linear_multiply(if hot { 0.25 } else { 0.1 }),
+        th::state_color(
+            accent.linear_multiply(0.1),
+            accent.linear_multiply(0.25),
+            accent.linear_multiply(0.36),
+            hot,
+            pressed,
+        ),
     );
     painter.circle_filled(
         handle,

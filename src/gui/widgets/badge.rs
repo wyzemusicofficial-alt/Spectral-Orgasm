@@ -52,10 +52,12 @@ pub fn value_pill(
         set_normalized(setter, param, drag_norm(ui, &response, current));
     }
 
-    let border = if response.hovered() || response.dragged() {
-        accent.linear_multiply(0.55)
-    } else {
-        accent.linear_multiply(0.25)
-    };
+    let border = th::state_color(
+        accent.linear_multiply(0.25),
+        accent.linear_multiply(0.55),
+        accent.linear_multiply(0.8),
+        response.hovered() || response.dragged(),
+        response.is_pointer_button_down_on(),
+    );
     paint_badge(ui, rect, text, border);
 }
