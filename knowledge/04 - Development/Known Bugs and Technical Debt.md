@@ -4,7 +4,7 @@ role: development
 verification: verified
 verified_on: 2026-12-21
 status: open
-sources: [src/lib.rs, src/gui/mod.rs, src/gui/settings.rs, src/spectrum.rs, src/dsp/combfilter.rs, src/dsp/chain.rs, src/dsp/biquad.rs, src/dsp/crossover.rs, src/params.rs, src/presets.rs, benches/dsp_benchmarks.rs, repo-root files]
+sources: [src/lib.rs, src/gui/mod.rs, src/gui/settings.rs, src/spectrum.rs, src/dsp/combfilter.rs, src/dsp/chain.rs, src/dsp/biquad.rs, src/dsp/crossover.rs, src/params.rs, src/presets/, benches/dsp_benchmarks.rs, repo-root files]
 ---
 
 # Known Bugs and Technical Debt
@@ -207,7 +207,10 @@ Branch `gui-neon`; evidence in `PROGRESS.md` and
 - Reautomation zipper on crossover sweeps (coefficients update instantly per block, no
   morph) — T7 measured bounded neutral Mix/gain steps and low-split ring-down, but audible
   zipper is still unverified in a DAW. See [[Three-Band Crossover]].
-- Inter-sample overs after the ±2.0 hard clamp at low buffer rates — unmeasured.
+- Inter-sample overs after the ±2.0 hard clamp at low buffer rates — unmeasured. The
+  opt-in soft-knee clip is also sample-peak only (no true-peak oversampling) and its
+  harmonic/aliasing trade-off has not been auditioned in a host on the Phase 7 build
+  (interactive owner pass UNVERIFIED).
 - Mono instances leave the right `ChannelProcessor` allocated-but-idle — wasteful only;
   no functional issue found.
 

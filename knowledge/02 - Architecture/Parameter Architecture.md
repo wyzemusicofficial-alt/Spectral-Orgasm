@@ -2,24 +2,24 @@
 title: Parameter Architecture
 role: architecture
 verification: verified
-verified_on: 2026-12-20
-sources: [src/params.rs, src/lib.rs, src/presets.rs, src/dsp/chain.rs, src/dsp/band.rs]
+verified_on: 2026-12-21
+sources: [src/params.rs, src/lib.rs, src/presets/, src/dsp/chain.rs, src/dsp/band.rs]
 ---
 
 # Parameter Architecture
 
 All host parameters of `SpectralOrgasmParams` (`src/params.rs`, `#[derive(Params)]`),
-as verified 2026-12-18. **47 parameters total: 37 `FloatParam` + 10 `BoolParam`.**
+as verified 2026-12-21. **51 parameters total: 40 `FloatParam` + 11 `BoolParam`.**
 
 Conventions (verified):
 - **IDs** are snake_case strings (`#[id = "low_freq"]`) — stable identifiers used by host
-  automation **and** as JSON keys in presets (`src/presets.rs`). Changing an ID breaks
+  automation **and** as JSON keys in presets (`src/presets/`). Changing an ID breaks
   both existing sessions and saved presets.
 - **Smoothers**: `SmoothingStyle::Linear(ms)` for dB/% values, `Logarithmic(ms)` for
   frequency/time/delay/mult values (strictly-positive ranges). The smoother value is what
   `process()` reads via `FloatParam::value()`.
 - Helper builders at the bottom of `params.rs`: `db_param`, `gain_db_param`, `delay_param`,
-  `feedback_param`, `mix_percent_param`, `envelope_mult_param`.
+  `feedback_param`, `mix_percent_param`, `envelope_mult_param`, `clip_db_param`.
 
 ## Crossover (2 float)
 
@@ -105,12 +105,26 @@ as **S / B chips** in each band-card header (`src/gui/widgets/toggles.rs::mini_t
 
 (High band defaults to the shortest delay — 1.5 ms — low the longest — 5.0 ms.)
 
-## Expert toggles (2 bool)
+## Expert stage toggles (2 bool)
 
 | ID | Default | Effect |
 |---|---|---|
-| `safety_clip` | false | hard-clamp ±1 fs after output gain |
+| `safety_clip` | false | master enable for the safety clip stage after output gain (hard ±1 fs by default; soft curve when `clip_soft` is on) |
 | `dc_blocker` | false | ~20 Hz one-pole DC blocker before the crossover |
+
+## Safety clip curve (4) — read only while `safety_clip` is on
+
+| ID | Label | Default | Range | Smoothing | Unit |
+|---|---|---|---|---|---|
+| `clip_soft` | Soft Clip | false (bool) | off / on | raw flag | — |
+| `clip_threshold` | Clip Threshold | 0.0 | −36…0 dBFS | Linear 5 ms | dB |
+| `clip_knee` | Clip Knee | 0.0 | 0…12 dB | Linear 5 ms | dB |
+| `clip_ceiling` | Clip Ceiling | 0.0 | −36…0 dBFS | Linear 5 ms | dB |
+
+The three dB fields use `clip_db_param` (`value_formatter(1)`), matching host text
+round-trip. With `clip_soft` off, or `clip_knee == 0`, the stage is the original hard
+`clamp(-1, 1)` at defaults. `src/lib.rs` converts the dB values to a `ClipParams`
+snapshot once per block ([[ADR-0013 Soft Clip Limiter Stage]]).
 
 ## Consumption rules (verified in `src/lib.rs` / `src/dsp/chain.rs`)
 
@@ -123,19 +137,22 @@ as **S / B chips** in each band-card header (`src/gui/widgets/toggles.rs::mini_t
 - Bool flags are read raw (they switch stages that are then applied per sample). The
   solo/bypass flags are snapshotted per block and then ramped per sample in
   `ChannelProcessor`; Web mode uses a 10 ms fade in `ChannelProcessor`; In/Out gain changes
-  use the shared 10 ms `GainRamp` in `SpectralProcessor`.
+  use the shared 10 ms `GainRamp` in `SpectralProcessor`. The four `clip_*` values are
+  converted to linear form (`ClipParams::from_db`) at snapshot time; the per-sample curve
+  is memoryless and receives the already-finite post-gain sample.
 - The GUI never writes parameters directly: widgets go through
   `ParamSetter::begin_set_parameter` / `set_parameter` / `end_set_parameter`
   (host stays in the loop for automation/undo) — see [[Theme and Widgets]].
 
 ## Preset serialization
 
-Every one of the 47 IDs is written into JSON presets (`Preset::from_params`) and applied
+Every one of the 51 IDs is written into JSON presets (`Preset::from_params`) and applied
 back by ID (`Preset::apply`). Under P1 (2026-12-18), `apply` first restores every declared
 factory default and then overlays typed keys present in the preset — so omitted keys never
-retain stale host values and `PRESET_VERSION` stays 1. The built-in **"Clean"** preset is
-generated from a fresh `SpectralOrgasmParams::default()` — so defaults documented here are
-what "Clean" restores.
+retain stale host values and `PRESET_VERSION` stays 1. Old 41-key v1 presets restore the
+solo/bypass and `clip_*` defaults. The built-in **"Clean"** preset is generated from a
+fresh `SpectralOrgasmParams::default()` — so defaults documented here are what "Clean"
+restores.
 
 ## Related
 

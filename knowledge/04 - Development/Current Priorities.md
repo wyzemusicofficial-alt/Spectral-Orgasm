@@ -2,7 +2,7 @@
 title: Current Priorities
 role: development
 verification: derived
-verified_on: 2026-11-10
+verified_on: 2026-12-21
 sources: [PROMPT_FOR_NEXT_AGENT.md, gui_redesign2.md, target/, installer_output/, src/, benches/dsp_benchmarks.rs]
 ---
 
@@ -56,6 +56,18 @@ sources: [PROMPT_FOR_NEXT_AGENT.md, gui_redesign2.md, target/, installer_output/
 > runtime checks in `MANUAL_TESTS.md`; fmt/clippy clean, **77 passed / 0 failed / 3
 > ignored**, golden hashes unchanged, bundle rebuilt (7,764,208 B). The interactive FL
 > Studio pass on the Phase 6 build is still **UNVERIFIED** (owner).
+>
+> **Remediation Phase 7 - 2026-12-21 (Proposal 03 soft clip/limiter).** Added an opt-in
+> memoryless soft-knee safety clip behind `safety_clip`: 4 parameters
+> (`clip_soft`, `clip_threshold`, `clip_knee`, `clip_ceiling`) bring the total to
+> **51 (40 float + 11 bool)**; hard clamp / knee 0 stays bit-identical and golden hashes
+> are unchanged. Advanced panel row 2 exposes Soft Clip + Threshold/Knee/Ceiling, disabled
+> while Safety Clip is off. Presets write the 4 keys and old 41-key v1 presets load with
+> clip defaults; `src/presets.rs` split into `src/presets/{mod,format,manager}.rs`.
+> `cargo fmt`/clippy clean, **82 passed / 0 failed / 3 ignored**, preview verified at
+> 100 %/150 %, bundle rebuilt `2026-12-21T03:57:59Z` (7,778,816 B, SHA-256
+> `8F958AB22B4863E6…`). See [[ADR-0013 Soft Clip Limiter Stage]]; the interactive FL
+> Studio pass on this build remains **UNVERIFIED** (owner).
 
 **How this list was derived:** repo evidence (pending task files, built artifacts,
 recent prompt documents, missing infrastructure). It is `derived`, not an owner-authored

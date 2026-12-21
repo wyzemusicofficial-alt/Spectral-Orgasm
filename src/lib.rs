@@ -20,7 +20,7 @@ use nice_plug_egui::{
 };
 use rtrb::RingBuffer;
 
-use dsp::chain::{BandValues, CombParams, ProcessingValues, SpectralProcessor};
+use dsp::chain::{BandValues, ClipParams, CombParams, ProcessingValues, SpectralProcessor};
 
 /// Initial logical window size for the editor (layout is designed for this at 100 %).
 const WINDOW_SIZE: LogicalSize<f32> = LogicalSize::new(gui::BASE_WIDTH, gui::BASE_HEIGHT);
@@ -196,6 +196,12 @@ impl Plugin for SpectralOrgasm {
             delta: self.params.delta.value(),
             safety_clip: self.params.safety_clip.value(),
             dc_blocker: self.params.dc_blocker.value(),
+            clip: ClipParams::from_db(
+                self.params.clip_soft.value(),
+                self.params.clip_threshold.value(),
+                self.params.clip_knee.value(),
+                self.params.clip_ceiling.value(),
+            ),
             solo: [
                 self.params.low_solo.value(),
                 self.params.mid_solo.value(),

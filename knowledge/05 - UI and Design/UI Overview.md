@@ -58,7 +58,9 @@ and [[GUI Architecture]] for host integration.
                        | MODES (WEB toggle, Δ toggle + explanatory captions)
 5.  accordion        — "WEB MODE CONTROLS" (teal): 3 columns LOW/MID/HIGH comb
                        Delay/Feedback/Mix sliders — only when web_open
-6.  accordion        — "ADVANCED" (cyan): SAFETY CLIP + DC BLOCKER toggles — when open
+6.  accordion        — "ADVANCED" (cyan): row 1 SAFETY CLIP + DC BLOCKER toggles; row 2
+                       SOFT CLIP toggle + Threshold / Knee / Ceiling sliders (disabled and
+                       dimmed while SAFETY CLIP is off) — when open
 7.  footer           — neon hairline rule + accent tick, then "DRAG TO ADJUST •
                        DOUBLE-CLICK TO RESET • SHIFT FOR FINE TUNE • DRAG CORNER TO
                        SCALE" + "v0.1.0"
@@ -112,7 +114,9 @@ painter clip cannot halve the border.
   host-only until the Phase 8 proposal exposes them.
 - No dark/light toggle - theme constants only.
 - Painted controls have an instant pointer-down state (no animation); disabled buttons
-  (e.g. DELETE with no selection) do not react to hover or press.
+  (e.g. DELETE with no selection) and the Advanced row-2 clip controls while SAFETY CLIP is
+  off are dimmed and ignore pointer hover/press/click (`enabled: bool` on `toggle_in` and
+  `SliderConfig`, `Sense::hover()`).
 - Long preset names are ellipsized inside the 170 px dropdown/list field, and the preset
   name `TextEdit` scrolls/clips within its own rect. At 200 % the **solid** scroll bar
   reserves a gutter, so the ScrollArea reaches the footer without covering the version

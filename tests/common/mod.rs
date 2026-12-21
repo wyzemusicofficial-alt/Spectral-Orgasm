@@ -10,7 +10,9 @@
 
 use std::f64::consts::PI;
 
-use spectral_orgasm::dsp::chain::{BandValues, CombParams, ProcessingValues, SpectralProcessor};
+use spectral_orgasm::dsp::chain::{
+    BandValues, ClipParams, CombParams, ProcessingValues, SpectralProcessor,
+};
 
 pub const SR: f32 = 48_000.0;
 
@@ -42,6 +44,7 @@ pub fn base_values() -> ProcessingValues {
         delta: false,
         safety_clip: false,
         dc_blocker: false,
+        clip: ClipParams::default(),
         solo: [false; 3],
         bypass: [false; 3],
     }

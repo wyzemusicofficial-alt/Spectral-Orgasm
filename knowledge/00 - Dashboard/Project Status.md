@@ -3,7 +3,7 @@ title: Project Status
 role: status
 verification: verified
 verified_on: 2026-12-21
-sources: [Cargo.toml, src/lib.rs, src/dsp/, src/dsp/band.rs, src/gui/, src/gui/settings.rs, src/presets.rs, target/release/, target/bundled/, benches/dsp_benchmarks.rs]
+sources: [Cargo.toml, src/lib.rs, src/dsp/, src/dsp/band.rs, src/gui/, src/gui/settings.rs, src/presets/, target/release/, target/bundled/, benches/dsp_benchmarks.rs]
 ---
 
 # Project Status
@@ -106,6 +106,29 @@ Update this note whenever the implementation meaningfully changes.
 > hashes untouched. Bundle rebuilt `2026-12-21T03:20:28Z` (7,764,208 B; CLAP and VST3
 > byte-identical, SHA-256 `C78B8B874F3764E3…`). Interactive FL Studio pass on this build
 > remains **UNVERIFIED** (owner).
+>
+> **Remediation Phase 7 - 2026-12-21 (Proposal 03 soft clip/limiter).** Opt-in memoryless
+> soft-knee safety clip behind `safety_clip`: 4 new params (`clip_soft` bool default false;
+> `clip_threshold` −36…0 dBFS, `clip_knee` 0…12 dB, `clip_ceiling` −36…0 dBFS, all default
+> 0.0, linear 5 ms smoothing) → **51 parameters (40 float + 11 bool)**. `ClipParams::from_db`
+> snapshots per block; `safety_clip_sample` in `finalize_sample` keeps the old hard clamp
+> bit-exact when `clip_soft` is off / knee 0 / `ceiling <= lo`, soft branch passes samples
+> ≤ `lo` through unchanged and saturates monotonically to `ceiling` with one division
+> (no per-sample `powf`/logs/tables, allocation-free/lock-free). GUI Advanced body grows
+> 24 → 64 px: row 1 keeps SAFETY CLIP + DC BLOCKER positions; row 2 adds SOFT CLIP and
+> Threshold/Knee/Ceiling sliders, disabled/dimmed/non-interactive while SAFETY CLIP is off
+> (`enabled` flag on `toggle_in`/`SliderConfig`). Presets write the 4 new keys; old 41-key
+> v1 preset still loads with clip defaults; `src/presets.rs` split into
+> `src/presets/{mod,format,manager}.rs` with unchanged crate exports. Golden hashes
+> unchanged; new transfer/bounds/monotonicity/bit-equivalence tests, robustness matrices
+> with soft on, rt_alloc soft-path coverage and `full_process_stereo_sample_soft_clip`
+> bench (307.89 ns hard vs 301.98 ns soft, criterion). `cargo fmt`/clippy clean;
+> `cargo test`: **82 passed / 0 failed / 3 ignored**; preview harness verified at 100 % and
+> 150 % (disabled row 2 ignores clicks, enabling SAFETY CLIP brightens, SOFT CLIP toggles,
+> sliders move). See [[ADR-0013 Soft Clip Limiter Stage]]. Bundle rebuilt
+> `2026-12-21T03:57:59Z` (7,778,816 B; CLAP and VST3 byte-identical, SHA-256
+> `8F958AB22B4863E6…`). Interactive FL Studio pass on this build remains **UNVERIFIED**
+> (owner).
 
 > **Hardening update - 2026-12-10 (branch `hardening`).** The editor-reopen panic was
 > refuted: nice-plug 0.3 calls `Plugin::editor()` once at construction and reuses the
@@ -150,28 +173,32 @@ Update this note whenever the implementation meaningfully changes.
   all-pass, D5) → per-band dual-envelope transient shaper + band gain → optional per-band
   comb filters ("Web mode", 10 ms toggle fade + one-time buffer clear, D2) → per-band
   solo/bypass router → wet/raw-reference mix (or Delta; reference = ordered raw band sum,
-  D4) → output gain ramp → optional safety clip → final ±2.0 clamp. See
-  [[Audio Signal Flow]].
+  D4) → output gain ramp → optional safety clip (hard clamp default, or memoryless
+  soft-knee curve via `clip_soft`, [[ADR-0013 Soft Clip Limiter Stage]]) → final ±2.0
+  clamp. See [[Audio Signal Flow]].
 - **Hot-path optimization (2026-11-10, output-identical):** `TransientProcessor` caches
   the dB→linear gains instead of calling `powf` per sample; `CombFilter` advances its
   write pointer with increment + compare instead of a runtime-divisor integer modulo.
   Bench (corrected methodology) puts the full stereo sample at **463 ns ≈ 2 % of a core
   at 44.1 kHz**, with the removed conversion estimated at ≈ 28 % of that path
   ([[Benchmarks]]). Tests green and bundle rebuilt after the change.
-- **47 host parameters** (`src/params.rs`): crossovers, per-band Attack/Sustain/Gain,
+- **51 host parameters** (`src/params.rs`): crossovers, per-band Attack/Sustain/Gain,
   envelope base times + 12 per-band multipliers, in/out gain, mix, Web mode, Delta,
-  3×3 comb controls, per-band Solo/Bypass, Safety Clip, DC Blocker.
-  See [[Parameter Architecture]].
+  3×3 comb controls, per-band Solo/Bypass, Safety Clip, DC Blocker, and the clip curve
+  (`clip_soft`, `clip_threshold`, `clip_knee`, `clip_ceiling`). See
+  [[Parameter Architecture]].
 - **GUI** (`src/gui/`): custom `egui` editor with header + preset bar, three band cards
   (each with S / B audition chips), integrated spectrum/crossover analyzer with draggable
-  handles, utility rack, collapsible Web-mode and Advanced sections. Clicking the title
+  handles, utility rack, collapsible Web-mode and Advanced sections (Advanced row 2 holds
+  Soft Clip + Threshold/Knee/Ceiling, disabled while Safety Clip is off). Clicking the title
   opens a **GUI-scale menu** (50–200 %, "Set N% as default"); the bottom-right **corner
   grip** scales continuously. See [[UI Overview]] and [[ADR-0007 GUI Scale via Zoom Factor]].
 - **Spectrum** (`src/spectrum.rs`): FFT-2048 Hann-windowed `realfft` analyzer fed by a
   lock-free `rtrb` ring buffer; runs on the GUI thread only. The rolling window is a
   fixed `[f32; 2048]` ring (no per-sample front removal or reallocation).
-- **Presets** (`src/presets.rs`): JSON presets (save/load/delete/import, versioned `v1`,
-  built-in "Clean" seeded into the platform data dir). Import runs the `rfd` native file
+- **Presets** (`src/presets/`: `mod.rs`, `format.rs`, `manager.rs`): JSON presets
+  (save/load/delete/import, versioned `v1`, built-in "Clean" seeded into the platform data
+  dir; old/partial presets reset omitted keys to defaults). Import runs the `rfd` native file
   dialog on a background thread and applies the result on the GUI thread (2026-12-20 fix
   for an FL Studio 26 host crash / UI deadlock when the modal dialog was opened inside the
   editor callback).
@@ -183,15 +210,17 @@ Update this note whenever the implementation meaningfully changes.
 - **Build pipeline**: `xtask` bundler (`cargo xtask bundle` / `bundle-macos`), Inno Setup
   `installer.iss`, GitHub Actions workflow for macOS CLAP. See [[Build Guide]].
 - **Tests & benches**: inline `#[cfg(test)]` modules in `transientshaper`, `combfilter`,
-  `biquad`, `params`, `presets`, `gui::widgets`, `gui::settings`, `gui::analyzer`, `spectrum`,
+  `biquad`, `chain`, `params`, `presets` (`format`/`manager`), `gui::widgets`,
+  `gui::settings`, `gui::analyzer`, `spectrum`,
   plus integration tests `tests/dsp_recovery.rs`, `tests/dsp_web_transitions.rs`,
   `tests/dsp_crossover_sum.rs`, `tests/dsp_gain_ramp.rs`, `tests/dsp_block_invariance.rs`,
   `tests/dsp_automation.rs` (shared helpers `tests/common/mod.rs`), `tests/golden_dsp.rs`,
-  `tests/rt_alloc.rs`, `tests/robustness.rs` - **77 passing tests** (`cargo test`,
-  2026-12-20; 3 ignored generators/sweep). Criterion bench
+  `tests/rt_alloc.rs`, `tests/robustness.rs` - **82 passing tests** (`cargo test`,
+  2026-12-21; 3 ignored generators/sweep). Criterion bench
   `benches/dsp_benchmarks.rs` includes the original 7 cases plus Phase 0 corrected-path
-  cases (`mix50`, `mix0`, `delta`, `gain_muted`, `gain_ramp`, `block512_web_toggle`);
-  baseline in `docs/bench_after.md` / `docs/bench_baseline.md`. See [[Testing Overview]].
+  cases (`mix50`, `mix0`, `delta`, `gain_muted`, `gain_ramp`, `block512_web_toggle`) and
+  `full_process_stereo_sample_soft_clip`; baseline in `docs/bench_after.md` /
+  `docs/bench_baseline.md`. See [[Testing Overview]].
 
 ## 📦 Build artifacts observed in repo (derived)
 

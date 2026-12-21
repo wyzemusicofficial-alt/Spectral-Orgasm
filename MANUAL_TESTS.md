@@ -106,6 +106,27 @@ these checks (see [[Project Status]]).
 - [ ] **UNVERIFIED:** pressed states under a non-100 % system DPI (only preview zoom at
       100 % / 150 % / 200 % was exercised).
 
+## Soft-clip GUI checks - preview harness (2026-12-21)
+
+**Not a DAW run.** Release `preview.exe` rebuilt after Phase 7; synthetic spectrum only.
+Checked at **100 %** (1180×900 physical client so the open Advanced body fits unscrolled)
+and **150 %** (`ui.json` `{"scale": 1.5}`, 1770×1350 physical client; script restored
+`ui.json` afterwards).
+
+- [x] PASS: With SAFETY CLIP off, all four row-2 controls (SOFT CLIP, Threshold, Knee,
+      Ceiling) paint dimmed and ignore clicks; screenshots after clicking SOFT CLIP and the
+      Threshold track are identical to the initial disabled state.
+- [x] PASS: Clicking SAFETY CLIP turns it ON and brightens the whole row-2 controls;
+      clicking SOFT CLIP toggles `SOFT CLIP: ON`.
+- [x] PASS: Threshold/Knee/Ceiling sliders respond to clicks and display
+      `-24.44` / `4.74` / `-25.42` at the tested positions, with the 150 % layout showing
+      the same values.
+- [x] PASS: At both 100 % and 150 % row 1 (SAFETY CLIP, DC BLOCKER) keeps its original
+      position and the row 2 labels/tracks/badges do not overlap. At the default 1180×820
+      window the 64 px Advanced body pushes row 2 just below the fold; the page ScrollArea
+      scrolls to it without clipping.
+- [ ] **UNVERIFIED (owner):** interactive FL Studio pass on the Phase 7 bundle (see §6c).
+
 ## 1. Editor lifecycle (A1)
 
 - [x] PASS: Open the plugin in a host, close the editor, reopen it 3x. No panic, no blank window.
@@ -190,6 +211,25 @@ the corresponding DSP paths but cannot establish host/listening behaviour.
       bands keep theirs.
 - [x] PASS: Automate a solo flag from the host. Expected: block-quantized but click-free
       transitions, no stuck band after the automation ends.
+
+## 6c. Soft clip / limiter (Proposal 03, ADR-0013)
+
+No interactive DAW/audition run has been recorded for the Phase 7 build; automated Rust
+tests cover the transfer curve, bounds, monotonicity, hard-path bit-identity, presets,
+robustness and zero allocations.
+
+- [ ] **UNVERIFIED (owner):** With SAFETY CLIP on and default row-2 values, confirm the
+      sound and ±1.0 hard limiting match the previous build (hard-clamp baseline).
+- [ ] **UNVERIFIED (owner):** Enable SOFT CLIP, lower Threshold/Ceiling (e.g. −12/−6 dBFS)
+      and set a knee (e.g. 6 dB) on loud transients; confirm smoother limiting/less harsh
+      harmonics than hard clip, no instability, and that the sliders/buttons are disabled
+      when SAFETY CLIP is switched off.
+- [ ] **UNVERIFIED (owner):** Automate the four `clip_*` parameters from the host and save,
+      close and reopen the project; values and sound restore. Load an old v1 preset: clip
+      controls return to defaults (SOFT CLIP off, threshold/knee/ceiling 0.0) and the
+      hard-clip behaviour is unchanged.
+- [ ] **UNVERIFIED (owner):** Check CLAP as well as VST3, and verify values above 0 dBFS
+      cannot be entered and dB text round-trips to one decimal.
 
 ## 7. NaN / hostile input (automated coverage exists; host sanity)
 

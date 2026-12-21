@@ -2,15 +2,16 @@
 title: DC Blocker and Safety Clip
 role: dsp
 verification: verified
-verified_on: 2026-12-18
+verified_on: 2026-12-21
 sources: [src/dsp/chain.rs, src/gui/mod.rs, src/params.rs]
 ---
 
 # DC Blocker and Safety Clip
 
 **Code:** both live in `src/dsp/chain.rs` (`ChannelProcessor::process`,
-`SpectralProcessor::process_stereo_sample` / `process_mono_sample`).
-**Status:** verified against source 2026-12-18.
+`SpectralProcessor::process_stereo_sample` / `process_mono_sample`; safety clip curve in
+private `finalize_sample` → `safety_clip_sample`).
+**Status:** verified against source 2026-12-21.
 
 Two optional protection stages plus one always-on ceiling.
 
@@ -45,14 +46,34 @@ Notes (verified):
 
 ## Safety Clip (opt-in, `safety_clip` bool, default off)
 
-**Placement: output side**, after output gain:
+**Placement: output side**, after output gain and the non-finite guard, before the final
+±2.0 ceiling. `safety_clip` is the master enable; the curve is selected by `clip_soft`
+([[ADR-0013 Soft Clip Limiter Stage]]).
 
 ```
-if safety_clip { out = clamp(out, −1.0, +1.0) }
+if safety_clip:
+    if clip.soft:                        // clip_soft && knee > 0 dB && ceiling > lo
+        a = |out|
+        if a <= lo: out unchanged
+        else:       m = lo + (c − lo) × (a − lo) / ((a − lo) + (c − lo))
+                    out = copysign(m, out)
+    else:
+        out = clamp(out, −hard, +hard)   // hard = min(t, c)
 ```
 
-Hard `f32::clamp` — **hard clip**, no oversampling, no soft knee. Intended as a
-"guarantee the signal stays within ±1 fs" toggle after the output gain stage.
+- **Hard path (default):** `clip_soft` false, or `clip_knee == 0`, or a ceiling at/under
+  the knee start falls back bit-exactly to the original `clamp(-1.0, +1.0)` hard clip.
+  No oversampling, no state.
+- **Soft path:** memoryless soft-knee curve, C1 at `lo` (slope 1), monotonic, bounded by
+  `ceiling`; below `lo` samples pass through bit-exactly (including `-0.0` and denormals).
+  `lo = min(t/k, c)` with `t = 10^(threshold/20)`, `k = 10^(knee/20)`,
+  `c = 10^(ceiling/20)` computed once per block in `ClipParams::from_db`. Only a compare
+  plus one division per above-knee sample; no logs/tables/`powf` per sample.
+- Parameters (`src/params.rs`, dB fields linear 5 ms smoothing): `clip_threshold`
+  −36…0 dBFS default 0.0, `clip_knee` 0…12 dB default 0.0, `clip_ceiling` −36…0 dBFS
+  default 0.0. In the GUI's Advanced panel the row-2 Soft Clip/Threshold/Knee/Ceiling
+  controls are disabled and dimmed while `safety_clip` is off. Sample-peak limiting only
+  (no true-peak/look-ahead/linked stereo).
 
 ## Always-on final ceiling
 
@@ -69,7 +90,7 @@ This clamp is **always active** and cannot be disabled.
 ```
 input × input_gain ramp (D6) → [DC Blocker] → crossover (D5 all-pass)
 → shapers/gains/[Web]/audition routing → Mix or Delta vs raw band sum (D4)
-→ × output_gain ramp → [Safety Clip ±1?] → [non-finite → 0] → final ±2 clamp → host
+→ × output_gain ramp → non-finite → 0 → [Safety Clip curve] → final ±2 clamp → host
 ```
 
 - `delta` mode output (wet − ordered raw band sum) passes through the same
@@ -80,5 +101,6 @@ input × input_gain ramp (D6) → [DC Blocker] → crossover (D5 all-pass)
 
 ## Related
 
-[[Audio Signal Flow]] · [[Parameter Architecture]] (the two bool params) ·
-[[Feature Inventory]] · [[Known Bugs and Technical Debt]]
+[[Audio Signal Flow]] · [[Parameter Architecture]] (the clip params) ·
+[[ADR-0013 Soft Clip Limiter Stage]] · [[Feature Inventory]] ·
+[[Known Bugs and Technical Debt]]

@@ -215,6 +215,19 @@ pub struct SpectralOrgasmParams {
 
     #[id = "dc_blocker"]
     pub dc_blocker: BoolParam,
+
+    // Safety-clip curve (read only while `safety_clip` is on; defaults = hard clamp at 0 dBFS)
+    #[id = "clip_soft"]
+    pub clip_soft: BoolParam,
+
+    #[id = "clip_threshold"]
+    pub clip_threshold: FloatParam,
+
+    #[id = "clip_knee"]
+    pub clip_knee: FloatParam,
+
+    #[id = "clip_ceiling"]
+    pub clip_ceiling: FloatParam,
 }
 
 impl Default for SpectralOrgasmParams {
@@ -325,6 +338,10 @@ impl Default for SpectralOrgasmParams {
             web_high_mix: mix_percent_param("Web High Mix", 50.0),
             safety_clip: BoolParam::new("Safety Clip", false),
             dc_blocker: BoolParam::new("DC Blocker", false),
+            clip_soft: BoolParam::new("Soft Clip", false),
+            clip_threshold: clip_db_param("Clip Threshold", 0.0, -36.0, 0.0),
+            clip_knee: clip_db_param("Clip Knee", 0.0, 0.0, 12.0),
+            clip_ceiling: clip_db_param("Clip Ceiling", 0.0, -36.0, 0.0),
         }
     }
 }
@@ -344,6 +361,15 @@ fn gain_db_param(name: &str, default: f32) -> FloatParam {
     .with_unit(" dB")
     .with_value_to_string(gain_db_formatter())
     .with_string_to_value(gain_db_parser())
+}
+
+/// A safety-clip dB parameter within `min..max`, 5 ms linear smoothing and one decimal
+/// like the other dB readouts so host text round-trips stay stable.
+fn clip_db_param(name: &str, default: f32, min: f32, max: f32) -> FloatParam {
+    FloatParam::new(name, default, FloatRange::Linear { min, max })
+        .with_smoother(SmoothingStyle::Linear(5.0))
+        .with_unit(" dB")
+        .with_value_to_string(value_formatter(1))
 }
 
 /// A decibel parameter ranging from -24 dB to +24 dB.
@@ -434,7 +460,7 @@ mod tests {
     fn param_text_conversion_is_stable() {
         let params = SpectralOrgasmParams::default();
         let param_map = params.param_map();
-        assert_eq!(param_map.len(), 47);
+        assert_eq!(param_map.len(), 51);
 
         for (id, ptr, _name) in param_map {
             if !matches!(ptr, ParamPtr::FloatParam(_)) {

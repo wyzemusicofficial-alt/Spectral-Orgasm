@@ -102,13 +102,16 @@ Layout metrics (pub consts): `KNOB_SIZE 76`, `SLIDER_ROW_H 22`, `HEADER_H 30`,
 Every painted control has an **instant pointer-down state** (one step darker/more
 saturated than hover, no easing, no geometry or hit-area change): knob rim + arc glow,
 value-pill border, slider fill/handle halo, mini toggle, `toggle_in` and accordion header.
+`toggle_in` and `SliderConfig`/`slider` accept an `enabled` flag; a disabled control paints
+with dim tokens and takes `Sense::hover()` so pointer clicks are ignored (used by the
+Advanced row-2 clip controls while SAFETY CLIP is off).
 
 | Widget | Behaviour (verified) |
 |---|---|
 | `knob` | vertical drag to adjust; **frame-rate-independent** (anchored to drag-start, total pointer travel — so 60 Hz and 144 Hz feel identical); **Shift = ¼ sensitivity**; right-click **or** double-click resets to default; secondary button reserved for reset (right-drag doesn't move the value) |
-| `slider` | `[label][track][badge]` row; click-track-to-jump + drag; double-click resets; badge right side; gain sliders show `-inf` at minimum; HUD radius + palette tokens |
+| `slider` | `[label][track][badge]` row; click-track-to-jump + drag; double-click resets; badge right side; gain sliders show `-inf` at minimum; `SliderConfig.enabled` dims and ignores pointer; HUD radius + palette tokens |
 | `value_pill` / `paint_badge` | recessed readout; pill is itself draggable+resettable like the knob |
-| `toggle_in` | painted rectangular toggle used for WEB/Δ/Safety/DC; `NEON_BORDER` when off |
+| `toggle_in` | painted rectangular toggle used for WEB/Δ/Safety/DC/Soft Clip; `NEON_BORDER` when off; `enabled: false` dims and ignores clicks |
 | `accordion_header` | full-width disclosure row; returns its rect so the body can attach with matched corners; chevron state = open/closed; faint corner brackets only when closed |
 | `band_card` | header (name, live range subtitle, rule) + one knob row — 3 knobs under band color |
 | `slider_column` | heading + stacked `Row`s inside a column rect |

@@ -2,14 +2,14 @@
 title: ADR Index
 role: decisions
 verification: verified
-verified_on: 2026-11-10
+verified_on: 2026-12-21
 ---
 
 # Architecture Decision Record Index
 
 Decisions that shaped the codebase. Statuses: `accepted` (in force) · `superseded`
 (replaced — kept for history) · `proposed` (not decided). New ADRs go in this folder
-using [[Architecture Decision Record]] (next number = 0013).
+using [[Architecture Decision Record]] (next number = 0014).
 
 | ADR | Decision | Status | Date |
 |---|---|---|---|
@@ -25,6 +25,7 @@ using [[Architecture Decision Record]] (next number = 0013).
 | [[ADR-0010 Per-Band Solo and Bypass Routing]] | Six additive bools, 15 ms routing crossfade, S/B chips; all-off bit-identical | accepted | 2026-12-15 |
 | [[ADR-0011 Phase 0 DSP Correctness Hardening]] | Flat all-pass sum, phase-matched Mix/Delta, true-mute gain + 10 ms ramp, preset P1 recall; golden regen | accepted | 2026-12-18 |
 | [[ADR-0012 O(1) Comb History Invalidation]] | Comb valid-length counter replaces full-buffer clear after Web fade-out | accepted | 2026-12-19 |
+| [[ADR-0013 Soft Clip Limiter Stage]] | Opt-in memoryless soft-knee safety clip (`clip_soft`/threshold/knee/ceiling) behind `safety_clip`; defaults bit-identical | accepted | 2026-12-21 |
 
 > [!note] Provenance
 > These ADRs were written **retroactively** during the 2026-11-10 vault establishment,

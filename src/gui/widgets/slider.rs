@@ -7,7 +7,8 @@ use nice_plug::context::gui::ParamSetter;
 use nice_plug::prelude::FloatParam;
 
 use super::super::theme as th;
-use super::{format_slider_value, paint_badge, reset_to_default, set_normalized, PILL_H};
+use super::badge::paint_badge_colored;
+use super::{format_slider_value, reset_to_default, set_normalized, PILL_H};
 
 // ── Horizontal slider ─────────────────────────────────────────────────────────
 
@@ -24,6 +25,9 @@ pub struct SliderConfig<'a> {
     /// True for the Input/Output gain sliders, whose range minimum is true silence and
     /// displays as `-inf`.
     pub gain_db: bool,
+    /// False dims the row and ignores pointer input (dependent controls while their
+    /// master toggle is off).
+    pub enabled: bool,
 }
 
 /// Slider row laid out inside `row`: `[label][track][badge]`.
@@ -49,7 +53,11 @@ pub fn slider(
         egui::Align2::LEFT_CENTER,
         egui::RichText::new(config.label)
             .size(th::FONT_LABEL)
-            .color(th::TEXT_MUTED),
+            .color(if config.enabled {
+                th::TEXT_MUTED
+            } else {
+                th::TEXT_DIM
+            }),
     );
 
     let track = Rect::from_min_max(
@@ -61,20 +69,30 @@ pub fn slider(
         Pos2::new(row.right(), cy + PILL_H * 0.5),
     );
 
-    let response = ui.interact(track, id, Sense::click_and_drag());
+    let response = ui.interact(
+        track,
+        id,
+        if config.enabled {
+            Sense::click_and_drag()
+        } else {
+            Sense::hover()
+        },
+    );
 
-    if response.double_clicked() {
-        reset_to_default(setter, config.param);
-    } else if response.clicked() || response.dragged() {
-        if let Some(pos) = response.interact_pointer_pos() {
-            let t = ((pos.x - track.left()) / track.width()).clamp(0.0, 1.0);
-            set_normalized(setter, config.param, t);
+    if config.enabled {
+        if response.double_clicked() {
+            reset_to_default(setter, config.param);
+        } else if response.clicked() || response.dragged() {
+            if let Some(pos) = response.interact_pointer_pos() {
+                let t = ((pos.x - track.left()) / track.width()).clamp(0.0, 1.0);
+                set_normalized(setter, config.param, t);
+            }
         }
     }
 
     let norm = config.param.range().normalize(config.param.value());
 
-    let pressed = response.is_pointer_button_down_on();
+    let pressed = config.enabled && response.is_pointer_button_down_on();
 
     // Track bed.
     painter.rect_filled(
@@ -83,9 +101,14 @@ pub fn slider(
             Pos2::new(track.right(), cy + 2.5),
         ),
         CornerRadius::same(th::HUD_RADIUS),
-        th::SLIDER_TRACK,
+        if config.enabled {
+            th::SLIDER_TRACK
+        } else {
+            th::BG_INSET
+        },
     );
 
+    let live_accent = if config.enabled { accent } else { th::TEXT_DIM };
     let handle_x = track.left() + norm * track.width();
 
     // Soft glow behind the active portion, then the active fill itself.
@@ -95,7 +118,7 @@ pub fn slider(
             Pos2::new(handle_x, cy + 4.0),
         ),
         4.0,
-        accent.linear_multiply(if pressed { 0.12 } else { 0.08 }),
+        live_accent.linear_multiply(if pressed { 0.12 } else { 0.08 }),
     );
     painter.rect_filled(
         Rect::from_min_max(
@@ -103,19 +126,19 @@ pub fn slider(
             Pos2::new(handle_x, cy + 2.5),
         ),
         CornerRadius::same(th::HUD_RADIUS),
-        accent.linear_multiply(if pressed { 0.75 } else { 0.55 }),
+        live_accent.linear_multiply(if pressed { 0.75 } else { 0.55 }),
     );
 
     // Handle.
     let handle = Pos2::new(handle_x, cy);
-    let hot = response.hovered() || response.dragged();
+    let hot = config.enabled && (response.hovered() || response.dragged());
     painter.circle_filled(
         handle,
         7.0,
         th::state_color(
-            accent.linear_multiply(0.1),
-            accent.linear_multiply(0.25),
-            accent.linear_multiply(0.36),
+            live_accent.linear_multiply(0.1),
+            live_accent.linear_multiply(0.25),
+            live_accent.linear_multiply(0.36),
             hot,
             pressed,
         ),
@@ -123,19 +146,38 @@ pub fn slider(
     painter.circle_filled(
         handle,
         5.0,
-        if hot {
+        if !config.enabled {
+            th::TEXT_DIM
+        } else if hot {
             th::SLIDER_HANDLE_HOT
         } else {
             th::SLIDER_HANDLE
         },
     );
-    painter.circle_filled(handle, 2.0, th::SLIDER_HANDLE_CORE);
+    painter.circle_filled(
+        handle,
+        2.0,
+        if config.enabled {
+            th::SLIDER_HANDLE_CORE
+        } else {
+            th::BG_INSET
+        },
+    );
 
-    paint_badge(
+    paint_badge_colored(
         ui,
         badge,
         &format_slider_value(config.param, config.gain_db),
-        th::NEON_BORDER,
+        if config.enabled {
+            th::NEON_BORDER
+        } else {
+            th::BORDER_DIVIDER
+        },
+        if config.enabled {
+            th::TEXT_PRIMARY
+        } else {
+            th::TEXT_DIM
+        },
     );
 }
 
@@ -230,6 +272,7 @@ pub fn slider_column(
             track_w,
             badge_w: row.badge_w,
             gain_db: row.gain_db,
+            enabled: true,
         };
         slider(ui, rect, salt.with(i), &config, setter, accent);
     }
@@ -264,11 +307,12 @@ mod tests {
     }
 
     /// Run one frame of a window containing only the slider under test.
-    fn run_slider_frame(
+    fn run_slider_frame_with(
         ctx: &egui::Context,
         host: &GuiContext,
         param: &FloatParam,
         gain_db: bool,
+        enabled: bool,
         events: Vec<Event>,
         time: f64,
     ) {
@@ -287,6 +331,7 @@ mod tests {
                 track_w: SLIDER_TRACK_W,
                 badge_w: SLIDER_BADGE_W,
                 gain_db,
+                enabled,
             };
             slider(
                 ui,
@@ -298,6 +343,17 @@ mod tests {
             );
         });
         output.textures_delta.clear();
+    }
+
+    fn run_slider_frame(
+        ctx: &egui::Context,
+        host: &GuiContext,
+        param: &FloatParam,
+        gain_db: bool,
+        events: Vec<Event>,
+        time: f64,
+    ) {
+        run_slider_frame_with(ctx, host, param, gain_db, true, events, time);
     }
 
     fn setup_slider() -> (egui::Context, GuiContext, FloatParam) {
@@ -418,6 +474,44 @@ mod tests {
             (param.value() - 0.5).abs() < 1e-4,
             "double-click should reset the slider to its default, got {}",
             param.value()
+        );
+    }
+
+    #[test]
+    fn slider_disabled_ignores_pointer() {
+        let ctx = egui::Context::default();
+        let host = GuiContext::new(Arc::new(TestHost));
+        let param = FloatParam::new("Test", 0.5, FloatRange::Linear { min: 0.0, max: 1.0 });
+        let cy = slider_row_rect().center().y;
+        let pos = Pos2::new(slider_track_x(0.25), cy);
+
+        // Register the disabled slider, then try a full press/release on the track.
+        run_slider_frame_with(&ctx, &host, &param, false, false, vec![], 10.0);
+        run_slider_frame_with(
+            &ctx,
+            &host,
+            &param,
+            false,
+            false,
+            vec![
+                Event::PointerMoved(pos),
+                button_event(pos, egui::PointerButton::Primary, true),
+            ],
+            10.016,
+        );
+        run_slider_frame_with(
+            &ctx,
+            &host,
+            &param,
+            false,
+            false,
+            vec![button_event(pos, egui::PointerButton::Primary, false)],
+            10.032,
+        );
+        assert_eq!(
+            param.value(),
+            0.5,
+            "disabled slider must not respond to clicks"
         );
     }
 

@@ -2,8 +2,8 @@
 title: Codebase Architecture
 role: architecture
 verification: verified
-verified_on: 2026-12-20
-sources: [Cargo.toml, src/lib.rs, src/dsp/mod.rs, src/dsp/band.rs, src/gui/mod.rs, xtask/src/main.rs]
+verified_on: 2026-12-21
+sources: [Cargo.toml, src/lib.rs, src/dsp/mod.rs, src/dsp/band.rs, src/gui/mod.rs, src/presets/, xtask/src/main.rs]
 ---
 
 # Codebase Architecture
@@ -34,16 +34,16 @@ spectral_orgasm/
 | Module | File(s) | Responsibility |
 |---|---|---|
 | crate root | `lib.rs` | `SpectralOrgasm` plugin impl: plugin metadata, I/O layouts, editor lifecycle, `process()` block loop, CLAP/VST3 export macros |
-| `params` | `params.rs` | `SpectralOrgasmParams` (`#[derive(Params)]`) - all 47 host parameters + range/smoother helpers |
+| `params` | `params.rs` | `SpectralOrgasmParams` (`#[derive(Params)]`) - all 51 host parameters + range/smoother helpers |
 | `dsp` | `dsp/mod.rs` | declares the six DSP modules below | |
 | `dsp::band` | `dsp/band.rs` | `BANDS`/`LOW`/`MID`/`HIGH`, `CombParams`, `BandValues` (per-band block snapshot), `BandState` (per-channel transient shaper + comb) |
-| `dsp::chain` | `dsp/chain.rs` | `SpectralProcessor` (L/R owner), `ChannelProcessor` (per-channel chain, `bands: [BandState; 3]`), `ProcessingValues` (per-block value snapshot; re-exports `BandValues`/`CombParams`), shared `finalize_sample` |
+| `dsp::chain` | `dsp/chain.rs` | `SpectralProcessor` (L/R owner), `ChannelProcessor` (per-channel chain, `bands: [BandState; 3]`), `ProcessingValues` (per-block value snapshot; re-exports `BandValues`/`CombParams`), `ClipParams`, shared `finalize_sample` (`safety_clip_sample`) |
 | `dsp::crossover` | `dsp/crossover.rs` | `ThreeBandCrossover` — two `LinkwitzRileyFilter` stages |
 | `dsp::biquad` | `dsp/biquad.rs` | `BiquadCoeffs` (RBJ LP/HP), `BiquadFilter` (TDF-II), `LinkwitzRileyFilter` (LR4 cascade) |
 | `dsp::transientshaper` | `dsp/transientshaper.rs` | `EnvelopeFollower` (one-pole), `TransientProcessor` (fast/slow envelope → attack/sustain gain) |
 | `dsp::combfilter` | `dsp/combfilter.rs` | `CombFilter` — fixed 19 201-sample interpolated feedback delay line |
 | `spectrum` | `spectrum.rs` | `SpectrumAnalyzer` — GUI-thread FFT (realfft 2048, Hann) over the rtrb consumer |
-| `presets` | `presets.rs` | `Preset`/`PresetManager`/`SharedPresetManager` — JSON preset I/O, "Clean" seeding |
+| `presets` | `presets/` (`mod.rs`, `format.rs`, `manager.rs`) | `Preset`/`PresetManager`/`SharedPresetManager` - JSON preset I/O, "Clean" seeding |
 | `gui` | `gui/mod.rs` | `SpectralOrgasmEditor` — section order, header, rack, accordions, footer |
 | `gui::preset_bar` | `gui/preset_bar.rs` | `PresetBarState` — preset strip state (manager, list, selection, import dialog) + drawing |
 | `gui::scale_menu` | `gui/scale_menu.rs` | `ScaleMenuState` — GUI-scale menu state + drawing |

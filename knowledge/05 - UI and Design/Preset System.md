@@ -3,13 +3,14 @@ title: Preset System
 role: ui
 verification: verified
 verified_on: 2026-12-21
-sources: [src/presets.rs, src/gui/preset_bar.rs, src/gui/mod.rs]
+sources: [src/presets/, src/gui/preset_bar.rs, src/gui/mod.rs]
 ---
 
 # Preset System
 
-Backend (`src/presets.rs`) + UI (`PresetBarState` in `src/gui/preset_bar.rs`), verified
-2026-12-20. File-based JSON presets — independent from host/session state saving.
+Backend (`src/presets/`: `mod.rs`, `format.rs`, `manager.rs`) + UI (`PresetBarState`
+in `src/gui/preset_bar.rs`), verified 2026-12-21. File-based JSON presets — independent
+from host/session state saving.
 
 ## Format (verified)
 
@@ -18,7 +19,7 @@ Backend (`src/presets.rs`) + UI (`PresetBarState` in `src/gui/preset_bar.rs`), v
   "version": 1,
   "name": "My Preset",
   "description": null,
-  "params": { "low_freq": 200.0, "web_mode": false, … }   // all 47 param IDs
+  "params": { "low_freq": 200.0, "web_mode": false, … }   // all 51 param IDs
 }
 ```
 
@@ -28,13 +29,14 @@ Backend (`src/presets.rs`) + UI (`PresetBarState` in `src/gui/preset_bar.rs`), v
 - Keys are exactly the `#[id = …]` parameter IDs ([[Parameter Architecture]]) —
   renaming a param ID silently orphans it from existing presets.
 - Pretty-printed (`to_string_pretty`) — human-editable and diffable.
-- `Preset::from_params` snapshots all params; `Preset::apply` (P1, 2026-12-18) emits one
-  balanced `begin_set_parameter` / `set_parameter` / `end_set_parameter` for **all 47**
+- `Preset::from_params` snapshots all 51 params; `Preset::apply` (P1, 2026-12-18) emits one
+  balanced `begin_set_parameter` / `set_parameter` / `end_set_parameter` for **all 51**
   parameters: the declared factory default when a key is absent or has the wrong value type,
   otherwise the preset value. This makes recall deterministic regardless of the host's prior
   parameter state ([[ADR-0011 Phase 0 DSP Correctness Hardening]]).
 - The legacy `tests/fixtures/clean-v1.json` fixture has 41 keys and is unchanged; loading it
-  restores the six solo/bypass bools to their defaults (`false`) via P1.
+  restores the six solo/bypass bools and the four `clip_*` parameters (`clip_soft` false,
+  threshold/knee/ceiling 0.0) to their defaults via P1.
 
 ## Storage (verified)
 
@@ -103,11 +105,12 @@ Layout L→R: **dropdown (170 px)** → name field (140 px) → **SAVE (52)** �
 
 ## Verified tests
 
-`src/presets.rs` has 9 unit tests (+1 ignored fixture generator): JSON roundtrip, filename
-sanitization, Clean == factory defaults (param-by-param), the pre-hardening v1 fixture
-load/round-trip, Clean JSON roundtrip, seed-once/never-overwrite, solo/bypass flag
-persistence, deterministic P1 recall of the legacy fixture (47 balanced gestures), and
-partial-preset overlay/reset of omitted keys.
+`src/presets/{format,manager}.rs` have 10 unit tests (+1 ignored fixture generator): JSON
+roundtrip, filename sanitization, Clean == factory defaults (param-by-param), the
+pre-hardening v1 fixture load/round-trip, Clean JSON roundtrip, seed-once/never-overwrite,
+solo/bypass flag persistence, clip settings JSON round-trip, deterministic P1 recall of the
+legacy fixture (51 balanced gestures, including clip defaults), and partial-preset
+overlay/reset of omitted keys.
 
 ## Related
 

@@ -1,24 +1,21 @@
-// src/presets.rs
+// src/presets/format.rs
 //
-// Preset management for Spectral Orgasm.
-// Saves/loads human-readable JSON presets to the platform-appropriate user data directory.
+// JSON preset format and parameter mapping for Spectral Orgasm.
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::path::Path;
 
-use directories::ProjectDirs;
 use nice_plug::context::gui::ParamSetter;
 use serde::{Deserialize, Serialize};
 
 use crate::params::SpectralOrgasmParams;
 
 /// Current preset format version for forward compatibility.
-const PRESET_VERSION: u32 = 1;
+pub(crate) const PRESET_VERSION: u32 = 1;
 
 /// File extension for preset files.
-const PRESET_EXT: &str = "json";
+pub(crate) const PRESET_EXT: &str = "json";
 
 /// Name of the built-in preset that restores factory defaults.
 pub const CLEAN_PRESET_NAME: &str = "Clean";
@@ -97,12 +94,16 @@ impl Preset {
         add_float!("web_high_delay", params.web_high_delay);
         add_float!("web_high_feedback", params.web_high_feedback);
         add_float!("web_high_mix", params.web_high_mix);
+        add_float!("clip_threshold", params.clip_threshold);
+        add_float!("clip_knee", params.clip_knee);
+        add_float!("clip_ceiling", params.clip_ceiling);
 
         // All bool params
         add_bool!("web_mode", params.web_mode);
         add_bool!("delta", params.delta);
         add_bool!("safety_clip", params.safety_clip);
         add_bool!("dc_blocker", params.dc_blocker);
+        add_bool!("clip_soft", params.clip_soft);
         add_bool!("low_solo", params.low_solo);
         add_bool!("mid_solo", params.mid_solo);
         add_bool!("high_solo", params.high_solo);
@@ -134,7 +135,7 @@ impl Preset {
     /// Apply this preset to the given parameters using a ParamSetter.
     ///
     /// Every declared parameter is restored to its factory default first, then any
-    /// key present in the preset with the matching type is overlaid. Each of the 47
+    /// key present in the preset with the matching type is overlaid. Each of the 51
     /// parameters receives exactly one balanced begin/set/end gesture, so the result
     /// depends only on the preset contents and the declared defaults (never on the
     /// session state before the load).
@@ -203,12 +204,16 @@ impl Preset {
         apply_float!("web_high_delay", web_high_delay);
         apply_float!("web_high_feedback", web_high_feedback);
         apply_float!("web_high_mix", web_high_mix);
+        apply_float!("clip_threshold", clip_threshold);
+        apply_float!("clip_knee", clip_knee);
+        apply_float!("clip_ceiling", clip_ceiling);
 
         // All bool params
         apply_bool!("web_mode", web_mode);
         apply_bool!("delta", delta);
         apply_bool!("safety_clip", safety_clip);
         apply_bool!("dc_blocker", dc_blocker);
+        apply_bool!("clip_soft", clip_soft);
         apply_bool!("low_solo", low_solo);
         apply_bool!("mid_solo", mid_solo);
         apply_bool!("high_solo", high_solo);
@@ -257,163 +262,17 @@ impl Preset {
     }
 }
 
-/// Full path of the built-in "Clean" preset inside `preset_dir`.
-fn clean_preset_path(preset_dir: &Path) -> PathBuf {
-    preset_dir.join(format!(
-        "{}.{}",
-        Preset::sanitize_filename(CLEAN_PRESET_NAME),
-        PRESET_EXT
-    ))
-}
-
-/// Seed the built-in "Clean" preset when it is missing.
-///
-/// Called every time a preset manager starts up, so a freshly installed plugin always
-/// ships a preset that brings the whole plugin back to its default state. A file that
-/// already exists is never overwritten: if the user replaced `Clean.json`, theirs wins.
-fn ensure_clean_preset(preset_dir: &Path) {
-    let path = clean_preset_path(preset_dir);
-    if !path.exists() {
-        // A write failure (e.g. a read-only data directory) must not stop the editor
-        // from opening, so seeding is best-effort.
-        let _ = Preset::clean().save_to_file(&path);
-    }
-}
-
-/// Preset manager handles the preset directory and file operations.
-pub struct PresetManager {
-    preset_dir: PathBuf,
-}
-
-impl PresetManager {
-    /// Create a new preset manager using the platform-appropriate user data directory.
-    pub fn new() -> anyhow::Result<Self> {
-        let proj_dirs = ProjectDirs::from("com", "Wyz3Music", "Spectral Orgasm")
-            .ok_or_else(|| anyhow::anyhow!("Could not determine user data directory"))?;
-
-        let preset_dir = proj_dirs.data_dir().join("presets");
-        fs::create_dir_all(&preset_dir)?;
-        ensure_clean_preset(&preset_dir);
-
-        Ok(Self { preset_dir })
-    }
-
-    /// Get the preset directory path.
-    pub fn preset_dir(&self) -> &Path {
-        &self.preset_dir
-    }
-
-    /// List all available presets (sorted by name).
-    pub fn list_presets(&self) -> anyhow::Result<Vec<PresetInfo>> {
-        let mut presets = Vec::new();
-
-        for entry in fs::read_dir(&self.preset_dir)? {
-            let entry = entry?;
-            let path = entry.path();
-
-            if path.extension().and_then(|s| s.to_str()) == Some(PRESET_EXT) {
-                if let Ok(preset) = Preset::load_from_file(&path) {
-                    presets.push(PresetInfo {
-                        name: preset.name.clone(),
-                        filename: path.file_name().unwrap().to_string_lossy().to_string(),
-                        description: preset.description,
-                        path: path.clone(),
-                    });
-                }
-            }
-        }
-
-        presets.sort_by_key(|a| a.name.to_lowercase());
-        Ok(presets)
-    }
-
-    /// Save a preset to the preset directory.
-    pub fn save_preset(&self, preset: &Preset) -> anyhow::Result<PathBuf> {
-        let filename = format!("{}.{}", Preset::sanitize_filename(&preset.name), PRESET_EXT);
-        let path = self.preset_dir.join(&filename);
-        preset.save_to_file(&path)?;
-        Ok(path)
-    }
-
-    /// Delete a preset by filename.
-    pub fn delete_preset(&self, filename: &str) -> anyhow::Result<()> {
-        let path = self.preset_dir.join(filename);
-        if path.exists() {
-            fs::remove_file(path)?;
-        }
-        Ok(())
-    }
-
-    /// Load a preset by filename.
-    pub fn load_preset(&self, filename: &str) -> anyhow::Result<Preset> {
-        let path = self.preset_dir.join(filename);
-        Preset::load_from_file(&path)
-    }
-
-    /// Import a preset from an arbitrary file path (copies to preset dir).
-    pub fn import_preset(&self, source_path: &Path) -> anyhow::Result<PresetInfo> {
-        let preset = Preset::load_from_file(source_path)?;
-        let saved_path = self.save_preset(&preset)?;
-
-        Ok(PresetInfo {
-            name: preset.name,
-            filename: saved_path
-                .file_name()
-                .unwrap()
-                .to_string_lossy()
-                .to_string(),
-            description: preset.description,
-            path: saved_path,
-        })
-    }
-}
-
-/// Lightweight preset info for UI display.
-#[derive(Debug, Clone)]
-pub struct PresetInfo {
-    pub name: String,
-    pub filename: String,
-    pub description: Option<String>,
-    pub path: PathBuf,
-}
-
-/// Thread-safe wrapper for use in the editor.
-#[derive(Clone)]
-pub struct SharedPresetManager(pub Arc<std::sync::Mutex<PresetManager>>);
-
-impl SharedPresetManager {
-    pub fn new() -> anyhow::Result<Self> {
-        Ok(Self(Arc::new(std::sync::Mutex::new(PresetManager::new()?))))
-    }
-
-    pub fn list_presets(&self) -> anyhow::Result<Vec<PresetInfo>> {
-        self.0.lock().unwrap().list_presets()
-    }
-
-    pub fn save_preset(&self, preset: &Preset) -> anyhow::Result<PathBuf> {
-        self.0.lock().unwrap().save_preset(preset)
-    }
-
-    pub fn delete_preset(&self, filename: &str) -> anyhow::Result<()> {
-        self.0.lock().unwrap().delete_preset(filename)
-    }
-
-    pub fn load_preset(&self, filename: &str) -> anyhow::Result<Preset> {
-        self.0.lock().unwrap().load_preset(filename)
-    }
-
-    pub fn import_preset(&self, source_path: &Path) -> anyhow::Result<PresetInfo> {
-        self.0.lock().unwrap().import_preset(source_path)
-    }
-
-    pub fn preset_dir(&self) -> PathBuf {
-        self.0.lock().unwrap().preset_dir().to_path_buf()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::presets::scratch_dir;
+    use nice_plug::context::gui::{GuiContext, GuiContextInner};
+    use nice_plug::context::PluginApi;
+    use nice_plug::params::internals::ParamPtr;
+    use nice_plug::params::InternalParamMut;
+    use nice_plug::plugin::PluginState;
+    use nice_plug::prelude::{BoolParam, FloatParam, Params};
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
 
     #[test]
@@ -445,22 +304,6 @@ mod tests {
             "Name_With_Bad_Chars"
         );
         assert_eq!(Preset::sanitize_filename("  Trim  "), "Trim");
-    }
-
-    /// A unique scratch directory per test, so parallel test threads never collide.
-    fn scratch_dir(tag: &str) -> PathBuf {
-        use std::sync::atomic::{AtomicUsize, Ordering};
-        static COUNTER: AtomicUsize = AtomicUsize::new(0);
-        let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-        let dir = std::env::temp_dir().join(format!(
-            "spectral_orgasm_presets_{}_{}_{}",
-            tag,
-            std::process::id(),
-            n
-        ));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(&dir).unwrap();
-        dir
     }
 
     #[test]
@@ -519,8 +362,8 @@ mod tests {
         );
 
         // Every key in the old file still has the same default, so loading it reproduces
-        // the sound. Keys added after v1 (the solo/bypass flags) are simply absent and
-        // therefore stay at their defaults.
+        // the sound. Keys added after v1 (the solo/bypass flags and clip settings) are
+        // simply absent and therefore stay at their defaults.
         let defaults = Preset::clean().params;
         for (id, expected) in &fixture.params {
             assert_eq!(
@@ -547,20 +390,28 @@ mod tests {
                 "`{id}` must default to false for old presets"
             );
         }
+        for (id, default) in [
+            ("clip_soft", ParamValue::Bool(false)),
+            ("clip_threshold", ParamValue::Float(0.0)),
+            ("clip_knee", ParamValue::Float(0.0)),
+            ("clip_ceiling", ParamValue::Float(0.0)),
+        ] {
+            assert!(
+                !fixture.params.contains_key(id),
+                "v1 fixture must not contain `{id}`"
+            );
+            assert_eq!(
+                defaults.get(id),
+                Some(&default),
+                "`{id}` must default for old presets"
+            );
+        }
 
         let original: serde_json::Value =
             serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         let resaved: serde_json::Value = serde_json::to_value(&fixture).unwrap();
         assert_eq!(original, resaved, "preset must round-trip without changes");
     }
-
-    use nice_plug::context::gui::{GuiContext, GuiContextInner};
-    use nice_plug::context::PluginApi;
-    use nice_plug::params::internals::ParamPtr;
-    use nice_plug::params::InternalParamMut;
-    use nice_plug::plugin::PluginState;
-    use nice_plug::prelude::{BoolParam, FloatParam, Params};
-    use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct TestHost {
         begins: AtomicUsize,
@@ -668,7 +519,7 @@ mod tests {
         let defaults = SpectralOrgasmParams::default();
         let actual = params.param_map();
         let expected = defaults.param_map();
-        assert_eq!(actual.len(), 47);
+        assert_eq!(actual.len(), 51);
         for ((id, ptr, _), (default_id, default_ptr, _)) in actual.iter().zip(&expected) {
             assert_eq!(id, default_id);
             // SAFETY: the parameter structs outlive their pointers here.
@@ -713,7 +564,7 @@ mod tests {
             let (begins, sets, ends) = apply_preset(&fixture, &params);
             assert_eq!(
                 (begins, sets, ends),
-                (47, 47, 47),
+                (51, 51, 51),
                 "every parameter must get one balanced set gesture"
             );
             assert!(!get_flag(&params, id), "`{id}` survived the old preset");
@@ -721,7 +572,8 @@ mod tests {
             assert_all_defaults(&params);
         }
 
-        // A dirty session with non-default floats is fully restored by the old file.
+        // A dirty session with non-default floats and clip settings is fully restored
+        // by the old file, including the keys added after v1.
         let params = SpectralOrgasmParams::default();
         for id in ROUTING_FLAGS {
             set_flag(&params, id, true);
@@ -730,6 +582,12 @@ mod tests {
         set_float(&params.low_attack, 7.0);
         set_float(&params.input_gain, -12.0);
         set_float(&params.mix, 25.0);
+        unsafe {
+            let _ = params.clip_soft._internal_set_plain_value(true);
+        }
+        set_float(&params.clip_threshold, -6.0);
+        set_float(&params.clip_knee, 6.0);
+        set_float(&params.clip_ceiling, -3.0);
 
         let _ = apply_preset(&fixture, &params);
         assert_all_defaults(&params);
@@ -744,6 +602,10 @@ mod tests {
             set_flag(&params, id, true);
         }
         set_float(&params.high_freq, 9_000.0);
+        unsafe {
+            let _ = params.clip_soft._internal_set_plain_value(true);
+        }
+        set_float(&params.clip_knee, 12.0);
         let _ = apply_preset(&fixture, &params);
         let after: Vec<f32> = params
             .param_map()
@@ -777,6 +639,8 @@ mod tests {
         preset.params.remove("low_attack");
         preset.params.remove("delta");
         preset.params.remove("safety_clip");
+        preset.params.remove("clip_soft");
+        preset.params.remove("clip_knee");
 
         // JSON round trip (also save/load through a scratch file).
         let json = serde_json::to_string_pretty(&preset).unwrap();
@@ -794,8 +658,10 @@ mod tests {
         unsafe {
             let _ = params.delta._internal_set_plain_value(true);
             let _ = params.safety_clip._internal_set_plain_value(true);
-            let _ = params.web_mode._internal_set_plain_value(false);
+            let _ = params.clip_soft._internal_set_plain_value(true);
         }
+        set_float(&params.clip_knee, 12.0);
+        set_float(&params.clip_ceiling, -12.0);
 
         let _ = apply_preset(&loaded, &params);
         assert!((normalized(&params, "low_freq") - normalized(&defaults, "low_freq")).abs() > 0.01);
@@ -806,6 +672,9 @@ mod tests {
         assert!((params.low_attack.value() - 0.0).abs() < 1e-4);
         assert!(!params.delta.value());
         assert!(!params.safety_clip.value());
+        assert!(!params.clip_soft.value());
+        assert_eq!(params.clip_knee.value(), 0.0);
+        assert_eq!(params.clip_ceiling.value(), 0.0);
 
         let _ = fs::remove_dir_all(&dir);
     }
@@ -844,6 +713,52 @@ mod tests {
     }
 
     #[test]
+    fn clip_settings_are_saved_and_round_trip() {
+        let params = SpectralOrgasmParams::default();
+        let mut preset = Preset::from_params("Clip".to_string(), &params);
+
+        assert_eq!(
+            preset.params.get("clip_soft"),
+            Some(&ParamValue::Bool(false))
+        );
+        assert_eq!(
+            preset.params.get("clip_threshold"),
+            Some(&ParamValue::Float(0.0))
+        );
+        assert_eq!(
+            preset.params.get("clip_knee"),
+            Some(&ParamValue::Float(0.0))
+        );
+        assert_eq!(
+            preset.params.get("clip_ceiling"),
+            Some(&ParamValue::Float(0.0))
+        );
+
+        preset
+            .params
+            .insert("clip_soft".to_string(), ParamValue::Bool(true));
+        preset
+            .params
+            .insert("clip_threshold".to_string(), ParamValue::Float(-6.0));
+        preset
+            .params
+            .insert("clip_knee".to_string(), ParamValue::Float(6.0));
+        preset
+            .params
+            .insert("clip_ceiling".to_string(), ParamValue::Float(-1.0));
+
+        let json = serde_json::to_string_pretty(&preset).unwrap();
+        let loaded: Preset = serde_json::from_str(&json).unwrap();
+
+        let params = SpectralOrgasmParams::default();
+        let _ = apply_preset(&loaded, &params);
+        assert!(params.clip_soft.value());
+        assert_eq!(params.clip_threshold.value(), -6.0);
+        assert_eq!(params.clip_knee.value(), 6.0);
+        assert_eq!(params.clip_ceiling.value(), -1.0);
+    }
+
+    #[test]
     fn test_clean_preset_roundtrips_through_json() {
         let dir = scratch_dir("clean_json");
         let path = dir.join("Clean.json");
@@ -852,44 +767,6 @@ mod tests {
 
         assert_eq!(loaded.name, CLEAN_PRESET_NAME);
         assert_eq!(loaded.params.len(), Preset::clean().params.len());
-        let _ = fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn test_ensure_clean_preset_seeds_and_never_overwrites() {
-        let dir = scratch_dir("seed");
-        let path = dir.join("Clean.json");
-        assert!(!path.exists(), "scratch dir should start empty");
-
-        // Fresh instance → the preset is created for us.
-        ensure_clean_preset(&dir);
-        assert!(path.exists(), "a fresh instance must ship a Clean preset");
-        assert_eq!(
-            Preset::load_from_file(&path).unwrap().name,
-            CLEAN_PRESET_NAME
-        );
-
-        // Seeding again is a no-op …
-        ensure_clean_preset(&dir);
-
-        // … and a file the user replaced is left alone.
-        let replaced = Preset {
-            version: PRESET_VERSION,
-            name: CLEAN_PRESET_NAME.to_string(),
-            description: Some("user's own file".to_string()),
-            params: BTreeMap::new(),
-        };
-        replaced.save_to_file(&path).unwrap();
-        ensure_clean_preset(&dir);
-        assert_eq!(
-            Preset::load_from_file(&path)
-                .unwrap()
-                .description
-                .as_deref(),
-            Some("user's own file"),
-            "an existing Clean preset must never be overwritten"
-        );
-
         let _ = fs::remove_dir_all(&dir);
     }
 }

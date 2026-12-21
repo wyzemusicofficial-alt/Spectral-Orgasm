@@ -2,14 +2,14 @@
 title: Threading and Real-Time Safety
 role: architecture
 verification: verified
-verified_on: 2026-12-20
-sources: [src/lib.rs, src/dsp/chain.rs, src/dsp/band.rs, src/dsp/combfilter.rs, src/dsp/biquad.rs, src/dsp/transientshaper.rs, src/spectrum.rs, src/gui/mod.rs, src/presets.rs, tests/rt_alloc.rs, Cargo.toml]
+verified_on: 2026-12-21
+sources: [src/lib.rs, src/dsp/chain.rs, src/dsp/band.rs, src/dsp/combfilter.rs, src/dsp/biquad.rs, src/dsp/transientshaper.rs, src/spectrum.rs, src/gui/mod.rs, src/presets/, tests/rt_alloc.rs, Cargo.toml]
 ---
 
 # Threading and Real-Time Safety
 
 The plugin's threading model and the rules that keep the audio callback real-time safe.
-Verified against source 2026-12-20.
+Verified against source 2026-12-21.
 
 ## Threads
 
@@ -65,8 +65,12 @@ shared with the audio thread.
   for shaping/gain/comb; the stereo path still advances the shared output-gain ramp once
   per frame. Golden hashes are unchanged and `tests/rt_alloc.rs` still reports zero
   allocations.
+- **Phase 7 soft clip (2026-12-21, [[ADR-0013 Soft Clip Limiter Stage]]):** the four
+  clip fields are converted to `ClipParams` once per block and the soft branch is
+  memoryless with no tables/logs/`powf` per sample; no locks or heap paths added.
+  `tests/rt_alloc.rs` exercises the soft path (including alternating clip configs).
 - **Preset apply** (`Preset::apply`, P1) runs on the GUI host callback thread, not on the
-  audio thread; it emits 47 balanced `ParamSetter` begin/set/end calls through host atomics.
+  audio thread; it emits 51 balanced `ParamSetter` begin/set/end calls through host atomics.
 
 ## Cross-thread data map (verified)
 
@@ -91,7 +95,8 @@ The older `Spectral_Orgasm_MEMORY.md` claims `assert_no_alloc` is in dev-depende
 `tests/rt_alloc.rs` (2 tests): a global tracking allocator counts allocations on the
 test thread, warms up the processor, then asserts **zero allocations** across
 `prepare_block` + per-sample processing while parameters, modes, solo/bypass masks,
-gains (to mute and back), invalid inputs, Web reversals and split changes sweep.
+gains (to mute and back), invalid inputs, Web reversals, split changes and the soft-clip
+path sweep.
 `cargo test` runs it, and `.github/workflows/ci.yml` runs `cargo test` on Windows.
 
 Limit: it exercises `SpectralProcessor`, **not** the nice-plug `Buffer` iteration / rtrb

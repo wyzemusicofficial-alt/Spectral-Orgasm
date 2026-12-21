@@ -549,6 +549,7 @@ fn rack(ui: &mut egui::Ui, params: &SpectralOrgasmParams, setter: &ParamSetter) 
         &params.web_mode,
         setter,
         th::ACCENT_WEB,
+        true,
     );
     w::toggle_in(
         ui,
@@ -561,6 +562,7 @@ fn rack(ui: &mut egui::Ui, params: &SpectralOrgasmParams, setter: &ParamSetter) 
         &params.delta,
         setter,
         th::ACCENT,
+        true,
     );
 
     // Faint captions: fills the column's empty lower half and says what the modes do.
@@ -667,8 +669,10 @@ fn advanced_body(
     th::attached_bottom()
         .show(ui, |ui| {
             let width = ui.available_width();
-            let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 26.0), Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 64.0), Sense::hover());
+            let clip_enabled = params.safety_clip.value();
 
+            // Row 1: master toggles keep their original positions.
             let btn_w = 140.0;
             w::toggle_in(
                 ui,
@@ -678,6 +682,7 @@ fn advanced_body(
                 &params.safety_clip,
                 setter,
                 th::ACCENT,
+                true,
             );
             w::toggle_in(
                 ui,
@@ -690,17 +695,67 @@ fn advanced_body(
                 &params.dc_blocker,
                 setter,
                 th::ACCENT,
+                true,
             );
 
             th::paint_text(
                 ui,
                 &ui.painter_at(rect),
-                Pos2::new(rect.right(), rect.center().y),
+                Pos2::new(rect.right(), rect.top() + 13.0),
                 egui::Align2::RIGHT_CENTER,
-                egui::RichText::new("DC blocker at input  •  safety clip at output.")
+                egui::RichText::new("DC blocker at input  •  safety clip curve at output.")
                     .size(th::FONT_LABEL)
                     .color(th::TEXT_DIM),
             );
+
+            // Row 2: safety-clip curve controls, dimmed while safety clip is off.
+            let clip_y = rect.top() + 34.0;
+            w::toggle_in(
+                ui,
+                Rect::from_min_size(Pos2::new(rect.left(), clip_y), Vec2::new(btn_w, 24.0)),
+                ui.id().with("soft_clip"),
+                "SOFT CLIP",
+                &params.clip_soft,
+                setter,
+                th::ACCENT,
+                clip_enabled,
+            );
+
+            let gap = 16.0;
+            let start_x = rect.left() + btn_w + 8.0;
+            let cell_w = (rect.right() - start_x - gap * 2.0) / 3.0;
+            for (i, (label, param)) in [
+                ("Threshold", &params.clip_threshold),
+                ("Knee", &params.clip_knee),
+                ("Ceiling", &params.clip_ceiling),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let row = Rect::from_min_size(
+                    Pos2::new(start_x + i as f32 * (cell_w + gap), clip_y),
+                    Vec2::new(cell_w, 24.0),
+                );
+                let label_w = 62.0;
+                let badge_w = 62.0;
+                let config = w::SliderConfig {
+                    label,
+                    label_w,
+                    param,
+                    track_w: (cell_w - label_w - badge_w - 16.0).max(40.0),
+                    badge_w,
+                    gain_db: false,
+                    enabled: clip_enabled,
+                };
+                w::slider(
+                    ui,
+                    row,
+                    ui.id().with(("clip_slider", i)),
+                    &config,
+                    setter,
+                    th::ACCENT,
+                );
+            }
         })
         .response
         .rect

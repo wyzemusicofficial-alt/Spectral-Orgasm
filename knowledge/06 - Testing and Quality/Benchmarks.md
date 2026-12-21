@@ -2,8 +2,8 @@
 title: Benchmarks
 role: quality
 verification: verified
-verified_on: 2026-12-18
-last_run: "2026-12-18 — 13 benchmark cases after Phase 0 DSP correctness, machine i9-10850K; results below"
+verified_on: 2026-12-21
+last_run: "2026-12-21 — 14 benchmark cases (Phase 7 adds full_process_stereo_sample_soft_clip); soft clip 301.98 ns vs hard 307.89 ns on the subset"
 daw_snapshot: "2026-11-11 — FL Studio monitor A/B: Spectral Orgasm 1.3 % / 150 µs vs kHs 0.7 % / 78 µs per block (buffer inferred 512 @ 44.1 kHz)"
 sources: [benches/dsp_benchmarks.rs, Cargo.toml, target/criterion/, src/dsp/transientshaper.rs, src/dsp/combfilter.rs, src/dsp/chain.rs]
 ---
@@ -17,11 +17,17 @@ Criterion performance suite for the DSP hot path (verified against source 2026-1
 - Harness: `benches/dsp_benchmarks.rs`, registered in `Cargo.toml`
   (`[[bench]] name = "dsp_benchmarks", harness = false`), dev-dep `criterion 0.8.2`.
 - Run with `cargo bench` (or `cargo bench --bench dsp_benchmarks`).
-- 7 bench functions → **13 measured cases** (the original 7, including full-process web-off and web-on variants, plus 6 Phase 0 corrected-path cases: `mix50`, `delta`, `mix0`, `gain_muted`, `gain_ramp`, `block512_web_toggle`). ~3 s warm-up + ~5 s sampling each; whole run ≈ 1 min after compile.
+- 8 bench functions → **14 measured cases** (the original 7, including full-process web-off and web-on variants, plus 6 Phase 0 corrected-path cases: `mix50`, `delta`, `mix0`, `gain_muted`, `gain_ramp`, `block512_web_toggle`, plus the Phase 7 `full_process_stereo_sample_soft_clip`). ~3 s warm-up + ~5 s sampling each; whole run ≈ 1 min after compile.
 - Bench machine: Intel Core i9-10850K @ 3.60 GHz, Windows (10.0.26300), `rustc 1.99.1`
   (x86_64-pc-windows-msvc), benches configured at 44.1 kHz.
 
 ## Current baseline — 2026-12-18 (after Phase 0 DSP correctness)
+
+**2026-12-21 Phase 7 subset rerun** (`full_process_stereo_sample` family): hard/default
+`full_process_stereo_sample` **307.89 ns**, new `full_process_stereo_sample_soft_clip`
+**301.98 ns** (criterion means) - the memoryless soft-knee branch adds no measurable cost
+(within noise; < 1 % vs the 2026-12-18 baseline below). The full 14-case rerun and DAW
+capacity planning still use the 2026-12-18 table below.
 
 Same machine and setup. Phase 0 adds D1 finite guards in every biquad, D5's low-band
 all-pass, D4 raw-band reference, D2 Web fade/clear and D6 shared gain ramps. Criterion

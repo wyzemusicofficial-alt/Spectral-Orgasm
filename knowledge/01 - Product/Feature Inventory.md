@@ -2,13 +2,13 @@
 title: Feature Inventory
 role: product
 verification: verified
-verified_on: 2026-12-18
-sources: [src/lib.rs, src/params.rs, src/dsp/, src/gui/, src/presets.rs]
+verified_on: 2026-12-21
+sources: [src/lib.rs, src/params.rs, src/dsp/, src/gui/, src/presets/]
 ---
 
 # Feature Inventory
 
-Every user-facing feature, checked against source on 2026-11-10. "Where" points at the
+Every user-facing feature, checked against source on 2026-12-21. "Where" points at the
 code that implements it. Status uses vault conventions ([[Vault Conventions]]): all entries
 below are `verified` unless marked otherwise.
 
@@ -28,7 +28,7 @@ below are `verified` unless marked otherwise.
 | Input / Output gain | −24…+24 dB each; exact minimum true mute (`-inf` text), shared 10 ms linear ramp (D6) | `src/lib.rs`, `src/params.rs`, `src/dsp/chain.rs` |
 | Invalid-sample recovery | non-finite/overflow input×gain sanitized before DC; filter states reset/guarded per sample (D1) | `src/dsp/chain.rs`, `src/dsp/biquad.rs`, `src/dsp/combfilter.rs`, `src/dsp/transientshaper.rs` |
 | DC Blocker (opt-in) | one-pole ~20 Hz cutoff on the dry path | `src/dsp/chain.rs` |
-| Safety Clip (opt-in) | hard clamp ±1.0 fs, *after* output gain | `src/dsp/chain.rs` |
+| Safety Clip (opt-in) | master enable after output gain; default is hard ±1.0 fs clamp, optional memoryless soft-knee curve via `clip_soft` with Threshold/Knee/Ceiling ([-36…0 dBFS, 0…12 dB, -36…0 dBFS]); knee 0 equals hard clamp bit-exactly | `src/dsp/chain.rs`, `src/params.rs` |
 | Safety ceiling | final output always clamped to ±2.0 (always on) | `src/dsp/chain.rs` |
 | Mono + stereo | stereo uses independent L/R chains; mono uses the left chain | `src/lib.rs`, `src/dsp/chain.rs` |
 | Silence-safe envelopes | envelopes keep decaying during silence so the first hit after silence is detected | `src/dsp/transientshaper.rs` |
@@ -44,7 +44,7 @@ below are `verified` unless marked otherwise.
 | Band cards | three cards with 3 knobs each (Attack/Sustain/Gain), live band-range subtitle, and S / B chips (solo / bypass) | `src/gui/mod.rs`, `src/gui/widgets/band_card.rs` |
 | Utility rack | Envelope times, In/Out/Mix sliders, WEB + Δ toggles | `src/gui/mod.rs` |
 | Web controls panel | collapsible; 3 columns × (Delay/Feedback/Mix) | `src/gui/mod.rs` |
-| Advanced panel | collapsible; Safety Clip + DC Blocker toggles | `src/gui/mod.rs` |
+| Advanced panel | collapsible; row 1 Safety Clip + DC Blocker; row 2 Soft Clip + Threshold/Knee/Ceiling sliders (disabled/dim while Safety Clip is off) | `src/gui/mod.rs` |
 | Preset bar | dropdown load, name+SAVE, DELETE, IMPORT (native `rfd` dialog) | `src/gui/mod.rs` (`preset_bar`) |
 | Knob interaction | drag = adjust (frame-rate independent), shift = fine, right/double-click = reset | `src/gui/widgets/knob.rs` |
 | Footer hint | "DRAG TO ADJUST • DOUBLE-CLICK TO RESET • SHIFT FOR FINE TUNE" + version | `src/gui/mod.rs` |
@@ -54,11 +54,11 @@ below are `verified` unless marked otherwise.
 
 | Feature | Detail (verified) | Where |
 |---|---|---|
-| JSON preset format | versioned (`version: 1`), pretty-printed, all 47 params as float/bool map; apply restores defaults first then overlays typed keys (P1, D3) | `src/presets.rs` |
-| Storage location | `ProjectDirs::from("com", "Wyz3Music", "Spectral Orgasm")` → `data_dir()/presets` | `src/presets.rs` |
-| Built-in "Clean" preset | seeded on first start; never overwritten if user replaced it | `src/presets.rs` |
-| Import | copies arbitrary `.json` into the preset dir via file dialog | `src/presets.rs`, `src/gui/mod.rs` |
-| Version guard | refuses preset files newer than supported `PRESET_VERSION` | `src/presets.rs` |
+| JSON preset format | versioned (`version: 1`), pretty-printed, all 51 params as float/bool map; apply restores defaults first then overlays typed keys (P1, D3) | `src/presets/format.rs` |
+| Storage location | `ProjectDirs::from("com", "Wyz3Music", "Spectral Orgasm")` → `data_dir()/presets` | `src/presets/manager.rs` |
+| Built-in "Clean" preset | seeded on first start; never overwritten if user replaced it | `src/presets/manager.rs`, `src/presets/format.rs` |
+| Import | copies arbitrary `.json` into the preset dir via file dialog | `src/presets/manager.rs`, `src/gui/preset_bar.rs` |
+| Version guard | refuses preset files newer than supported `PRESET_VERSION` | `src/presets/format.rs` |
 
 ## Distribution
 
@@ -73,8 +73,8 @@ below are `verified` unless marked otherwise.
 
 ## Not implemented (verified absence)
 
-- No automation-visible soft-clip/limiter beyond the optional Safety Clip and final ±2.0 clamp.
-- No oversampling anywhere in the chain (comb/ transient stages run at the host rate).
+- No oversampling, look-ahead or linked-stereo limiting; the opt-in soft-knee safety clip
+  is memoryless, per-channel and sample-peak only (inter-sample overshoots remain).
 - No mid/side or sidechain input; `SysExMessage = ()`, no MIDI handling.
 - No UI for the 12 per-band envelope multipliers (host/automation only).
 - No A/B states, undo history, or dashed-value/gesture UI beyond `ParamSetter` begin/set/end.

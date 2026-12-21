@@ -13,7 +13,9 @@
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
-use spectral_orgasm::dsp::chain::{BandValues, CombParams, ProcessingValues, SpectralProcessor};
+use spectral_orgasm::dsp::chain::{
+    BandValues, ClipParams, CombParams, ProcessingValues, SpectralProcessor,
+};
 
 struct TrackingAllocator;
 
@@ -81,6 +83,7 @@ fn base_values() -> ProcessingValues {
         delta: false,
         safety_clip: false,
         dc_blocker: false,
+        clip: ClipParams::default(),
         solo: [false; 3],
         bypass: [false; 3],
     }
@@ -121,10 +124,12 @@ fn dsp_chain_is_allocation_free_after_prepare() {
             2 => {
                 values.delta = false;
                 values.safety_clip = true;
+                values.clip = ClipParams::from_db(true, -6.0, 6.0, -1.0);
                 values.bypass = [false; 3];
             }
             3 => {
                 values.safety_clip = false;
+                values.clip = ClipParams::default();
                 values.dc_blocker = true;
             }
             4 => {
@@ -226,6 +231,11 @@ fn dsp_rapid_reversals_mute_sweeps_and_compensation_are_allocation_free() {
         values.delta = (step / 7) % 2 == 0;
         values.dc_blocker = (step / 11) % 2 == 0;
         values.safety_clip = (step / 13) % 2 == 0;
+        values.clip = if (step / 41) % 2 == 0 {
+            ClipParams::from_db(true, -6.0, 6.0, -1.0)
+        } else {
+            ClipParams::from_db(true, 0.0, 12.0, 0.0)
+        };
         values.solo = [(step / 17) % 2 == 0, false, (step / 19) % 2 == 0];
         values.bypass = [false, (step / 23) % 2 == 0, false];
         values.mix = if (step / 29) % 2 == 0 { 0.0 } else { 1.0 };

@@ -1,5 +1,8 @@
 # Proposal 03 — Soft-clip / limiter for the safety stage
-Status: **proposal, not implemented**. Branch `gui-neon`, 2026-12-13. Scope: replace the hard
+Status: **implemented** (2026-12-21, branch `gui-neon`; 47 → 51 parameters:
+40 float + 11 bool; defaults and `safety_clip` off stay bit-identical; see
+[[ADR-0013 Soft Clip Limiter Stage]]). The original "41 → 45" count note below is
+historical context (the solo/bypass pass added the 6 bools before this phase). Branch `gui-neon`, 2026-12-13. Scope: replace the hard
 `clamp()` behind `safety_clip` with an optional soft-knee curve plus threshold/knee/ceiling
 controls, keeping every existing parameter ID, range and default bit-identical.
 ## 1. Summary

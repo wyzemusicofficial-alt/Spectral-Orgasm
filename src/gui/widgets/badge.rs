@@ -13,6 +13,17 @@ use super::{drag_norm, reset_to_default, set_normalized};
 
 /// Paint a recessed value badge with no interaction of its own.
 pub fn paint_badge(ui: &Ui, rect: Rect, text: &str, border: Color32) {
+    paint_badge_colored(ui, rect, text, border, th::TEXT_PRIMARY);
+}
+
+/// Paint a recessed value badge with an explicit text colour (disabled readouts).
+pub(super) fn paint_badge_colored(
+    ui: &Ui,
+    rect: Rect,
+    text: &str,
+    border: Color32,
+    text_color: Color32,
+) {
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, CornerRadius::same(th::HUD_RADIUS), th::BG_INSET);
     painter.rect_stroke(
@@ -28,7 +39,7 @@ pub fn paint_badge(ui: &Ui, rect: Rect, text: &str, border: Color32) {
         egui::Align2::CENTER_CENTER,
         egui::RichText::new(text)
             .size(th::FONT_LABEL)
-            .color(th::TEXT_PRIMARY),
+            .color(text_color),
     );
 }
 

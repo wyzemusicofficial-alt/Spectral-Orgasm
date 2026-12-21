@@ -5,7 +5,9 @@
 //! inputs cannot occur in normal audio, but a broken host, a rogue automation source, or
 //! an upstream plugin can produce them.
 
-use spectral_orgasm::dsp::chain::{BandValues, CombParams, ProcessingValues, SpectralProcessor};
+use spectral_orgasm::dsp::chain::{
+    BandValues, ClipParams, CombParams, ProcessingValues, SpectralProcessor,
+};
 
 fn base_values() -> ProcessingValues {
     let band = |delay_ms: f32| BandValues {
@@ -35,6 +37,7 @@ fn base_values() -> ProcessingValues {
         delta: false,
         safety_clip: false,
         dc_blocker: false,
+        clip: ClipParams::default(),
         solo: [false; 3],
         bypass: [false; 3],
     }
@@ -69,33 +72,41 @@ fn hostile_inputs_are_finite_and_clamped_stereo() {
     let inputs = hostile_inputs();
 
     for (mix_index, mix) in [0.0_f32, 0.5, 1.0].into_iter().enumerate() {
-        for (mode_index, (web, delta, safety, dc)) in [
-            (false, false, false, false),
-            (true, false, false, false),
-            (false, true, false, false),
-            (false, false, true, false),
-            (false, false, false, true),
-            (true, true, true, true),
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            let mut values = base_values();
-            values.mix = mix;
-            values.web_mode = web;
-            values.delta = delta;
-            values.safety_clip = safety;
-            values.dc_blocker = dc;
-            processor.prepare_block(&values);
+        for soft in [false, true] {
+            for (mode_index, (web, delta, safety, dc)) in [
+                (false, false, false, false),
+                (true, false, false, false),
+                (false, true, false, false),
+                (false, false, true, false),
+                (false, false, false, true),
+                (true, true, true, true),
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let mut values = base_values();
+                values.mix = mix;
+                values.web_mode = web;
+                values.delta = delta;
+                values.safety_clip = safety || soft;
+                values.dc_blocker = dc;
+                values.clip = if soft {
+                    ClipParams::from_db(true, -6.0, 6.0, -1.0)
+                } else {
+                    ClipParams::default()
+                };
+                processor.prepare_block(&values);
 
-            for (index, input) in inputs.iter().copied().enumerate() {
-                let label =
-                    format!("stereo mix={mix_index} mode={mode_index} input={index} value={input}");
-                for _ in 0..32 {
-                    let (left, right) =
-                        processor.process_stereo_sample(input, input * 0.7, &values);
-                    assert_sane(&format!("{label} L"), left);
-                    assert_sane(&format!("{label} R"), right);
+                for (index, input) in inputs.iter().copied().enumerate() {
+                    let label = format!(
+                        "stereo mix={mix_index} soft={soft} mode={mode_index} input={index} value={input}"
+                    );
+                    for _ in 0..32 {
+                        let (left, right) =
+                            processor.process_stereo_sample(input, input * 0.7, &values);
+                        assert_sane(&format!("{label} L"), left);
+                        assert_sane(&format!("{label} R"), right);
+                    }
                 }
             }
         }
@@ -108,30 +119,37 @@ fn hostile_inputs_are_finite_and_clamped_mono() {
     let mut processor = SpectralProcessor::new(sr);
     let inputs = hostile_inputs();
 
-    for (web, delta, safety, dc) in [
-        (false, false, false, false),
-        (true, false, false, false),
-        (false, true, false, false),
-        (false, false, true, false),
-        (false, false, false, true),
-        (true, true, true, true),
-    ] {
-        let mut values = base_values();
-        values.web_mode = web;
-        values.delta = delta;
-        values.safety_clip = safety;
-        values.dc_blocker = dc;
-        processor.prepare_block(&values);
+    for soft in [false, true] {
+        for (web, delta, safety, dc) in [
+            (false, false, false, false),
+            (true, false, false, false),
+            (false, true, false, false),
+            (false, false, true, false),
+            (false, false, false, true),
+            (true, true, true, true),
+        ] {
+            let mut values = base_values();
+            values.web_mode = web;
+            values.delta = delta;
+            values.safety_clip = safety || soft;
+            values.dc_blocker = dc;
+            values.clip = if soft {
+                ClipParams::from_db(true, -6.0, 6.0, -1.0)
+            } else {
+                ClipParams::default()
+            };
+            processor.prepare_block(&values);
 
-        for (index, input) in inputs.iter().copied().enumerate() {
-            for _ in 0..32 {
-                let output = processor.process_mono_sample(input, &values);
-                assert_sane(
-                    &format!(
-                        "mono web={web} delta={delta} safety={safety} dc={dc} input={index} value={input}"
-                    ),
-                    output,
-                );
+            for (index, input) in inputs.iter().copied().enumerate() {
+                for _ in 0..32 {
+                    let output = processor.process_mono_sample(input, &values);
+                    assert_sane(
+                        &format!(
+                            "mono soft={soft} web={web} delta={delta} safety={safety} dc={dc} input={index} value={input}"
+                        ),
+                        output,
+                    );
+                }
             }
         }
     }

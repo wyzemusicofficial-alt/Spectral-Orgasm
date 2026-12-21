@@ -11,7 +11,9 @@
 
 use std::collections::BTreeMap;
 
-use spectral_orgasm::dsp::chain::{BandValues, CombParams, ProcessingValues, SpectralProcessor};
+use spectral_orgasm::dsp::chain::{
+    BandValues, ClipParams, CombParams, ProcessingValues, SpectralProcessor,
+};
 
 const SAMPLE_RATES: [u32; 2] = [44_100, 48_000];
 const CHUNK_SIZES: [usize; 4] = [1, 31, 64, 512];
@@ -52,6 +54,7 @@ fn base_values() -> ProcessingValues {
         delta: false,
         safety_clip: false,
         dc_blocker: false,
+        clip: ClipParams::default(),
         solo: [false; 3],
         bypass: [false; 3],
     }
@@ -88,7 +91,10 @@ fn configs() -> Vec<Config> {
     push("bypass_mid", &|v| v.bypass = [false, true, false]);
     push("mix_0", &|v| v.mix = 0.0);
     push("mix_50", &|v| v.mix = 0.5);
-    push("safety_clip", &|v| v.safety_clip = true);
+    push("safety_clip", &|v| {
+        v.safety_clip = true;
+        v.clip = ClipParams::from_db(false, 0.0, 0.0, 0.0);
+    });
     push("dc_blocker", &|v| v.dc_blocker = true);
 
     let mut mono = base_values();

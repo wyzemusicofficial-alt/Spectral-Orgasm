@@ -13,11 +13,12 @@ mod knob;
 mod slider;
 mod toggles;
 
-pub use badge::{paint_badge, value_pill};
+pub use badge::value_pill;
 pub use band_card::{band_card, BAND_CARD_H};
 pub use knob::knob;
 pub use slider::{
-    slider_column, three_columns, Row, COLUMN_GAP, HEADING_H, ROW_PITCH, SLIDER_ROW_H,
+    slider, slider_column, three_columns, Row, SliderConfig, COLUMN_GAP, HEADING_H, ROW_PITCH,
+    SLIDER_ROW_H,
 };
 pub use toggles::{accordion_header, mini_toggle, toggle_in};
 

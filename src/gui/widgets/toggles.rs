@@ -96,6 +96,8 @@ pub fn mini_toggle(
 }
 
 /// Rectangular on/off toggle, painted directly so it lines up with the slider columns.
+/// `enabled == false` dims the control and ignores pointer input.
+#[allow(clippy::too_many_arguments)]
 pub fn toggle_in(
     ui: &Ui,
     rect: Rect,
@@ -104,21 +106,32 @@ pub fn toggle_in(
     param: &BoolParam,
     setter: &ParamSetter,
     accent: Color32,
+    enabled: bool,
 ) {
     let active = param.value();
-    let response = ui.interact(rect, id, Sense::click());
+    let response = ui.interact(
+        rect,
+        id,
+        if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
+    );
 
-    if response.clicked() {
+    if enabled && response.clicked() {
         setter.begin_set_parameter(param);
         setter.set_parameter(param, !active);
         setter.end_set_parameter(param);
     }
 
     let painter = ui.painter_at(rect);
-    let hot = response.hovered();
-    let pressed = response.is_pointer_button_down_on();
+    let hot = enabled && response.hovered();
+    let pressed = enabled && response.is_pointer_button_down_on();
 
-    let bg = if active {
+    let bg = if !enabled {
+        th::TOGGLE_OFF
+    } else if active {
         th::state_color(
             accent.linear_multiply(0.18),
             accent.linear_multiply(0.26),
@@ -135,7 +148,9 @@ pub fn toggle_in(
             pressed,
         )
     };
-    let border = if active {
+    let border = if !enabled {
+        th::BORDER_DIVIDER
+    } else if active {
         th::state_color(
             accent.linear_multiply(0.5),
             accent.linear_multiply(0.75),
@@ -152,7 +167,9 @@ pub fn toggle_in(
             pressed,
         )
     };
-    let text_col = if active {
+    let text_col = if !enabled {
+        th::TEXT_DIM
+    } else if active {
         accent
     } else {
         th::state_color(

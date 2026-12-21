@@ -2,25 +2,27 @@
 title: Audio Signal Flow
 role: architecture
 verification: verified
-verified_on: 2026-12-20
+verified_on: 2026-12-21
 sources: [src/lib.rs, src/params.rs, src/dsp/chain.rs, src/dsp/band.rs, src/dsp/crossover.rs, src/dsp/transientshaper.rs, src/dsp/combfilter.rs]
 ---
 
 # Audio Signal Flow
 
-The complete per-sample processing path, transcribed from source (2026-12-20).
+The complete per-sample processing path, transcribed from source (2026-12-21).
 Entry point: `SpectralOrgasm::process()` in `src/lib.rs`.
 
 ## Block level (once per `process()` call)
 
-1. **Parameter snapshot** - all 47 params are read (atomics via `FloatParam::value()` /
+1. **Parameter snapshot** - all 51 params are read (atomics via `FloatParam::value()` /
    `BoolParam::value()`) and converted into one `ProcessingValues` **`Copy` struct**:
    dB values → linear gains (`10^(dB/20)`), percentages → 0..1, and each band's Attack,
    Sustain, linear gain, four envelope multipliers and comb settings are grouped into one
    `BandValues` (`src/dsp/band.rs`) in `bands: [BandValues; 3]`. Top-level fields cover
    `input_gain`, `output_gain`, `mix`, crossover frequencies, envelope base times, mode
-   flags and `solo`/`bypass`. The gain minimum maps to exact `0.0` (true mute); see
-   [[Parameter Architecture]]. No allocation.
+   flags, `solo`/`bypass` and `clip: ClipParams`. The gain minimum maps to exact `0.0`
+   (true mute); `ClipParams::from_db` computes `t`/`k`/`c` once per block, `lo = min(t/k, c)`,
+   `hard = min(t, c)` and whether the soft branch is active ([[Parameter Architecture]]).
+   No allocation.
 2. **`processor.prepare_block(&vals)`** — pushes fresh coefficients to DSP blocks:
    - crossover `set_frequencies(low_freq, high_freq)` on both channels (recomputes biquad
      coefficients, including the low-band high-split all-pass for D5, only if a frequency
@@ -93,7 +95,13 @@ out = if delta: wet − reference
       else:     reference × (1 − mix) + wet × mix                        (linear crossfade)
 out ×= output_gain ramp (10 ms linear; exact 0 at minimum)
 non-finite out → 0
-if safety_clip: out = clamp(out, −1, +1)
+if safety_clip:
+    if soft (clip_soft && knee > 0 dB && ceiling > lo):
+        a = |out|
+        if a <= lo: out unchanged                                    (bit-exact, keeps −0.0)
+        else:       m = lo + (c − lo) × (a − lo) / ((a − lo) + (c − lo))
+                    out = copysign(m, out)                            (monotonic → c, C1 at lo)
+    else: out = clamp(out, −hard, +hard)                              (hard = min(t, c))
 out = clamp(out, −2, +2)          ← always-on final ceiling
 ```
 
@@ -102,7 +110,11 @@ rule for both paths. `process_stereo_sample` advances the shared output-gain ram
 per frame** and calls the helper for L and R; `process_mono_sample` advances its own ramp
 step and calls it once. Order matters: the non-finite guard runs before Safety Clip,
 safety clip is applied **after** output gain, and the ±2.0 clamp is the last
-operation on every sample. Because the Mix/Delta reference is the same ordered band sum
+operation on every sample. Safety Clip calls the private `#[inline]`
+`safety_clip_sample`: hard branch is the original `clamp(-1, 1)` at defaults; knee 0 or
+`ceiling <= lo` falls back to it bit-exactly; the soft branch is memoryless (no per-sample
+`powf`/logs/tables, allocation-free). See [[ADR-0013 Soft Clip Limiter Stage]].
+Because the Mix/Delta reference is the same ordered band sum
 as the wet path ([[ADR-0011 Phase 0 DSP Correctness Hardening]]), Mix 50% matches wet
 within 0.001 dB and neutral Delta cancels; Mix 0% is the crossover all-pass (flat
 magnitude, shifted phase), not bit-exact bypass.
@@ -150,6 +162,7 @@ construction** — see [[Web Mode Comb Filter]] and
   (including the low-band high-split all-pass), all 6 transient followers and all 6 comb
   delay lengths through `BandState::update_sample_rate` (comb preserves delay **time** in
   ms), and the audition-routing ramp increment. Gain ramps snap to targets on activation.
+  The safety-clip stage is memoryless and has no sample-rate state.
 - `reset()` zeroes crossover/envelope/comb/DC state on both channels (via
   `ChannelProcessor::reset` → `BandState::reset`), snaps gain ramps to their targets, and
   returns the audition gates to neutral.
@@ -163,4 +176,5 @@ Output samples → `rtrb` → `SpectrumAnalyzer::process_fft()` (drain, Hann win
 ## Related
 
 [[Parameter Architecture]] (what feeds `ProcessingValues`) ·
-[[DC Blocker and Safety Clip]] · [[Three-Band Crossover]] · [[Threading and Real-Time Safety]]
+[[DC Blocker and Safety Clip]] · [[ADR-0013 Soft Clip Limiter Stage]] ·
+[[Three-Band Crossover]] · [[Threading and Real-Time Safety]]

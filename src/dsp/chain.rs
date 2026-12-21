@@ -27,9 +27,58 @@ pub struct ProcessingValues {
     pub safety_clip: bool,
     pub dc_blocker: bool,
 
+    /// Safety-clip curve, converted from dB once per block. Only read when
+    /// `safety_clip` is on; the default is the hard ±1.0 clamp.
+    pub clip: ClipParams,
+
     // Per-band audition routing. All false = shaped output, unchanged.
     pub solo: [bool; 3],
     pub bypass: [bool; 3],
+}
+
+/// Linear coefficients of the safety-clip stage, derived once per block from the
+/// user-facing `clip_*` dB parameters so the per-sample path never calls `powf`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ClipParams {
+    /// True when the soft-knee curve is active; false means the hard clamp at `hard`.
+    pub soft: bool,
+    /// Start of the soft knee: `min(threshold / knee, ceiling)`.
+    pub lo: f32,
+    /// Linear ceiling, approached asymptotically by the soft curve.
+    pub ceiling: f32,
+    /// Hard-clamp level used when `soft` is false: `min(threshold, ceiling)`.
+    pub hard: f32,
+}
+
+impl Default for ClipParams {
+    /// Factory defaults (threshold, knee, ceiling at 0 dB): hard clamp at ±1.0.
+    fn default() -> Self {
+        Self {
+            soft: false,
+            lo: 1.0,
+            ceiling: 1.0,
+            hard: 1.0,
+        }
+    }
+}
+
+impl ClipParams {
+    /// Convert the dB parameters into linear coefficients.
+    ///
+    /// `knee_db == 0` or a ceiling at/under the knee start falls back to the hard clamp,
+    /// matching `clamp(x, -min(t, c), min(t, c))` bit-for-bit.
+    pub fn from_db(soft: bool, threshold_db: f32, knee_db: f32, ceiling_db: f32) -> Self {
+        let threshold = 10.0_f32.powf(threshold_db / 20.0);
+        let knee = 10.0_f32.powf(knee_db / 20.0);
+        let ceiling = 10.0_f32.powf(ceiling_db / 20.0);
+        let lo = (threshold / knee).min(ceiling);
+        Self {
+            soft: soft && knee_db > 0.0 && ceiling > lo,
+            lo,
+            ceiling,
+            hard: threshold.min(ceiling),
+        }
+    }
 }
 
 pub struct ChannelProcessor {
@@ -458,10 +507,32 @@ fn finalize_sample(wet: f32, dry: f32, vals: &ProcessingValues, output_gain: f32
 
     // Safety Clip
     if vals.safety_clip {
-        out = out.clamp(-1.0, 1.0);
+        out = safety_clip_sample(out, &vals.clip);
     }
 
     out.clamp(-2.0, 2.0)
+}
+
+/// Memoryless safety-clip transfer function.
+///
+/// The hard branch is the original `clamp(-L, L)`. The soft branch leaves samples up
+/// to `lo` untouched and then saturates monotonically towards `ceiling` with slope 1
+/// at `lo` (no corner on entry). No tables, logs or `powf` per sample.
+#[inline]
+fn safety_clip_sample(x: f32, clip: &ClipParams) -> f32 {
+    if !clip.soft {
+        return x.clamp(-clip.hard, clip.hard);
+    }
+    let a = x.abs();
+    if a <= clip.lo {
+        return x;
+    }
+    // Equivalent to `u = (a - lo) / (c - lo); lo + (c - lo) * u / (1 + u)`, arranged
+    // so a huge `a` cannot overflow the intermediate product into NaN.
+    let width = clip.ceiling - clip.lo;
+    let above = a - clip.lo;
+    let m = clip.lo + width * (above / (above + width));
+    m.copysign(x)
 }
 
 /// Replace non-finite samples with silence. Finite audio is passed through bit-exactly.
@@ -568,6 +639,7 @@ mod tests {
             delta: false,
             safety_clip: false,
             dc_blocker: false,
+            clip: ClipParams::default(),
             solo: [false; 3],
             bypass: [false; 3],
         }
@@ -634,6 +706,155 @@ mod tests {
         run(&mut processor, &mut vals, 2_048, sr);
         assert_eq!(processor.band_gate, [0.0, 1.0, 0.0]);
         assert_eq!(processor.band_mix, [1.0, 0.0, 1.0]);
+    }
+
+    #[test]
+    fn soft_clip_matches_proposal_transfer_table() {
+        // Threshold 0 dBFS, ceiling 0 dBFS, knee 6 dB: lo ≈ 0.501.
+        let clip = ClipParams::from_db(true, 0.0, 6.0, 0.0);
+        assert!(clip.soft);
+        for (input, expected) in [
+            (0.50_f32, 0.500_f32),
+            (0.707, 0.647),
+            (1.0, 0.751),
+            (2.0, 0.875),
+            (4.0, 0.938),
+        ] {
+            let got = safety_clip_sample(input, &clip);
+            assert!(
+                (got - expected).abs() < 0.002,
+                "soft clip({input}) = {got}, expected ≈ {expected}"
+            );
+            assert!(got.is_finite());
+            assert!(got <= clip.ceiling);
+            let negative = safety_clip_sample(-input, &clip);
+            assert_eq!(negative, -got, "curve must be odd-symmetric");
+        }
+
+        // Below the knee passes through bit-exactly; the input above it is compressed.
+        assert_eq!(
+            safety_clip_sample(0.50, &clip).to_bits(),
+            0.50_f32.to_bits()
+        );
+        assert_eq!(safety_clip_sample(-0.25, &clip), -0.25);
+        assert_eq!(
+            safety_clip_sample(-0.0, &clip).to_bits(),
+            (-0.0_f32).to_bits(),
+            "copysign/below-knee path must preserve -0.0"
+        );
+        assert!(safety_clip_sample(1.0, &clip) < 1.0);
+
+        // 0..4 fs in 0.25 steps: transparent below `lo`, never above the ceiling or the input.
+        for step in 0..=16 {
+            let a = step as f32 * 0.25;
+            let y = safety_clip_sample(a, &clip);
+            assert!(y.is_finite() && y >= 0.0 && y <= clip.ceiling);
+            if a <= clip.lo {
+                assert_eq!(y.to_bits(), a.to_bits(), "below-knee input changed at {a}");
+            } else {
+                assert!(y <= a, "above-knee output {y} exceeded input {a}");
+            }
+        }
+
+        // Knee zero or ceiling at/under knee start falls back to the hard clamp.
+        let no_knee = ClipParams::from_db(true, -6.0, 0.0, -3.0);
+        assert!(!no_knee.soft);
+        let hard = ClipParams::from_db(false, -6.0, 6.0, -3.0);
+        for x in [-2.0_f32, -0.8, -0.25, 0.0, 0.25, 0.8, 2.0] {
+            let expected = x.clamp(-hard.hard, hard.hard);
+            assert_eq!(
+                safety_clip_sample(x, &no_knee).to_bits(),
+                expected.to_bits()
+            );
+            assert_eq!(safety_clip_sample(x, &hard).to_bits(), expected.to_bits());
+        }
+    }
+
+    #[test]
+    fn soft_clip_is_monotonic_and_within_bounds() {
+        let clip = ClipParams::from_db(true, 0.0, 6.0, 0.0);
+        let mut previous = safety_clip_sample(-4.0, &clip);
+        for i in 0..=10_000 {
+            let x = -4.0 + 8.0 * i as f32 / 10_000.0;
+            let y = safety_clip_sample(x, &clip);
+            assert!(y.is_finite());
+            assert!(y.abs() <= clip.ceiling);
+            assert!(y >= previous, "curve decreased at x={x}: {previous} -> {y}");
+            previous = y;
+        }
+
+        // Around the knee entry there is no jump and no overshoot.
+        let lo = clip.lo;
+        let below = safety_clip_sample(lo.next_down(), &clip);
+        let at = safety_clip_sample(lo, &clip);
+        let above = safety_clip_sample(lo.next_up(), &clip);
+        assert!(below <= at && at <= above);
+        assert!((above - below).abs() < 1e-5);
+
+        // Huge inputs saturate at the ceiling instead of overflowing.
+        let huge = safety_clip_sample(1e30, &clip);
+        let neg_huge = safety_clip_sample(-1e30, &clip);
+        assert!(huge.is_finite() && huge <= clip.ceiling);
+        assert!(neg_huge.is_finite() && neg_huge >= -clip.ceiling);
+        assert!(huge >= 0.0 && neg_huge <= 0.0);
+
+        // Denormals below the knee pass through unchanged.
+        let tiny = f32::MIN_POSITIVE * 0.5;
+        assert_eq!(safety_clip_sample(tiny, &clip).to_bits(), tiny.to_bits());
+    }
+
+    #[test]
+    fn hard_clip_paths_are_bit_identical_and_safety_off_ignores_curve() {
+        let default_clip = ClipParams::default();
+        let raw = [
+            0.0_f32, 0.25, -0.9, 1.0, -1.0, 1.5, -1.5, 2.0, -2.0, 1e30, -1e30,
+        ];
+
+        // safety_clip off with a soft curve configured: output must equal the ±2 backstop only.
+        let mut off = base_values();
+        off.safety_clip = false;
+        off.clip = ClipParams::from_db(true, -12.0, 6.0, -6.0);
+        for x in raw {
+            assert_eq!(
+                finalize_sample(x, 0.0, &off, 1.0).to_bits(),
+                x.clamp(-2.0, 2.0).to_bits(),
+                "safety off must ignore clip settings at x={x}"
+            );
+        }
+
+        // safety_clip on, clip_soft false: original clamp(-1, 1) path, bit-exact.
+        let mut hard = base_values();
+        hard.safety_clip = true;
+        hard.clip = default_clip;
+        for x in raw {
+            assert_eq!(
+                finalize_sample(x, 0.0, &hard, 1.0).to_bits(),
+                x.clamp(-2.0, 2.0).clamp(-1.0, 1.0).to_bits(),
+                "hard path changed at x={x}"
+            );
+        }
+
+        // safety_clip on, clip_soft true, knee 0: falls back to hard clamp bit-for-bit.
+        let mut knee_zero = hard;
+        knee_zero.clip = ClipParams::from_db(true, 0.0, 0.0, 0.0);
+        assert!(!knee_zero.clip.soft);
+        for x in raw {
+            assert_eq!(
+                finalize_sample(x, 0.0, &knee_zero, 1.0).to_bits(),
+                finalize_sample(x, 0.0, &hard, 1.0).to_bits(),
+                "zero-knee soft path differs from hard clamp at x={x}"
+            );
+        }
+
+        // NaN/infinity are sanitized before the nonlinearity even with soft clip on.
+        let mut soft = base_values();
+        soft.safety_clip = true;
+        soft.clip = ClipParams::from_db(true, 0.0, 6.0, 0.0);
+        for x in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+            let y = finalize_sample(x, 0.0, &soft, 1.0);
+            assert!(y.is_finite(), "non-finite output {y} for input {x}");
+            assert!(y.abs() <= soft.clip.ceiling);
+        }
     }
 
     #[test]

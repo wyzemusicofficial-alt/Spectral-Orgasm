@@ -1,5 +1,7 @@
 use criterion::{criterion_group, criterion_main, Criterion};
-use spectral_orgasm::dsp::chain::{BandValues, CombParams, ProcessingValues, SpectralProcessor};
+use spectral_orgasm::dsp::chain::{
+    BandValues, ClipParams, CombParams, ProcessingValues, SpectralProcessor,
+};
 use spectral_orgasm::dsp::combfilter::CombFilter;
 use spectral_orgasm::dsp::crossover::ThreeBandCrossover;
 use spectral_orgasm::dsp::transientshaper::TransientProcessor;
@@ -126,6 +128,7 @@ fn bench_values(web_mode: bool) -> ProcessingValues {
         delta: false,
         safety_clip: false,
         dc_blocker: true,
+        clip: ClipParams::default(),
         solo: [false; 3],
         bypass: [false; 3],
     }
@@ -161,7 +164,7 @@ fn benchmark_full_process(c: &mut Criterion) {
 /// toggling including the one-time comb buffer clear (D2). The measured path is
 /// the full per-sample `SpectralProcessor` stereo chain as in `benchmark_full_process`.
 fn benchmark_corrected_paths(c: &mut Criterion) {
-    let variants: [(&str, ProcessingValues); 4] = [
+    let variants: [(&str, ProcessingValues); 5] = [
         ("full_process_stereo_sample_mix50", {
             let mut vals = bench_values(false);
             vals.mix = 0.5;
@@ -181,6 +184,12 @@ fn benchmark_corrected_paths(c: &mut Criterion) {
         ("full_process_stereo_sample_mix0", {
             let mut vals = bench_values(false);
             vals.mix = 0.0;
+            vals
+        }),
+        ("full_process_stereo_sample_soft_clip", {
+            let mut vals = bench_values(false);
+            vals.safety_clip = true;
+            vals.clip = ClipParams::from_db(true, -18.0, 6.0, -3.0);
             vals
         }),
     ];
