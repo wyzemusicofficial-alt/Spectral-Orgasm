@@ -3,7 +3,7 @@ title: Audio Signal Flow
 role: architecture
 verification: verified
 verified_on: 2026-12-22
-sources: [src/lib.rs, src/params.rs, src/dsp/chain.rs, src/dsp/band.rs, src/dsp/crossover.rs, src/dsp/transientshaper.rs, src/dsp/combfilter.rs]
+sources: [src/lib.rs, src/params.rs, src/dsp/chain.rs, src/dsp/band.rs, src/dsp/crossover.rs, src/dsp/transientshaper.rs, src/dsp/combfilter.rs, src/dsp/oversample.rs]
 ---
 
 # Audio Signal Flow
@@ -13,7 +13,7 @@ Entry point: `SpectralOrgasm::process()` in `src/lib.rs`.
 
 ## Block level (once per `process()` call)
 
-1. **Parameter snapshot** - all 56 params are read (atomics via `FloatParam::value()` /
+1. **Parameter snapshot** - all 57 params are read (atomics via `FloatParam::value()` /
    `BoolParam::value()` / `IntParam::value()`) and converted into one `ProcessingValues`
    **`Copy` struct**: dB values → linear gains (`10^(dB/20)`), percentages → 0..1, and
    each band's Attack, Sustain, linear gain, four envelope multipliers and comb settings are
@@ -21,12 +21,15 @@ Entry point: `SpectralOrgasm::process()` in `src/lib.rs`.
    fields cover `input_gain`, `output_gain`, `mix`, crossover frequencies, envelope base
    times and global scales/curve (`env_time_scale`, `env_slow_scale`, `env_curve`), stereo
    detection (`stereo_mode: u8` = `stereo_mode.value().clamp(0, 2) as u8`;
-   `stereo_link` = `stereo_link.value() / 100.0`, 0.0..=1.0), mode
+   `stereo_link` = `stereo_link.value() / 100.0`, 0.0..=1.0), oversampling
+   (`oversample: u8` = `oversample.value().clamp(0, 2) as u8`), mode
    flags, `solo`/`bypass` and `clip: ClipParams`. The gain minimum maps to exact `0.0`
    (true mute); `ClipParams::from_db` computes `t`/`k`/`c` once per block, `lo = min(t/k, c)`,
    `hard = min(t, c)` and whether the soft branch is active ([[Parameter Architecture]]).
    No allocation.
-2. **`processor.prepare_block(&vals)`** — pushes fresh coefficients to DSP blocks:
+2. **`processor.prepare_block(&vals)`** — resolves `oversample` against the host rate and,
+   if the factor changed, reconfigures all rate-dependent blocks at `fs × factor` and clears
+   state (allocation-free); then pushes fresh coefficients to DSP blocks:
    - crossover `set_frequencies(low_freq, high_freq)` on both channels (recomputes biquad
      coefficients, including the low-band high-split all-pass for D5, only if a frequency
      moved > 0.1 Hz),
@@ -132,7 +135,31 @@ crossfade between modes). `stereo_link` has no effect in modes 0 and 2. Full rat
   (left processor only). In mid/side a mono host has `S == 0`, so it does not hear side
   processing.
 
-## Output stage (shared `finalize_sample`)
+## Oversampling (Phase 10, ADR-0016)
+
+`ProcessingValues.oversample` is resolved per block: `0` Off, `1` 2x, `2` 4x (unknown → off).
+The internal rate is `host_rate × factor`; 4x is allowed at ≤ 192 kHz host and 2x at ≤ 384 kHz
+(768 kHz cap), with requests above the cap falling back to the next lower factor.
+
+- **Off:** `process_stereo_sample` / `process_mono_sample` call the original internal path
+  directly — bit-identical, zero latency, resampler state untouched.
+- **2x / 4x:** host L/R (or mono input) → `Oversampler::upsample` (stage A 65-tap half-band;
+  stage B 33-tap for 4x) → **the whole per-channel chain above at internal rate** (input gain
+  ramp, DC blocker, crossover, shapers, comb network, stereo routing, Mix/Delta, output gain,
+  non-finite guard, Safety Clip, ceiling) → `Oversampler::downsample` (the same FIR stages in
+  reverse) → `finalize_oversampled` enforces the finite ±2.0 host ceiling. Mono uses resampler
+  channel 0. Stereo modes 0/1/2 (including linked detection and mid/side encode/decode) run on
+  the internal samples. Gain ramps, Web/routing fades and DC coefficient use internal-rate
+  steps so wall-clock timing is preserved.
+- **Latency:** 32 host samples at 2x, 40 at 4x (linear-phase FIR group delay, 16 or 20 per
+  direction + stage B). `src/lib.rs` calls `ProcessContext::set_latency_samples` only when the
+  value changes; the off path reports 0. A factor change requests a host restart (CLAP/VST3).
+- **Internal ceiling:** `finalize_sample_at` takes the ceiling as a parameter: the off path
+  uses **2.0**, the oversampled internal loop uses **1.8** to leave room for the decimation
+  filter's ~9 % Gibbs overshoot on hard-limited waveforms; the host ±2.0 clamp still bounds
+  hostile inputs after decimation (see [[ADR-0016 Oversampling and Latency Reporting]]).
+
+## Output stage (shared `finalize_sample_at`)
 
 ```
 out = if delta: wet − reference
@@ -146,18 +173,20 @@ if safety_clip:
         else:       m = lo + (c − lo) × (a − lo) / ((a − lo) + (c − lo))
                     out = copysign(m, out)                            (monotonic → c, C1 at lo)
     else: out = clamp(out, −hard, +hard)                              (hard = min(t, c))
-out = clamp(out, −2, +2)          ← always-on final ceiling
+out = clamp(out, −ceiling, +ceiling) ← host ceiling 2.0 (off/default); internal oversampled loop 1.8, then host 2.0 after decimation
 ```
 
-`finalize_sample(wet, dry, vals, output_gain)` in `src/dsp/chain.rs` implements this one
-rule for both paths. `process_stereo_sample` advances the shared output-gain ramp **once
-per frame** and calls the helper for L and R; `process_mono_sample` advances its own ramp
-step and calls it once. Order matters: the non-finite guard runs before Safety Clip,
-safety clip is applied **after** output gain, and the ±2.0 clamp is the last
-operation on every sample. Safety Clip calls the private `#[inline]`
-`safety_clip_sample`: hard branch is the original `clamp(-1, 1)` at defaults; knee 0 or
-`ceiling <= lo` falls back to it bit-exactly; the soft branch is memoryless (no per-sample
-`powf`/logs/tables, allocation-free). See [[ADR-0013 Soft Clip Limiter Stage]].
+`finalize_sample_at(wet, dry, vals, output_gain, ceiling)` in `src/dsp/chain.rs` implements
+this one rule for both paths (the test helper `finalize_sample` wraps it at 2.0).
+`process_stereo_sample` advances the shared output-gain ramp **once per frame** and calls the
+helper for L and R; `process_mono_sample` advances its own ramp step and calls it once. Order
+matters: the non-finite guard runs before Safety Clip, safety clip is applied **after** output
+gain, and the ceiling clamp is the last operation on every sample. Safety Clip calls the
+private `#[inline]` `safety_clip_sample`: hard branch is the original `clamp(-1, 1)` at
+defaults; knee 0 or `ceiling <= lo` falls back to it bit-exactly; the soft branch is memoryless
+(no per-sample `powf`/logs/tables, allocation-free). The oversampled path's host-rate
+`finalize_oversampled` replaces non-finite values and clamps to ±2.0 after decimation.
+See [[ADR-0013 Soft Clip Limiter Stage]] and [[ADR-0016 Oversampling and Latency Reporting]].
 Envelope follower coefficients/times come from `env_times` and the follower curve from
 `env_curve` ([[ADR-0014 Global Envelope Shaping]]).
 Because the Mix/Delta reference is the same ordered band sum
@@ -207,21 +236,29 @@ of jumping, and once the off-fade settles it invalidates every comb delay line w
 `CombFilter::invalidate_history()` (O(1) `valid_len = 0`, ADR-0012) so stale echoes cannot
 replay on the next enable. Activation and reset snap with no fade and invalidate history.
 
-Fixed-capacity buffer (19 201 samples ≙ 50 ms at 384 kHz) allocated **once at
-construction** — see [[Web Mode Comb Filter]] and
-[[ADR-0008 Interpolated Smoothed Comb Delay]].
+Comb delay lines are per-instance `Vec<f32>` buffers of `ceil(0.05 × max_supported_rate) + 1`
+samples, reserved in `SpectralProcessor::new()` / `update_sample_rate()` for
+`max_internal_rate(host_rate)` (up to 4× host, 768 kHz cap) — 8,821 samples per comb at
+44.1 kHz/4×, 38,401 at 192 kHz/4× — with a fallible reserve in `activate()`. `CombFilter` itself
+uses its buffer length as the delay clamp; `reset()`/`invalidate_history()` stay O(1). See
+[[ADR-0008 Interpolated Smoothed Comb Delay]], [[ADR-0012 O(1) Comb History Invalidation]]
+and [[Web Mode Comb Filter]].
 
 ## Sample-rate handling
 
-- `activate()` → `update_sample_rate(sr)` recomputes: DC coefficient, both crossovers
-  (including the low-band high-split all-pass), all 6 transient followers and all 6 comb
-  delay lengths through `BandState::update_sample_rate` (comb preserves delay **time** in
-  ms), the `LinkedDetector` (its extra crossover + 6 mid followers), and the
-  audition-routing ramp increment. Gain ramps snap to targets on activation.
-  The safety-clip stage is memoryless and has no sample-rate state.
+- `activate()` → `update_sample_rate(sr)` reserves comb capacity for the maximum supported
+  internal rate at `sr` (fallible; `activate` returns `false` on failure) and recomputes:
+  DC coefficient, both crossovers (including the low-band high-split all-pass), all 6
+  transient followers and all 6 comb delay lengths through `BandState::update_sample_rate`
+  (comb preserves delay **time** in ms), the `LinkedDetector` (its extra crossover + 6 mid
+  followers), the audition-routing ramp increment and (re)configures the internal factor
+  path. Gain ramps snap to targets on activation. `prepare_block` reconfigures the same
+  blocks at `fs × factor` when `oversample` changes (allocation-free). The safety-clip stage
+  is memoryless and has no sample-rate state.
 - `reset()` zeroes crossover/envelope/comb/DC state on both channels (via
-  `ChannelProcessor::reset` → `BandState::reset`), resets the `LinkedDetector` state,
-  snaps gain ramps to their targets, and returns the audition gates to neutral.
+  `ChannelProcessor::reset` → `BandState::reset`), resets the `LinkedDetector` and
+  `Oversampler` state, snaps gain ramps to their targets, and returns routing gates to
+  neutral; the active factor/rates are kept.
 
 ## Analyze-only path (GUI thread, not in the audio path)
 
@@ -234,4 +271,5 @@ Output samples → `rtrb` → `SpectrumAnalyzer::process_fft()` (drain, Hann win
 [[Parameter Architecture]] (what feeds `ProcessingValues`) ·
 [[DC Blocker and Safety Clip]] · [[ADR-0013 Soft Clip Limiter Stage]] ·
 [[ADR-0014 Global Envelope Shaping]] · [[ADR-0015 Stereo Detection Modes]] ·
+[[ADR-0016 Oversampling and Latency Reporting]] ·
 [[Three-Band Crossover]] · [[Threading and Real-Time Safety]]

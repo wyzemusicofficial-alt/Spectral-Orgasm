@@ -45,6 +45,9 @@ pub struct SpectralOrgasm {
     /// Shared so the GUI spectrum axis knows the current sample rate.
     sample_rate_shared: Arc<AtomicF32>,
 
+    /// Last latency value reported to the host (host-rate samples).
+    reported_latency: u32,
+
     initial_editor: Option<gui::SpectralOrgasmEditor>,
 }
 
@@ -73,6 +76,7 @@ impl Default for SpectralOrgasm {
             repaint_notifier: RepaintNotifier::new(),
             sample_producer,
             sample_rate_shared,
+            reported_latency: 0,
             initial_editor: Some(initial_editor),
         }
     }
@@ -126,8 +130,7 @@ impl Plugin for SpectralOrgasm {
         self.sample_rate = buffer_config.sample_rate;
         self.sample_rate_shared
             .store(self.sample_rate, Ordering::Relaxed);
-        self.processor.update_sample_rate(self.sample_rate);
-        true
+        self.processor.update_sample_rate(self.sample_rate)
     }
 
     fn reset(&mut self) {
@@ -138,7 +141,7 @@ impl Plugin for SpectralOrgasm {
         &mut self,
         buffer: &mut Buffer,
         _aux: &mut AuxiliaryBuffers,
-        _context: &mut impl ProcessContext<Self>,
+        context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
         let vals = ProcessingValues {
             input_gain: params::gain_db_to_linear(self.params.input_gain.value()),
@@ -197,6 +200,7 @@ impl Plugin for SpectralOrgasm {
             env_curve: self.params.env_curve.value(),
             stereo_mode: self.params.stereo_mode.value().clamp(0, 2) as u8,
             stereo_link: self.params.stereo_link.value() / 100.0,
+            oversample: self.params.oversample.value().clamp(0, 2) as u8,
             web_mode: self.params.web_mode.value(),
             delta: self.params.delta.value(),
             safety_clip: self.params.safety_clip.value(),
@@ -220,6 +224,14 @@ impl Plugin for SpectralOrgasm {
         };
 
         self.processor.prepare_block(&vals);
+        // Report latency only when it actually changes: hosts restart processing
+        // (CLAP/VST3) whenever the latency value changes, and never for the default
+        // off path (latency 0).
+        let latency = self.processor.latency_samples();
+        if latency != self.reported_latency {
+            context.set_latency_samples(latency);
+            self.reported_latency = latency;
+        }
 
         for mut channel_samples in buffer.iter_samples() {
             if channel_samples.len() >= 2 {

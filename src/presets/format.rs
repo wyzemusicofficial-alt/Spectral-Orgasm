@@ -126,6 +126,7 @@ impl Preset {
 
         // Int params
         add_int!("stereo_mode", params.stereo_mode);
+        add_int!("oversample", params.oversample);
 
         Self {
             version: PRESET_VERSION,
@@ -151,7 +152,7 @@ impl Preset {
     /// Apply this preset to the given parameters using a ParamSetter.
     ///
     /// Every declared parameter is restored to its factory default first, then any
-    /// key present in the preset with the matching type is overlaid. Each of the 56
+    /// key present in the preset with the matching type is overlaid. Each of the 57
     /// parameters receives exactly one balanced begin/set/end gesture, so the result
     /// depends only on the preset contents and the declared defaults (never on the
     /// session state before the load).
@@ -258,6 +259,7 @@ impl Preset {
 
         // Int params
         apply_int!("stereo_mode", stereo_mode);
+        apply_int!("oversample", oversample);
     }
 
     /// Save preset to a JSON file.
@@ -453,6 +455,7 @@ mod tests {
             ("env_curve", ParamValue::Float(0.0)),
             ("stereo_mode", ParamValue::Int(0)),
             ("stereo_link", ParamValue::Float(0.0)),
+            ("oversample", ParamValue::Int(0)),
         ] {
             assert!(
                 !fixture.params.contains_key(id),
@@ -583,7 +586,7 @@ mod tests {
         let defaults = SpectralOrgasmParams::default();
         let actual = params.param_map();
         let expected = defaults.param_map();
-        assert_eq!(actual.len(), 56);
+        assert_eq!(actual.len(), 57);
         for ((id, ptr, _), (default_id, default_ptr, _)) in actual.iter().zip(&expected) {
             assert_eq!(id, default_id);
             // SAFETY: the parameter structs outlive their pointers here.
@@ -628,7 +631,7 @@ mod tests {
             let (begins, sets, ends) = apply_preset(&fixture, &params);
             assert_eq!(
                 (begins, sets, ends),
-                (56, 56, 56),
+                (57, 57, 57),
                 "every parameter must get one balanced set gesture"
             );
             assert!(!get_flag(&params, id), "`{id}` survived the old preset");
@@ -654,6 +657,7 @@ mod tests {
         set_float(&params.clip_ceiling, -3.0);
         set_int(&params.stereo_mode, 2);
         set_float(&params.stereo_link, 60.0);
+        set_int(&params.oversample, 2);
 
         let _ = apply_preset(&fixture, &params);
         assert_all_defaults(&params);
@@ -910,6 +914,30 @@ mod tests {
         let _ = apply_preset(&legacy, &params);
         assert_eq!(params.stereo_mode.value(), 0);
         assert_eq!(params.stereo_link.value(), 0.0);
+    }
+
+    #[test]
+    fn oversample_setting_is_saved_and_round_trips() {
+        let params = SpectralOrgasmParams::default();
+        let mut preset = Preset::from_params("Oversample".to_string(), &params);
+        assert_eq!(preset.params.get("oversample"), Some(&ParamValue::Int(0)));
+
+        preset
+            .params
+            .insert("oversample".to_string(), ParamValue::Int(2));
+        let json = serde_json::to_string_pretty(&preset).unwrap();
+        let loaded: Preset = serde_json::from_str(&json).unwrap();
+
+        let params = SpectralOrgasmParams::default();
+        set_int(&params.oversample, 1);
+        let _ = apply_preset(&loaded, &params);
+        assert_eq!(params.oversample.value(), 2);
+
+        // An old preset without the key restores the default (off).
+        let mut legacy = Preset::from_params("Legacy".to_string(), &params);
+        legacy.params.remove("oversample");
+        let _ = apply_preset(&legacy, &params);
+        assert_eq!(params.oversample.value(), 0);
     }
 
     #[test]

@@ -34,14 +34,15 @@ spectral_orgasm/
 | Module | File(s) | Responsibility |
 |---|---|---|
 | crate root | `lib.rs` | `SpectralOrgasm` plugin impl: plugin metadata, I/O layouts, editor lifecycle, `process()` block loop, CLAP/VST3 export macros |
-| `params` | `params.rs` | `SpectralOrgasmParams` (`#[derive(Params)]`) - all 56 host parameters (44 `FloatParam` + 11 `BoolParam` + 1 `IntParam`) + range/smoother/text-format helpers |
-| `dsp` | `dsp/mod.rs` | declares the six DSP modules below | |
+| `params` | `params.rs` | `SpectralOrgasmParams` (`#[derive(Params)]`) - all 57 host parameters (44 `FloatParam` + 11 `BoolParam` + 2 `IntParam`) + range/smoother/text-format helpers |
+| `dsp` | `dsp/mod.rs` | declares the seven DSP modules below | |
 | `dsp::band` | `dsp/band.rs` | `BANDS`/`LOW`/`MID`/`HIGH`, `CombParams`, `BandValues` (per-band block snapshot), `BandState` (per-channel transient shaper + comb) |
-| `dsp::chain` | `dsp/chain.rs` | `SpectralProcessor` (L/R owner + preallocated `LinkedDetector` for linked stereo detection), `ChannelProcessor` (per-channel chain, `bands: [BandState; 3]`, shared `preprocess_input`/`process_preprocessed` used by linked mode), `ProcessingValues` (per-block value snapshot incl. `stereo_mode: u8` / `stereo_link: f32`; re-exports `BandValues`/`CombParams`), `ClipParams`, private mid/side encode/decode helpers, shared `finalize_sample` (`safety_clip_sample`) |
+| `dsp::chain` | `dsp/chain.rs` | `SpectralProcessor` (L/R owner + preallocated `LinkedDetector` + fixed-state `Oversampler`), `ChannelProcessor` (per-channel chain, `bands: [BandState; 3]`, shared `preprocess_input`/`process_preprocessed` used by linked mode), `ProcessingValues` (per-block value snapshot incl. `stereo_mode: u8` / `stereo_link: f32` / `oversample: u8`; re-exports `BandValues`/`CombParams`), `ClipParams`, private mid/side encode/decode helpers, `finalize_sample_at` (`safety_clip_sample`) + host `finalize_oversampled` |
+| `dsp::oversample` | `dsp/oversample.rs` | `Oversampler` / `ChannelOversampler`, `HalfbandDesign`/`HalfbandUp`/`HalfbandDown` (65-tap and 33-tap Kaiser half-bands, polyphase rings), `Factor` resolution against the 768 kHz cap, latency constants 32/40 |
 | `dsp::crossover` | `dsp/crossover.rs` | `ThreeBandCrossover` — two `LinkwitzRileyFilter` stages |
 | `dsp::biquad` | `dsp/biquad.rs` | `BiquadCoeffs` (RBJ LP/HP), `BiquadFilter` (TDF-II), `LinkwitzRileyFilter` (LR4 cascade) |
 | `dsp::transientshaper` | `dsp/transientshaper.rs` | `EnvelopeFollower` (one-pole, optional linear-slew curve), `TransientProcessor` (fast/slow envelope → attack/sustain gain) |
-| `dsp::combfilter` | `dsp/combfilter.rs` | `CombFilter` — fixed 19 201-sample interpolated feedback delay line |
+| `dsp::combfilter` | `dsp/combfilter.rs` | `CombFilter` — per-instance interpolated feedback delay line sized from the real rate (grown in `new()`/`activate()`), 20 ms glide |
 | `spectrum` | `spectrum.rs` | `SpectrumAnalyzer` — GUI-thread FFT (realfft 2048, Hann) over the rtrb consumer |
 | `presets` | `presets/` (`mod.rs`, `format.rs`, `manager.rs`) | `Preset`/`PresetManager`/`SharedPresetManager` - JSON preset I/O, "Clean" seeding |
 | `gui` | `gui/mod.rs` | `SpectralOrgasmEditor` — section order, header, rack, accordions, footer |
@@ -62,7 +63,8 @@ SpectralOrgasm (plugin instance)
 ├── SpectralProcessor                  → owned by plugin, used only on audio thread
 │     ├── left:  ChannelProcessor       (crossover, bands: [BandState; 3], dc_state)
 │     ├── right: ChannelProcessor
-│     └── linked_detector               (mid crossover + 6 followers; linked mode only)
+│     ├── linked_detector               (mid crossover + 6 followers; linked mode only)
+│     └── oversampler                   (2-channel fixed polyphase half-band state; off skips it)
 ├── EguiEditorState + RepaintNotifier  → editor window state (nice-plug-egui)
 ├── rtrb::Producer<f32>                → audio→GUI sample stream (8192 slots)
 ├── Arc<AtomicF32>                     → sample rate for GUI frequency axis
@@ -77,8 +79,9 @@ SpectralOrgasm (plugin instance)
 Key lifecycle facts (verified):
 - The editor struct is created **once** in `Default::default()` and `take()`n by the first
   `editor()` call — `create_egui_editor(..., self.initial_editor.take().unwrap(), ...)`.
-- `activate()` stores host sample rate (shared `AtomicF32` + processor re-coefficients all
-  DSP blocks); `reset()` clears all filter/delay/envelope state.
+- `activate()` stores host sample rate (shared `AtomicF32` + comb capacity reservation +
+  processor re-coefficients all DSP blocks); `reset()` clears all filter/delay/envelope
+  state; `process()` reports host latency when the resolved oversampling factor changes.
 - Plugin framework: `nice-plug` 0.3.0 — an **nih-plug derivative**; API details should be
   confirmed in the crate, not assumed from upstream nih-plug (per repo instructions).
 

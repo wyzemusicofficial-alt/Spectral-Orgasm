@@ -45,6 +45,7 @@ pub fn base_values() -> ProcessingValues {
         env_curve: 0.0,
         stereo_mode: 0,
         stereo_link: 0.0,
+        oversample: 0,
         web_mode: false,
         delta: false,
         safety_clip: false,

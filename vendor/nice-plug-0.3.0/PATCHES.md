@@ -4,7 +4,7 @@ This directory is a copy of the `nice-plug` 0.3.0 crate from crates.io (ISC lice
 see `LICENSE`). It is wired in through `[patch.crates-io]` in the workspace
 `Cargo.toml`.
 
-Two CLAP wrapper defects cannot be reached from plugin code, so they are patched here:
+Three CLAP wrapper defects cannot be reached from plugin code, so they are patched here:
 
 ## 1. `state.load()` must reject oversized length prefixes
 
@@ -45,8 +45,25 @@ The patch schedules `Task::RescanParamValues` after a successful load. This is w
 `clap-validator`'s `state-reproducibility-*` tests check: after loading a saved state,
 the host must either observe the restored values or be told to rescan them.
 
+## 3. `host_latency.changed` must only be called from `activate()`
+
+File: `src/wrapper/clap/wrapper.rs`, `Task::LatencyChanged` handler.
+
+CLAP only permits `clap_host_latency::changed()` inside `clap_plugin::activate()`.
+When latency changed while the plugin was deactivated, the handler called
+`host_latency.changed()` immediately from its GUI-thread task; `clap-validator` fails
+the `param-set-events`, `param-set-no-cookies` and `param-fuzz-sample-accurate` tests
+with "Must only be called within 'clap_plugin::activate'". This is reachable whenever
+a plugin reports latency from `ProcessContext::set_latency_samples` after a parameter
+change and the host deactivates before the GUI task runs (Phase 10 oversampling
+revealed it).
+
+The patch always records `latency_changed = true`; the existing check at the top of
+the wrapper's `clap_plugin::activate` then calls `host_latency.changed()` there. An
+activated plugin still requests a restart as before.
+
 ## Applying upstream
 
-Both changes are small and should be reported upstream to the nice-plug project. If a
-future nice-plug release fixes them, remove this directory and the `[patch.crates-io]`
-entry and bump the dependency.
+All three changes are small and should be reported upstream to the nice-plug project.
+If a future nice-plug release fixes them, remove this directory and the
+`[patch.crates-io]` entry and bump the dependency.

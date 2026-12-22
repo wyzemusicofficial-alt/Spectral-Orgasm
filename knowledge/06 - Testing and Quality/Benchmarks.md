@@ -3,7 +3,7 @@ title: Benchmarks
 role: quality
 verification: verified
 verified_on: 2026-12-22
-last_run: "2026-12-22 — 17 benchmark cases (Phase 9 adds full_process_stereo_sample_linked_100: 436.34 ns and full_process_stereo_sample_mid_side: 203.63 ns); full stereo 295.87 ns, full chain 123.14 ns, block512 web toggle 166.40 µs"
+last_run: "2026-12-22 — 19 benchmark cases (Phase 10 adds oversample_2x 674.27 ns and oversample_4x 1331.03 ns); full stereo 301.47 ns, full chain 122.19 ns, block512 web toggle 167.29 µs"
 daw_snapshot: "2026-11-11 — FL Studio monitor A/B: Spectral Orgasm 1.3 % / 150 µs vs kHs 0.7 % / 78 µs per block (buffer inferred 512 @ 44.1 kHz)"
 sources: [benches/dsp_benchmarks.rs, Cargo.toml, target/criterion/, src/dsp/transientshaper.rs, src/dsp/combfilter.rs, src/dsp/chain.rs]
 ---
@@ -17,17 +17,51 @@ Criterion performance suite for the DSP hot path (verified against source 2026-1
 - Harness: `benches/dsp_benchmarks.rs`, registered in `Cargo.toml`
   (`[[bench]] name = "dsp_benchmarks", harness = false`), dev-dep `criterion 0.8.2`.
 - Run with `cargo bench` (or `cargo bench --bench dsp_benchmarks`).
-- 7 bench functions → **17 measured cases** (the original 7, including full-process web-off
+- 7 bench functions → **19 measured cases** (the original 7, including full-process web-off
   and web-on variants, plus 6 Phase 0 corrected-path cases: `mix50`, `delta`, `mix0`,
   `gain_muted`, `gain_ramp`, `block512_web_toggle`, the Phase 7
   `full_process_stereo_sample_soft_clip`, Phase 8's
-  `transient_shaper_process_sample_curve1`, and Phase 9's
-  `full_process_stereo_sample_linked_100` / `full_process_stereo_sample_mid_side`).
+  `transient_shaper_process_sample_curve1`, Phase 9's
+  `full_process_stereo_sample_linked_100` / `full_process_stereo_sample_mid_side`, and
+  Phase 10's `full_process_stereo_sample_oversample_2x` / `..._oversample_4x`).
   ~3 s warm-up + ~5 s sampling each; whole run ≈ 1 min after compile.
 - Bench machine: Intel Core i9-10850K @ 3.60 GHz, Windows (10.0.26300), `rustc 1.99.1`
   (x86_64-pc-windows-msvc), benches configured at 44.1 kHz.
 
-## Latest full run — 2026-12-22 (17 cases, after Phase 9)
+## Latest full run — 2026-12-22 (19 cases, after Phase 10)
+
+Criterion slope estimates (`time:` line value, criterion `slope.point_estimate`), same
+machine/setup, 44.1 kHz:
+
+| Bench | This run | Notes |
+|---|---:|---|
+| `transient_shaper_process_sample` | **9.61 ns** | micro |
+| `transient_shaper_process_sample_curve1` | **9.67 ns** | micro |
+| `transient_shaper_process_sample_param_change` | **31.73 ns** | micro (cache miss) |
+| `crossover_process_sample` | **30.94 ns** | micro |
+| `comb_filter_process_sample` | **2.79 ns** | micro |
+| `full_processing_chain` | **122.19 ns** | 1 channel |
+| `full_process_stereo_sample` | **301.47 ns** | baseline |
+| `full_process_stereo_sample_web` | **325.50 ns** | |
+| `full_process_stereo_sample_mix50` | **301.49 ns** | |
+| `full_process_stereo_sample_delta` | **300.45 ns** | |
+| `full_process_stereo_sample_mix0` | **302.02 ns** | |
+| `full_process_stereo_sample_gain_muted` | **103.71 ns** | |
+| `full_process_stereo_sample_soft_clip` | **300.98 ns** | |
+| `full_process_stereo_sample_gain_ramp` | **143.11 ns** | |
+| `full_process_stereo_block512_web_toggle` | **167.29 µs** | per 512-frame block |
+| `full_process_stereo_sample_linked_100` | **437.84 ns** | Phase 9 |
+| `full_process_stereo_sample_mid_side` | **205.48 ns** | Phase 9 (L == R so S == 0) |
+| `full_process_stereo_sample_oversample_2x` (new) | **674.27 ns** | **2.24×** baseline; +71 ns over 2× internal chain |
+| `full_process_stereo_sample_oversample_4x` (new) | **1331.03 ns** | **4.42×** baseline; +125 ns over 4× internal chain |
+
+Phase 10 cost note: proposal estimates were 2.1× / 4.1× baseline and 10–30 ns resampler
+alone; measured totals are 6–8 % above the ratio estimates because the scalar polyphase
+loops cost ~71/125 ns per stereo host sample. Default Off pays zero resampler work. The
+17 non-oversampling cases shifted only 1–4 % vs the Phase 9 run (noise); interactive FL
+Studio checks for Phase 10 are **UNVERIFIED** (`MANUAL_TESTS.md`).
+
+## Previous full run — 2026-12-22 (17 cases, after Phase 9)
 
 Criterion slope estimates (95 % CI; the `time:` line value) on the same machine/setup:
 
@@ -260,6 +294,8 @@ table above**: shaper 7.35 ns / chain 167 ns were measured with folded conversio
 | `full_process_stereo_sample_soft_clip` | same full path with `safety_clip` + `clip_soft` on | soft-knee branch (threshold/knee/ceiling set in bench) |
 | `full_process_stereo_sample_linked_100` | same full path with `stereo_mode = 1`, `stereo_link = 1.0` | linked detection: shared mid crossover + 6 mid followers, envelope blend at 100 % |
 | `full_process_stereo_sample_mid_side` | same full path with `stereo_mode = 2` | M/S encode/decode; bench feeds L == R = 0.5, so `S == 0` (mid-axis path only) |
+| `full_process_stereo_sample_oversample_2x` | same full path with `oversample = 1` | full chain at 88.2 kHz internal + half-band stage A up/down (latency 32 host samples) |
+| `full_process_stereo_sample_oversample_4x` | same full path with `oversample = 2` | full chain at 176.4 kHz internal + stage B up/down (latency 40 host samples) |
 | `full_process_stereo_block512_web_toggle` | 512-frame block × 512 samples, Web toggles every block | 10 ms fade both directions + one-time comb clear; reports µs per block |
 
 Notes (verified):

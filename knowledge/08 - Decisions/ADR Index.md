@@ -9,7 +9,7 @@ verified_on: 2026-12-22
 
 Decisions that shaped the codebase. Statuses: `accepted` (in force) · `superseded`
 (replaced - kept for history) · `proposed` (not decided). New ADRs go in this folder
-using [[Architecture Decision Record]] (next number = 0016).
+using [[Architecture Decision Record]] (next number = 0017).
 
 | ADR | Decision | Status | Date |
 |---|---|---|---|
@@ -28,6 +28,7 @@ using [[Architecture Decision Record]] (next number = 0016).
 | [[ADR-0013 Soft Clip Limiter Stage]] | Opt-in memoryless soft-knee safety clip (`clip_soft`/threshold/knee/ceiling) behind `safety_clip`; defaults bit-identical | accepted | 2026-12-21 |
 | [[ADR-0014 Global Envelope Shaping]] | Additive global time/slow scales + follower curve; ENVELOPE SHAPING accordion exposes them and the 12 multipliers; defaults bit-identical | accepted | 2026-12-21 |
 | [[ADR-0015 Stereo Detection Modes]] | `stereo_mode` as `IntParam` (independent/linked/mid-side) + `stereo_link` 0-100 %; shared mid detector; M/S encode/decode; defaults bit-identical | accepted | 2026-12-22 |
+| [[ADR-0016 Oversampling and Latency Reporting]] | `oversample` `IntParam` (off/2x/4x, non-automatable); two-stage Kaiser half-band FIRs (32/40-sample latency); internal 1.8 ceiling + host ±2.0; 768 kHz cap; third vendored CLAP latency patch | accepted | 2026-12-22 |
 
 > [!note] Provenance
 > These ADRs were written **retroactively** during the 2026-11-10 vault establishment,

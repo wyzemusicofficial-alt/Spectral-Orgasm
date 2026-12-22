@@ -70,6 +70,12 @@ impl BandState {
         self.comb.update_sample_rate(sr);
     }
 
+    /// Grow the comb delay line for the highest internal rate this activation
+    /// may use. Allocation happens here (activation), never in `process`.
+    pub fn ensure_comb_capacity(&mut self, max_sample_rate: f32) -> bool {
+        self.comb.ensure_capacity_for_rate(max_sample_rate)
+    }
+
     /// Push fresh envelope times and comb settings for the coming block.
     /// The multiplication order matches the legacy per-band code so output stays
     /// bit-identical at the default global scales / curve.

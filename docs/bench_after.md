@@ -161,3 +161,57 @@ Notes:
   encode/decode), not a decorrelated-stereo measurement.
 - Interactive FL Studio checks for the Phase 9 build are **UNVERIFIED** (owner; see
   `MANUAL_TESTS.md`).
+
+## Re-run after Phase 10 oversampling + latency reporting (2026-12-22)
+
+Same machine, toolchain and commands, on the Phase 10 oversampling working tree
+(branch `gui-neon`, base `9638df0`; proposal 04 / ADR-0016):
+
+| Gate | Result |
+|---|---|
+| Format | **pass**, `cargo fmt --all -- --check` |
+| Clippy | **pass**, `cargo clippy --all-targets -- -D warnings` (no warnings) |
+| Tests | **pass**, **114 passed / 0 failed / 4 ignored** (golden, fixture generator, `full_sweep`, aliasing gate) |
+| Bench compile | **pass**, `cargo bench --no-run` |
+| Benchmarks | 19 criterion cases, table below |
+| Golden hashes | 80 lines added, 0 removed - all 1080 pre-Phase-10 hashes byte-identical |
+| Bundle | **pass**, `cargo xtask bundle spectral_orgasm --release`; CLAP + VST3 + release DLL all 7,830,016 B, 2026-12-22T09:06:26Z, SHA-256 `3227341ADDA8C5DC5C66A12C9CB4325AA5E0CDCF43849177BCE83898F95BB162` (byte-identical) |
+| Preview | **pass (smoke)**, release `target/release/preview.exe` stayed alive > 6 s, then stopped |
+| CLAP host | **33 success / 0 failed / 0 warnings / 11 skipped** (`clap-validator 0.4.1 validate --json`) |
+| Aliasing gate | **pass**, `cargo test --release --test dsp_oversampling aliasing -- --ignored --nocapture` (numbers in `docs/oversampling_measurement.md`) |
+
+Criterion slope estimates (95 % CI; the `time:` line value), 44.1 kHz, `rustc 1.99.1`:
+
+| Bench | This run |
+|---|---:|
+| `transient_shaper_process_sample` | **9.61 ns** |
+| `transient_shaper_process_sample_curve1` | **9.67 ns** |
+| `transient_shaper_process_sample_param_change` | **31.73 ns** |
+| `crossover_process_sample` | **30.94 ns** |
+| `comb_filter_process_sample` | **2.79 ns** |
+| `full_processing_chain` | **122.19 ns** |
+| `full_process_stereo_sample` | **301.47 ns** |
+| `full_process_stereo_sample_web` | **325.50 ns** |
+| `full_process_stereo_sample_mix50` | **301.49 ns** |
+| `full_process_stereo_sample_delta` | **300.45 ns** |
+| `full_process_stereo_sample_mix0` | **302.02 ns** |
+| `full_process_stereo_sample_gain_muted` | **103.71 ns** |
+| `full_process_stereo_sample_soft_clip` | **300.98 ns** |
+| `full_process_stereo_sample_gain_ramp` | **143.11 ns** |
+| `full_process_stereo_block512_web_toggle` | **167.29 µs / 512-frame block** |
+| `full_process_stereo_sample_linked_100` | **437.84 ns** |
+| `full_process_stereo_sample_mid_side` | **205.48 ns** |
+| `full_process_stereo_sample_oversample_2x` (new) | **674.27 ns** |
+| `full_process_stereo_sample_oversample_4x` (new) | **1331.03 ns** |
+
+Notes:
+- Oversampling cost vs same-run default: **2.24x** at 2x (+372.8 ns; resampler + 2x
+  internal chain) and **4.42x** at 4x (+1029.6 ns); resampler-only overhead is ~71 ns
+  (2x) / ~125 ns (4x) stereo per host sample (proposal estimates 2.1x / 4.1x and
+  10-30 ns resampler). Default off pays zero resampler work.
+- All pre-existing cases moved only within the usual ±5-10 % machine noise (independent
+  301.47 ns vs 295.87 ns on 2026-12-22 earlier); no off-path regression is claimed.
+- Phase 10 aliasing gate: safety-clip non-harmonic energy +17.04 / +29.76 dB at 2x/4x;
+  Web feedback 0.95 +12 dB +15.59 / +25.95 dB; see `docs/oversampling_measurement.md`.
+- Phase 10 interactive FL Studio checks (factor switching/listening, PDC, pre-ringing,
+  row-4 layout at 100/150 %) are **UNVERIFIED** (owner; `MANUAL_TESTS.md`).

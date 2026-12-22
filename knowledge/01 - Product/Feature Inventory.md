@@ -30,7 +30,8 @@ below are `verified` unless marked otherwise.
 | Invalid-sample recovery | non-finite/overflow input×gain sanitized before DC; filter states reset/guarded per sample (D1) | `src/dsp/chain.rs`, `src/dsp/biquad.rs`, `src/dsp/combfilter.rs`, `src/dsp/transientshaper.rs` |
 | DC Blocker (opt-in) | one-pole ~20 Hz cutoff on the dry path | `src/dsp/chain.rs` |
 | Safety Clip (opt-in) | master enable after output gain; default is hard ±1.0 fs clamp, optional memoryless soft-knee curve via `clip_soft` with Threshold/Knee/Ceiling ([-36…0 dBFS, 0…12 dB, -36…0 dBFS]); knee 0 equals hard clamp bit-exactly | `src/dsp/chain.rs`, `src/params.rs` |
-| Safety ceiling | final output always clamped to ±2.0 (always on) | `src/dsp/chain.rs` |
+| Safety ceiling | final output bounded to ±2.0 (host helper after decimation on the oversampled path; internal loop uses 1.8 only while oversampling, then ±2.0 after decimation) | `src/dsp/chain.rs` |
+| Oversampling (opt-in) | `oversample` 0 Off (default, bit-identical, 0 latency) / 1 2x / 2 4x; two cascaded linear-phase Kaiser half-band FIRs (65/33 taps) run the whole per-channel chain at `fs × factor`; latency **32 / 40** host samples reported only on change; internal rate capped at 768 kHz (4x ≤ 192 kHz host, 2x ≤ 384 kHz host, lower fallback); non-automatable | `src/dsp/oversample.rs`, `src/dsp/chain.rs`, `src/params.rs`, `src/lib.rs` |
 | Stereo detection modes | `stereo_mode` 0 Independent (default, untouched bit-exact L/R path) / 1 Linked (shared mid detector; audio stays L/R; `stereo_link` 0–100 % blends `own` and `mid` envelopes per band) / 2 Mid-Side (encode L/R → M/S, process the two processors, decode wet + raw reference before clip/clamp); mode + link are block-quantised; invalid mode > 2 falls back to independent; `stereo_link` inert outside Linked; mono ignores mode/link | `src/params.rs`, `src/dsp/chain.rs`, `src/dsp/transientshaper.rs` |
 | Mono + stereo | stereo uses two channel chains (independent, linked detection, or mid/side by `stereo_mode`); mono uses the left chain only and ignores the stereo params | `src/lib.rs`, `src/dsp/chain.rs` |
 | Silence-safe envelopes | envelopes keep decaying during silence so the first hit after silence is detected | `src/dsp/transientshaper.rs` |
@@ -47,7 +48,7 @@ below are `verified` unless marked otherwise.
 | Utility rack | Envelope times, In/Out/Mix sliders, WEB + Δ toggles | `src/gui/mod.rs` |
 | Web controls panel | collapsible; 3 columns × (Delay/Feedback/Mix) | `src/gui/mod.rs` |
 | Envelope shaping panel | collapsible; row 1 Time Scale / Slow Scale / Curve; row 2 LOW/MID/HIGH BAND columns with Fast Atk / Fast Rel / Slow Atk / Slow Rel multipliers | `src/gui/mod.rs` |
-| Advanced panel | collapsible, 90 px body; row 1 Safety Clip + DC Blocker; row 2 Soft Clip + Threshold/Knee/Ceiling sliders (disabled/dim while Safety Clip is off); row 3 STEREO DETECTION segmented selector (INDEPENDENT / LINKED / MID/SIDE) + Link slider (disabled/dim unless Linked) | `src/gui/mod.rs`, `src/gui/widgets/toggles.rs` |
+| Advanced panel | collapsible, 124 px body; row 1 Safety Clip + DC Blocker; row 2 Soft Clip + Threshold/Knee/Ceiling sliders (disabled/dim while Safety Clip is off); row 3 STEREO DETECTION segmented selector (INDEPENDENT / LINKED / MID/SIDE) + Link slider (disabled/dim unless Linked); row 4 OVERSAMPLING segmented selector (OFF / 2X / 4X) + `Latency: N samples` readout | `src/gui/mod.rs`, `src/gui/widgets/toggles.rs` |
 | Preset bar | dropdown load, name+SAVE, DELETE, IMPORT (native `rfd` dialog) | `src/gui/mod.rs` (`preset_bar`) |
 | Knob interaction | drag = adjust (frame-rate independent), shift = fine, right/double-click = reset | `src/gui/widgets/knob.rs` |
 | Keyboard / focus interaction | Tab or pointer-click reaches sliders, toggles, the segmented selector and accordion headers with a visible focus outline; sliders nudge with Arrow keys (1 % normalized, Shift 10 %), keep arrow keys on the focused slider (focus lock filter), and Home/End jump to range ends; toggles/headers activate with Space/Enter; `segmented` selects by click and steps with Arrow keys (±1 clamped) / Home / End | `src/gui/widgets/` |
@@ -58,7 +59,7 @@ below are `verified` unless marked otherwise.
 
 | Feature | Detail (verified) | Where |
 |---|---|---|
-| JSON preset format | versioned (`version: 1`), pretty-printed, all 56 params as float/bool/int map (`stereo_mode` written as an integer, `stereo_link` as a float; float knobs also accept integer-coded JSON); apply restores defaults first then overlays typed keys (P1, D3) | `src/presets/format.rs` |
+| JSON preset format | versioned (`version: 1`), pretty-printed, all 57 params as float/bool/int map (`stereo_mode` and `oversample` written as integers, `stereo_link` as a float; float knobs also accept integer-coded JSON); apply restores defaults first then overlays typed keys (P1, D3) | `src/presets/format.rs` |
 | Storage location | `ProjectDirs::from("com", "Wyz3Music", "Spectral Orgasm")` → `data_dir()/presets` | `src/presets/manager.rs` |
 | Built-in "Clean" preset | seeded on first start; never overwritten if user replaced it | `src/presets/manager.rs`, `src/presets/format.rs` |
 | Import | copies arbitrary `.json` into the preset dir via file dialog | `src/presets/manager.rs`, `src/gui/preset_bar.rs` |
@@ -77,14 +78,17 @@ below are `verified` unless marked otherwise.
 
 ## Not implemented (verified absence)
 
-- No oversampling, look-ahead or stereo-linked *limiting*; linked detection only shares the
+- No look-ahead limiter or stereo-linked *limiting*; linked detection only shares the
   transient-shaper envelopes. The opt-in soft-knee safety clip is memoryless, per-channel
-  and sample-peak only (inter-sample overshoots remain).
-- No sidechain input and no external mid/side send/return (mid/side is an internal
-  processing mode); `SysExMessage = ()`, no MIDI handling.
+  and sample-peak only (inter-sample overshoots remain); oversampling mitigates aliasing
+  around the chain but its linear-phase FIRs add pre-ringing (owner listening check
+  UNVERIFIED) and there is no minimum-phase option.
+- No true-peak detection, no sidechain input and no external mid/side send/return (mid/side
+  is an internal processing mode); `SysExMessage = ()`, no MIDI handling.
 - No A/B states, undo history, or dashed-value/gesture UI beyond `ParamSetter` begin/set/end.
-- The global envelope-shaping controls, per-band multipliers and stereo mode/link declared
-  no smoothers: they are read once per block (block-quantised changes; no crossfade between
-  stereo modes).
+- The global envelope-shaping controls, per-band multipliers, stereo mode/link and
+  `oversample` declare no smoothers: they are read once per block (block-quantised changes;
+  no crossfade between stereo modes/oversampling factors; factor changes request a host
+  restart for latency).
 - In mid/side, Web-mode combs shape the M and S axes (they are per-channel state), not
   decoded L/R; mono hosts have `S == 0` and do not hear side processing.

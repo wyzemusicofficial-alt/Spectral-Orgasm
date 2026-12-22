@@ -55,10 +55,10 @@ commit (or a small commit series) with its own verification gate.
 | X-1 | OVERVIEW | Manual FL gate pending; import crash found and fixed | **Fixed** `d5b93f8`, `c851559`; VST3 + CLAP IMPORT retest PASS | 2 |
 | X-2 | OVERVIEW | Installer not rebuilt for the verified bundle | **Open** | 2 / 10 |
 | X-3 | OVERVIEW | Docs have contradictory age layers; `docs/overview/` untracked | **Partly fixed** (`55faeac`); folder still untracked | 1 |
-| P-03 | roadmap | Proposal 03 soft clip / limiter | Not started | 7 |
-| P-01 | roadmap | Proposal 01 global envelope shaping (+ GUI for 12 multipliers) | Not started | 8 |
-| P-05 | roadmap | Proposal 05 stereo detection modes | Not started | 9 |
-| P-04 | roadmap | Proposal 04 oversampling + latency reporting | Not started | 10 |
+| P-03 | roadmap | Proposal 03 soft clip / limiter | **Done** (2026-12-21) | 7 |
+| P-01 | roadmap | Proposal 01 global envelope shaping (+ GUI for 12 multipliers) | **Done** (2026-12-21/22) | 8 |
+| P-05 | roadmap | Proposal 05 stereo detection modes | **Done** (2026-12-22) | 9 |
+| P-04 | roadmap | Proposal 04 oversampling + latency reporting | **Done** (2026-12-22) | 10 |
 
 ---
 
@@ -416,6 +416,11 @@ mid/side modes + link amount.
 ---
 
 ## Phase 10 — Proposal 04: oversampling + latency reporting (P-04) (L)
+
+**Status:** **done 2026-12-22** — see `docs/proposals/04-oversampling.md` §9,
+`docs/oversampling_measurement.md` and [[ADR-0016 Oversampling and Latency Reporting]].
+One additive param (`oversample` IntParam, 57 total), internal ceiling deviation and a
+third documented vendored CLAP latency patch are recorded there. Phase 11 remains.
 
 **Goal:** implement `docs/proposals/04-oversampling.md` last (largest: resampler state,
 2×/4× modes, host latency reporting).

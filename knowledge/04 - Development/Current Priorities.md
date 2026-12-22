@@ -106,6 +106,20 @@ sources: [docs/overview/REMEDIATION_PLAN.md, PROMPT_FOR_NEXT_AGENT.md, gui_redes
 > Studio pass on this build remains **UNVERIFIED** (owner). **Phase 10 (proposal 04
 > oversampling/latency) is NOT started; stop before it.**
 
+> **Remediation Phase 10 - 2026-12-22 (Proposal 04 oversampling + latency).** Added
+> `oversample` `IntParam` (Off/2x/4x, default Off, non-automatable) → **57 params (44 float
+> + 11 bool + 2 int)**. New `src/dsp/oversample.rs` (65/33-tap Kaiser half-band stages,
+> fixed rings); whole chain runs at fs × factor, off bit-identical; latency 32/40 host
+> samples reported on change; 768 kHz internal cap; comb buffers reserved in
+> new()/activate(); internal ceiling 1.8 while oversampling + host ±2.0. ADR-0016 and third
+> vendored nice-plug CLAP latency patch. Measurement gate passed (non-harmonic energy
+> +17.04/+29.76 dB safety clip, +15.59/+25.95 dB Web at 2x/4x; see
+> `docs/oversampling_measurement.md`). `cargo test`: **114 passed / 0 failed / 4 ignored**;
+> 19-case bench (oversample_2x 674.27 ns = 2.24x, 4x 1331.03 ns = 4.42x); clap-validator
+> 33/0/0/11; bundle `2026-12-22T09:06:26Z` (7,830,016 B, SHA-256 `3227341ADDA8C5DC…`).
+> Interactive FL Studio pass remains **UNVERIFIED** (owner). **Next: Phase 11 final release
+> gate / owner manual checks — all five proposals are implemented.**
+
 **How this list was derived:** repo evidence (pending task files, built artifacts,
 recent prompt documents, missing infrastructure). It is `derived`, not an owner-authored
 roadmap — the owner has not stated priorities in-repo beyond these signals. Update when

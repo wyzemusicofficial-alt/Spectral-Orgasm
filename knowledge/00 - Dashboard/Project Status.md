@@ -177,6 +177,33 @@ Update this note whenever the implementation meaningfully changes.
 > smoke pass; bundle rebuilt `2026-12-22T08:00:33Z` (7,825,920 B; CLAP and VST3
 > byte-identical, SHA-256 `9368536F9B7493D0…`). See [[ADR-0015 Stereo Detection Modes]];
 > interactive FL Studio pass on this build remains **UNVERIFIED** (owner).
+>
+> **Remediation Phase 10 - 2026-12-22 (Proposal 04 oversampling + latency reporting).**
+> Added one additive, non-automatable `IntParam`: `oversample` 0 Off / 1 2x / 2 4x
+> (default 0) → **57 parameters (44 float + 11 bool + 2 int)**. Off is bit-identical
+> (all 1080 pre-Phase-10 golden hashes unchanged; `oversample_2x`/`oversample_4x` add 80
+> cases = 1160 in a separate commit). New `src/dsp/oversample.rs`: two cascaded
+> linear-phase Kaiser half-band FIR stages (65 / 33 taps, exact zero even taps, unity DC,
+> 2x interpolation gain) in fixed inline ring buffers; `SpectralProcessor` upsamples, runs
+> the whole existing chain at `fs × factor` through the finalizer, then downsamples.
+> Latency **32 samples at 2x / 40 at 4x** (0 off), reported via
+> `ProcessContext::set_latency_samples` only when changed; internal-rate cap **768 kHz**
+> (4x ≤ 192 kHz host, 2x ≤ 384 kHz, fallback to lower factor); comb capacity reserved in
+> `new()`/`activate()` for the real rate × max factor (allocation-free `process`).
+> Internal ceiling **1.8** while oversampling + host ±2.0 clamp after decimation
+> (measured deviation, ADR-0016). Measurement gate (`docs/oversampling_measurement.md`):
+> non-harmonic energy improvement safety-clip **+17.04 / +29.76 dB** (2x/4x), Web
+> feedback 0.95 +12 dB **+15.59 / +25.95 dB**; gate passes. GUI: reused `segmented()`,
+> Advanced body 90 → 124 px, row 4 `OVERSAMPLING` + `Latency: N samples`; rows 1-3
+> unchanged. Presets: integer key, `PRESET_VERSION` stays 1, P1 emits 57 gestures.
+> Third documented vendored nice-plug CLAP patch (latency callback only from activate;
+> clap-validator green **33/0/0/11**). `cargo fmt`/clippy clean; `cargo test` **114 passed
+> / 0 failed / 4 ignored**; 19-case bench (`full_process_stereo_sample` 301.47 ns,
+> `oversample_2x` 674.27 ns = 2.24x, `oversample_4x` 1331.03 ns = 4.42x). Bundle rebuilt
+> `2026-12-22T09:06:26Z` (7,830,016 B; CLAP/VST3/dll byte-identical, SHA-256
+> `3227341ADDA8C5DC5C66A12C9CB4325AA5E0CDCF43849177BCE83898F95BB162`). See
+> [[ADR-0016 Oversampling and Latency Reporting]]; interactive FL Studio pass on this
+> build remains **UNVERIFIED** (owner). Phase 11 not started.
 
 > **Hardening update - 2026-12-10 (branch `hardening`).** The editor-reopen panic was
 > refuted: nice-plug 0.3 calls `Plugin::editor()` once at construction and reuses the
@@ -232,18 +259,20 @@ Update this note whenever the implementation meaningfully changes.
   Bench (corrected methodology) puts the full stereo sample at **463 ns ≈ 2 % of a core
   at 44.1 kHz**, with the removed conversion estimated at ≈ 28 % of that path
   ([[Benchmarks]]). Tests green and bundle rebuilt after the change.
-- **56 host parameters** (`src/params.rs`, 44 `FloatParam` + 11 `BoolParam` + 1 `IntParam`):
+- **57 host parameters** (`src/params.rs`, 44 `FloatParam` + 11 `BoolParam` + 2 `IntParam`):
   crossovers, per-band Attack/Sustain/Gain, envelope base times + 12 per-band multipliers
   + 3 global envelope controls (`env_time_scale`, `env_slow_scale`, `env_curve`), in/out
   gain, mix, Web mode, Delta, 3×3 comb controls, per-band Solo/Bypass, Safety Clip, DC
   Blocker, the clip curve (`clip_soft`, `clip_threshold`, `clip_knee`, `clip_ceiling`),
-  and stereo detection (`stereo_mode`, `stereo_link`). See [[Parameter Architecture]].
+  stereo detection (`stereo_mode`, `stereo_link`) and oversampling (`oversample`). See
+  [[Parameter Architecture]].
 - **GUI** (`src/gui/`): custom `egui` editor with header + preset bar, three band cards
   (each with S / B audition chips), integrated spectrum/crossover analyzer with draggable
   handles, utility rack, collapsible **Envelope Shaping** (global Time/Slow/Curve + 12
   per-band multipliers), Web-mode and Advanced sections (Advanced row 2 holds Soft Clip +
   Threshold/Knee/Ceiling, disabled while Safety Clip is off; row 3 holds the STEREO
-  DETECTION segmented selector + Link slider, disabled unless Linked). Clicking the title opens a
+  DETECTION segmented selector + Link slider, disabled unless Linked; row 4 holds the
+  OVERSAMPLING selector OFF/2X/4X + `Latency: N samples`). Clicking the title opens a
   **GUI-scale menu** (50-200 %, "Set N% as default"); the bottom-right **corner grip**
   scales continuously. Sliders, toggles and accordion headers support keyboard focus
   (visible outline; Space/Enter / Arrow keys / Home/End). See [[UI Overview]] and
@@ -270,15 +299,17 @@ Update this note whenever the implementation meaningfully changes.
   plus integration tests `tests/dsp_recovery.rs`, `tests/dsp_web_transitions.rs`,
   `tests/dsp_crossover_sum.rs`, `tests/dsp_gain_ramp.rs`, `tests/dsp_block_invariance.rs`,
   `tests/dsp_automation.rs` (shared helpers `tests/common/mod.rs`), `tests/dsp_stereo_modes.rs`,
-  `tests/golden_dsp.rs`, `tests/rt_alloc.rs` (3 tests), `tests/robustness.rs` - **103
-  passing tests** (`cargo test`, 2026-12-22; 3 ignored generators/sweep). Criterion bench
+  `tests/dsp_oversampling.rs`, `tests/golden_dsp.rs`, `tests/rt_alloc.rs` (4 tests),
+  `tests/robustness.rs` - **114 passing tests** (`cargo test`, 2026-12-22; 4 ignored
+  generators/sweep/measurement gate). Criterion bench
   `benches/dsp_benchmarks.rs` includes the original 7 cases plus Phase 0 corrected-path
   cases (`mix50`, `mix0`, `delta`, `gain_muted`, `gain_ramp`, `block512_web_toggle`),
   Phase 7 `full_process_stereo_sample_soft_clip`, Phase 8's
-  `transient_shaper_process_sample_curve1`, and Phase 9's
-  `full_process_stereo_sample_linked_100` / `full_process_stereo_sample_mid_side` (17
-  cases); baseline in `docs/bench_after.md` /
-  `docs/bench_baseline.md`. See [[Testing Overview]].
+  `transient_shaper_process_sample_curve1`, Phase 9's
+  `full_process_stereo_sample_linked_100` / `full_process_stereo_sample_mid_side` and
+  Phase 10's `full_process_stereo_sample_oversample_2x` /
+  `full_process_stereo_sample_oversample_4x` (19 cases); baseline in `docs/bench_after.md`
+  / `docs/bench_baseline.md`. See [[Testing Overview]].
 
 ## 📦 Build artifacts observed in repo (derived)
 

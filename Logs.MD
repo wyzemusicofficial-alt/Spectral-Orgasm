@@ -280,3 +280,35 @@ Implemented in `src/dsp/combfilter.rs`:
   (7,825,920 B, SHA-256 `9368536F9B7493D0…`, CLAP/VST3 byte-identical).
 - Docs updated (vault notes, proposal 05 §9, PROGRESS, docs/bench_after.md, MANUAL_TESTS
   §Phase 9 UNVERIFIED, handoff note). Phase 10 (oversampling/latency) NOT started.
+
+## 10. Remediation Phase 10 - oversampling + latency reporting (2026-12-22, branch gui-neon)
+
+- Proposal 04 implemented (ADR-0016): `oversample` `IntParam` 0 Off / 1 2x / 2 4x,
+  non-automatable -> **57 params** (44 float + 11 bool + 2 int). Off bit-identical; JSON
+  integer key, version stays 1, P1 emits 57 gestures.
+- New `src/dsp/oversample.rs`: two cascaded Kaiser half-band FIR stages (65 / 33 taps,
+  exact zero even taps, unity DC, 2x interpolation gain), fixed inline polyphase rings.
+  Whole chain runs at fs x factor; latency 32 / 40 host samples; 768 kHz internal cap;
+  comb buffers reserved in new()/activate(); factor changes reconfigure allocation-free.
+- Ceiling deviation: internal 1.8 while oversampling + host ±2.0 clamp after decimation
+  (internal ±2 + host clamp failed the Web gate at 5.65/6.65 dB; no post clamp overshot
+  ±2 on hostile inputs at 2.68).
+- Measurement gate (`docs/oversampling_measurement.md`): probe corrected to 6.173 kHz
+  at -1 dBFS RMS (6.3 kHz = 44.1/7 folds aliases onto harmonics; peak -1 dBFS never
+  clips). Safety-clip non-harmonic energy +17.04 / +29.76 dB (2x / 4x); Web feedback
+  0.95 +12 dB +15.59 / +25.95 dB; worst-spur improvements 19.73 / 30.47 and 17.59 /
+  27.15 dB. Gate (10 / 15 dB) passes.
+- Third documented vendored nice-plug patch: CLAP `Task::LatencyChanged` no longer calls
+  `host_latency.changed` outside activate when deactivated (fixed 3 clap-validator
+  failures in param tests).
+- GUI: Advanced body 90 -> 124 px, row 4 `OVERSAMPLING` selector + latency readout.
+- Tests/benches: `tests/dsp_oversampling.rs` (4 + 1 ignored gate), rt_alloc 4th test,
+  robustness across factors, preset round-trip, golden 1160 cases (80 added / 0 removed;
+  1080 pre-existing hashes identical), 19 criterion cases (`oversample_2x` 674.27 ns =
+  2.24x, `oversample_4x` 1331.03 ns = 4.42x vs 301.47 ns baseline).
+- Gates: fmt/clippy clean, `cargo test` 114 passed / 0 failed / 4 ignored, clap-validator
+  33/0/0/11, preview smoke pass, bundle `2026-12-22T09:06:26Z` (7,830,016 B, SHA-256
+  `3227341ADDA8C5DC5C66A12C9CB4325AA5E0CDCF43849177BCE83898F95BB162`). Phase 11 not started.
+- Docs updated (vault notes, proposal 04 §9, remediation plan row/status, PROGRESS,
+  docs/oversampling_measurement.md, docs/bench_after.md, MANUAL_TESTS §Phase 10 UNVERIFIED,
+  handoff note).

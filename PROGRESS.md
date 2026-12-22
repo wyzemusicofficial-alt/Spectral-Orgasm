@@ -205,13 +205,61 @@ Follow-up from `docs/overview/` (untracked owner reports):
   row-3 layout, listening checks in `MANUAL_TESTS.md` §"Stereo detection modes checks".
 - **Phase 10 (proposal 04 oversampling/latency) NOT started — stop before it.**
 
+## Remediation Phase 10 - oversampling + latency reporting (2026-12-22)
+
+- Branch `gui-neon` (base `9638df0`); proposal 04 implemented under
+  [[ADR-0016 Oversampling and Latency Reporting]].
+- Parameters: 56 → **57 (44 float + 11 bool + 2 int)**: `oversample` `IntParam`
+  0 Off / 1 2x / 2 4x (default 0), `.non_automatable()`; JSON integer, `PRESET_VERSION` 1,
+  P1 emits 57 gestures, old v1 fixture restores Off.
+- DSP: new `src/dsp/oversample.rs` — two cascaded linear-phase half-band FIR stages
+  (65/33 taps, Kaiser-windowed sinc, exact zero even taps, unity DC, 2x interpolation gain)
+  in fixed inline ring buffers; `SpectralProcessor` upsamples L/R (or mono), runs the whole
+  existing chain at `fs × factor` through the finalizer, then downsamples. Off calls the
+  original path directly (bit-identical); mono channel 0; modes 0/1/2 work at internal rate;
+  latency **32/40** host samples; internal-rate cap **768 kHz** (4x ≤ 192 kHz host, 2x ≤
+  384 kHz, fallback to lower factor). Factor changes reconfigure rate-dependent blocks
+  allocation-free; comb buffers reserve `ceil(0.05 × max_internal_rate) + 1` samples in
+  `new()`/`activate()` (`update_sample_rate` is fallible), never in `process`.
+- Ceiling: internal finalizer uses **1.8** while oversampling; host helper still clamps
+  **±2.0** after decimation. Measured reason: internal ±2 + host clamp made the Web gate
+  fail (5.65/6.65 dB); no post clamp broke robustness (2.68 > 2.0).
+- Latency API verified: `ProcessContext::set_latency_samples(&self, u32)`; `SpectralOrgasm`
+  reports only on change. **Third vendored nice-plug CLAP patch** (documented, no version
+  bump): `Task::LatencyChanged` records `latency_changed` when deactivated instead of
+  calling `host_latency.changed` outside `activate` — fixed 3 clap-validator failures.
+- Measurement gate (`docs/oversampling_measurement.md`): literal 6.3 kHz = 44.1/7 aliases
+  onto harmonics and peak −1 dBFS never clips; probe uses 6.173 kHz at −1 dBFS RMS.
+  Results: safety-clip non-harmonic energy **+17.04 dB (2x) / +29.76 dB (4x)**; Web feedback
+  0.95 +12 dB **+15.59 dB (2x) / +25.95 dB (4x)**; worst-spur improvements 19.73/30.47 and
+  17.59/27.15 dB. Gate (10/15 dB) passes.
+- GUI: reused `segmented()`; Advanced body 90 → 124 px with row 4 `OVERSAMPLING`
+  (`OFF`/`2X`/`4X`) and `Latency: N samples`; rows 1–3 unchanged.
+- Tests: new `tests/dsp_oversampling.rs` (4 + 1 ignored gate); `rt_alloc` fourth test
+  (factor switch 0/1/2/invalid 3, zero allocations); robustness matrices loop all factors;
+  preset round-trip/absence; golden 1160 cases (80 added / 0 removed; all 1080
+  pre-Phase-10 hashes byte-identical).
+- Bench 19 cases: `full_process_stereo_sample` **301.47 ns**, `oversample_2x` **674.27 ns
+  (2.24×)**, `oversample_4x` **1331.03 ns (4.42×)** (+~71/125 ns resampler; 6–8 % above
+  proposal ratio estimates). See `docs/bench_after.md`.
+- Gates: `cargo fmt --all -- --check` clean; `cargo clippy --all-targets -- -D warnings`
+  clean; `cargo test` **114 passed / 0 failed / 4 ignored**; `cargo bench --no-run` pass;
+  bundle `2026-12-22T09:06:26Z` (7,830,016 B, SHA-256
+  `3227341ADDA8C5DC5C66A12C9CB4325AA5E0CDCF43849177BCE83898F95BB162`; CLAP/VST3/dll
+  byte-identical); clap-validator **33 success / 0 failed / 0 warnings / 11 skipped**;
+  preview smoke pass (alive 6 s).
+- **UNVERIFIED (owner):** interactive FL Studio 26 pass on the Phase 10 build (listening
+  for pre-ringing, factor switching/host restart, PDC alignment, 4x at high host rates,
+  100/150 % Advanced row-4 layout) — checklist in `MANUAL_TESTS.md`. Installed copies remain
+  old; installer rebuild pending.
+- **Phase 11 final release gate not started.**
+
 ## Next
 
-- Continue with `docs/overview/REMEDIATION_PLAN.md` Phase 10 (proposal 04 oversampling +
-  latency reporting) only when the owner asks; it is the largest/riskiest phase. Phase 11
-  final release gate follows it.
-- Owner: interactive FL Studio 26 pass (VST3 + CLAP) on the Phase 9 bundle, including the
-  stereo-mode listening checks; refresh installed copies in
-  `C:\Program Files\Common Files\{CLAP,VST3}` (still `6b86cb7`) and rebuild the installer.
-- Paste the original megaprompt into `docs/hardening/MEGAPROMPT.md` (still pending).
-- Upstream the two nice-plug state fixes, then drop `vendor/` and `[patch.crates-io]`.
+- Phase 11 final release gate per `docs/overview/REMEDIATION_PLAN.md` when the owner asks:
+  full gates, manual FL Studio 26 pass (VST3 + CLAP) on the current bundle including new
+  Phase 10 controls (see `MANUAL_TESTS.md`), refresh installed copies in
+  `C:\Program Files\Common Files\{CLAP,VST3}`, rebuild the installer.
+- Standing owner items: paste the original megaprompt into
+  `docs/hardening/MEGAPROMPT.md` (pending), upstream the three vendored nice-plug patches
+  (`vendor/nice-plug-0.3.0/PATCHES.md`) then drop `vendor/` + `[patch.crates-io]`.

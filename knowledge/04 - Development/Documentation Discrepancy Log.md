@@ -122,6 +122,28 @@ neon restyle.
   1–8 were recorded in [[Project Status]]/[[Current Priorities]] but not appended there by
   their sessions (historical omission, no code impact).
 
+**2026-12-22 (branch `gui-neon`, remediation Phase 10):**
+
+- `docs/proposals/04-oversampling.md` was written against the 41-parameter tree: its
+  "param count 41 → 42" / `src/presets.rs` / `src/gui/widgets.rs` / line references are
+  historical. Implementation ships one additive `oversample` IntParam (56 → 57) and keeps
+  `PRESET_VERSION` 1. Its `CombFilter::reset()` description (`buffer.fill(0.0)`) is stale:
+  reset uses O(1) `invalidate_history()` (ADR-0012); comb buffers are now per-instance
+  capacity, not fixed 19,201, and comb count is 6 (3 bands × 2 channels).
+- Proposal §7.2 measurement probe corrected in `docs/oversampling_measurement.md`:
+  6.3 kHz = 44.1/7 folds aliases onto harmonics (non-harmonic energy at FFT floor), and a
+  peak −1 dBFS sine never reaches the default ±1 hard clip; gate uses 6.173 kHz at
+  −1 dBFS RMS. Also records the internal 1.8 ceiling + host ±2.0 clamp deviation from §4.
+- `docs/overview/REMEDIATION_PLAN.md` Phase 10 refers to the nice-plug API as "vendor/
+  nice-plug-0.3.0 ... verified in the proposal"; `ProcessContext::set_latency_samples` is
+  `&self, u32` and returns `()` (verified in vendor + registry core 0.3.0). The CLAP wrapper
+  needed a third documented vendor patch (latency callback only from `activate`); see
+  `vendor/nice-plug-0.3.0/PATCHES.md` §3 and [[ADR-0016 Oversampling and Latency Reporting]].
+- `tests/fixtures/clean-v1.json` remains 41 keys; P1 recall now emits **57** balanced
+  gestures (Phase 9's note said 56).
+- `knowledge/04 - Development/Known Bugs and Technical Debt.md` #5 severity marker changed
+  to 🟦; RT allocation test count now 4.
+
 ## Policy (see [[Vault Conventions]])
 
 - Never copy a claim from files 1–5, 7–11 into new docs without checking `src/` first.

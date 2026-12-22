@@ -3,7 +3,7 @@ title: Threading and Real-Time Safety
 role: architecture
 verification: verified
 verified_on: 2026-12-22
-sources: [src/lib.rs, src/dsp/chain.rs, src/dsp/band.rs, src/dsp/combfilter.rs, src/dsp/biquad.rs, src/dsp/transientshaper.rs, src/spectrum.rs, src/gui/mod.rs, src/presets/, tests/rt_alloc.rs, Cargo.toml]
+sources: [src/lib.rs, src/dsp/chain.rs, src/dsp/band.rs, src/dsp/combfilter.rs, src/dsp/biquad.rs, src/dsp/oversample.rs, src/dsp/transientshaper.rs, src/spectrum.rs, src/gui/mod.rs, src/presets/, tests/rt_alloc.rs, Cargo.toml]
 ---
 
 # Threading and Real-Time Safety
@@ -32,17 +32,24 @@ shared with the audio thread.
 - **No heap allocation per block/sample.** `ProcessingValues`, `BandValues` and `CombParams`
   are `Copy` stack structs (`src/dsp/band.rs` owns the per-band values and per-channel
   `BandState`); all state lives in pre-allocated structs:
-  - `CombFilter.buffer`: `Vec<f32>` with fixed 19 201 elements (50 ms @ 384 kHz plus one
-    interpolator guard slot), allocated **once** in
-    `CombFilter::new()` (called from plugin construction / `BandState::new`), never
-    resized afterwards; delay is a fractional `f32` sample count read with linear
-    interpolation and a 20 ms one-pole glide ([[ADR-0008 Interpolated Smoothed Comb Delay]]);
+  - `CombFilter.buffer`: `Vec<f32>` with per-instance length
+    `ceil(0.05 × max_internal_rate) + 1` (50 ms plus one interpolator guard slot);
+    reserved in `CombFilter::new()` for the host rate and grown **only** in
+    `SpectralProcessor::new()` / `activate()` via fallible `try_reserve_exact`
+    (`ensure_capacity_for_rate`), never in `prepare_block` / `process()`. Delay is a
+    fractional `f32` sample count read with linear interpolation and a 20 ms one-pole glide
+    ([[ADR-0008 Interpolated Smoothed Comb Delay]]);
   - crossover/transient/comb state: plain `f32` fields; `ChannelProcessor` holds
     `bands: [BandState; 3]` (each a `TransientProcessor` + `CombFilter`);
   - `SpectralProcessor.linked_detector: LinkedDetector` (Phase 9): one inline
     `ThreeBandCrossover` + two `[EnvelopeFollower; 3]` arrays (plain fields, no heap),
     constructed in `SpectralProcessor::new()`, re-coefficiented in `update_sample_rate()` and
     cleared in `reset()`; only ticked per sample in linked mode;
+  - `SpectralProcessor.oversampler: Oversampler` (Phase 10, ADR-0016): two per-channel
+    polyphase half-band state sets (stage A 65-tap / stage B 33-tap) as inline fixed arrays
+    (`[f32; 32]` etc.), coefficient designs built once in `new()`; factor changes only reset
+    arrays/recompute coefficients — no allocation. The default `Factor::Off` path skips all
+    resampler work;
   - the FFT, window, and analyzer vectors live on the **GUI side** only.
 - **Cross-thread channel is lock-free and non-blocking**: `rtrb::RingBuffer` (SPSC).
   `push()` returns `Result`; the code does `let _ = push(...)` — when the GUI falls behind
@@ -92,7 +99,18 @@ shared with the audio thread.
   around the existing channel paths. Mode/link changes are block-quantised; no locks or
   allocations. `tests/rt_alloc.rs` now has **3 tests**: the third sweeps `stereo_mode`
   0/1/2 plus invalid 3 and `stereo_link` 0/0.25/0.5/0.75/1.0 across both channels with zero
-  allocations.
+  allocations. `tests/rt_alloc.rs` now has **4 tests**: the fourth sweeps `oversample`
+  0/1/2 plus invalid 3 across factor changes while toggling stereo modes/links/flags/Web,
+  mixing stereo and mono, with zero allocations.
+- **Phase 10 oversampling (2026-12-22, [[ADR-0016 Oversampling and Latency Reporting]]):**
+  `oversample` is snapshotted per block as `u8`; factor changes reconfigure coefficients
+  and reset fixed state in `prepare_block` with no allocation (comb capacity was reserved
+  in `new()` / `activate()`, which is fallible and returns `false` from `activate` on
+  allocation failure). `src/lib.rs` calls `ProcessContext::set_latency_samples` only when
+  the reported latency changes (host callback, no locks/heap on the audio path; CLAP's
+  wrapper schedules its GUI notification through the existing lock-free task queue).
+  The editor reads only the shared atomic sample rate and `oversample` param value to
+  display latency.
 
 ## Cross-thread data map (verified)
 
@@ -114,11 +132,12 @@ EguiEditorState / RepaintNotifier ─── editor window open/close & repaint p
 
 The older `Spectral_Orgasm_MEMORY.md` claims `assert_no_alloc` is in dev-dependencies;
 **current `Cargo.toml` contains no `assert_no_alloc`**. Enforcement instead lives in
-`tests/rt_alloc.rs` (3 tests): a global tracking allocator counts allocations on the
+`tests/rt_alloc.rs` (4 tests): a global tracking allocator counts allocations on the
 test thread, warms up the processor, then asserts **zero allocations** across
 `prepare_block` + per-sample processing while parameters, modes, solo/bypass masks,
 gains (to mute and back), invalid inputs, Web reversals, split changes, the soft-clip
-path and the stereo mode/link sweep (modes 0/1/2/3, links 0..1).
+path, the stereo mode/link sweep (modes 0/1/2/3, links 0..1) and oversampling factor
+changes (0/1/2/invalid 3) happen, while mixing stereo and mono.
 `cargo test` runs it, and `.github/workflows/ci.yml` runs `cargo test` on Windows.
 
 Limit: it exercises `SpectralProcessor`, **not** the nice-plug `Buffer` iteration / rtrb
@@ -137,14 +156,16 @@ gate (see [[Testing Overview]]).
 4. Keep parameter smoothing (`SmoothingStyle` or a per-sample ramp like `GainRamp` /
    the 15 ms routing gate / 10 ms Web fade) on any new continuous parameter that the
    DSP reads per sample/block. Deliberately block-quantised controls such as the three
-   envelope-shaping parameters (`env_time_scale`, `env_slow_scale`, `env_curve`) and the
-   stereo detection controls (`stereo_mode`, `stereo_link`) declare no smoother because
-   `process()` reads `.value()` once per block and never steps one
-   ([[ADR-0014 Global Envelope Shaping]], [[ADR-0015 Stereo Detection Modes]]).
+   envelope-shaping parameters (`env_time_scale`, `env_slow_scale`, `env_curve`),
+   the stereo detection controls (`stereo_mode`, `stereo_link`) and `oversample` declare
+   no smoother because `process()` reads `.value()` once per block and never steps one
+   ([[ADR-0014 Global Envelope Shaping]], [[ADR-0015 Stereo Detection Modes]],
+   [[ADR-0016 Oversampling and Latency Reporting]]).
 5. If in doubt, see [[Audio Signal Flow]] for exactly which functions run per block vs.
    per sample.
 
 ## Related
 
 [[Codebase Architecture]] · [[Audio Signal Flow]] · [[Spectrum Analyzer]] ·
-[[ADR-0003 Lock-Free rtrb Analyzer Bridge]] · [[ADR-0015 Stereo Detection Modes]]
+[[ADR-0003 Lock-Free rtrb Analyzer Bridge]] · [[ADR-0015 Stereo Detection Modes]] ·
+[[ADR-0016 Oversampling and Latency Reporting]]

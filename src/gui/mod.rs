@@ -226,7 +226,12 @@ impl NiceEguiApp for SpectralOrgasmEditor {
                         &mut self.advanced_open,
                     );
                     if self.advanced_open {
-                        let body_rect = advanced_body(ui, &self.params, &setter);
+                        let body_rect = advanced_body(
+                            ui,
+                            &self.params,
+                            &setter,
+                            self.sample_rate.load(Ordering::Relaxed),
+                        );
                         th::seam_blend(ui.painter(), header_rect, body_rect);
                     }
 
@@ -819,11 +824,12 @@ fn advanced_body(
     ui: &mut egui::Ui,
     params: &SpectralOrgasmParams,
     setter: &ParamSetter,
+    host_sample_rate: f32,
 ) -> egui::Rect {
     th::attached_bottom()
         .show(ui, |ui| {
             let width = ui.available_width();
-            let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 90.0), Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 124.0), Sense::hover());
             let clip_enabled = params.safety_clip.value();
 
             // Row 1: master toggles keep their original positions.
@@ -959,6 +965,42 @@ fn advanced_body(
                 &config,
                 setter,
                 th::ACCENT,
+            );
+
+            // Row 4: optional 2x / 4x oversampling + reported host latency.
+            let over_y = rect.top() + 94.0;
+            th::paint_text(
+                ui,
+                &ui.painter_at(rect),
+                Pos2::new(rect.left(), over_y + 12.0),
+                egui::Align2::LEFT_CENTER,
+                egui::RichText::new("OVERSAMPLING")
+                    .size(th::FONT_LABEL)
+                    .color(th::TEXT_MUTED),
+            );
+            let over_w = 240.0;
+            w::segmented(
+                ui,
+                Rect::from_min_size(Pos2::new(seg_x, over_y), Vec2::new(over_w, 24.0)),
+                ui.id().with("oversample"),
+                &["OFF", "2X", "4X"],
+                &params.oversample,
+                setter,
+                th::ACCENT,
+                true,
+            );
+            let latency = crate::dsp::oversample::latency_for_param(
+                params.oversample.value().clamp(0, 2) as u8,
+                host_sample_rate,
+            );
+            th::paint_text(
+                ui,
+                &ui.painter_at(rect),
+                Pos2::new(seg_x + over_w + 18.0, over_y + 12.0),
+                egui::Align2::LEFT_CENTER,
+                egui::RichText::new(format!("Latency: {latency} samples"))
+                    .size(th::FONT_LABEL)
+                    .color(th::TEXT_DIM),
             );
         })
         .response

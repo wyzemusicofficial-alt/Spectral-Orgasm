@@ -1,5 +1,6 @@
 use super::band::{BandState, BANDS, HIGH, LOW, MID};
 use super::crossover::ThreeBandCrossover;
+use super::oversample::{max_internal_rate, resolve_factor, Factor, Oversampler};
 use super::transientshaper::EnvelopeFollower;
 
 pub use super::band::{BandValues, CombParams};
@@ -32,6 +33,9 @@ pub struct ProcessingValues {
     pub stereo_mode: u8,
     /// Linked-mode mix between own and mid envelopes, 0.0..=1.0. No effect in modes 0/2.
     pub stereo_link: f32,
+
+    /// Optional oversampling: 0 = off, 1 = 2x, 2 = 4x; unknown values fall back to off.
+    pub oversample: u8,
 
     // Flags
     pub web_mode: bool,
@@ -271,6 +275,16 @@ impl ChannelProcessor {
                 env_curve,
             );
         }
+    }
+
+    /// Reserve comb delay capacity for the highest internal rate an activation
+    /// at `max_sample_rate` can use. Called from `new()` / `activate()` only.
+    pub fn ensure_comb_capacity(&mut self, max_sample_rate: f32) -> bool {
+        let mut ok = true;
+        for band in &mut self.bands {
+            ok &= band.ensure_comb_capacity(max_sample_rate);
+        }
+        ok
     }
 
     // Returns (Wet, Reference). The reference is the phase-matched sum of the raw
@@ -513,9 +527,12 @@ pub struct SpectralProcessor {
     pub right: ChannelProcessor,
     pub sample_rate: f32,
     pub dc_coeff: f32,
+    internal_rate: f32,
+    active_factor: Factor,
     input_gain_ramp: GainRamp,
     output_gain_ramp: GainRamp,
     linked_detector: LinkedDetector,
+    oversampler: Oversampler,
 }
 
 impl SpectralProcessor {
@@ -526,38 +543,68 @@ impl SpectralProcessor {
             right: ChannelProcessor::new(sr),
             sample_rate: sr,
             dc_coeff: 0.0,
+            internal_rate: sr,
+            active_factor: Factor::Off,
             input_gain_ramp: GainRamp::new(ramp_samples),
             output_gain_ramp: GainRamp::new(ramp_samples),
             linked_detector: LinkedDetector::new(sr),
+            oversampler: Oversampler::new(),
         };
-        p.update_sample_rate(sr);
+        let _ = p.update_sample_rate(sr);
         p
     }
 
-    pub fn update_sample_rate(&mut self, sr: f32) {
+    /// Host activation / sample-rate setup. May allocate (comb capacity for the
+    /// highest supported oversampling factor at this host rate); never called
+    /// from `process()`. Returns `false` if that reservation fails.
+    pub fn update_sample_rate(&mut self, sr: f32) -> bool {
         self.sample_rate = sr;
-        // Calculate DC blocker coefficient for ~20Hz cutoff
+        let max_rate = max_internal_rate(sr).max(sr);
+        let mut ok = true;
+        ok &= self.left.ensure_comb_capacity(max_rate);
+        ok &= self.right.ensure_comb_capacity(max_rate);
+        self.configure_internal_rate(Factor::Off);
+        ok
+    }
+
+    /// Reconfigure every DSP block for `factor` at the current host rate and
+    /// clear DSP histories (coefficients change; the host also restarts audio
+    /// for a latency change). Allocation-free: comb capacity was preallocated
+    /// by `new()` / `update_sample_rate()`.
+    fn configure_internal_rate(&mut self, factor: Factor) {
+        let internal_rate = self.sample_rate * factor.multiplier() as f32;
+        self.active_factor = factor;
+        self.internal_rate = internal_rate;
+        self.oversampler.set_factor(factor);
+
+        // Calculate DC blocker coefficient for ~20Hz cutoff at the active rate.
         let fc = 20.0;
-        self.dc_coeff = 1.0 - (std::f32::consts::TAU * fc / sr);
-        let ramp_samples = gain_ramp_samples(sr);
+        self.dc_coeff = 1.0 - (std::f32::consts::TAU * fc / internal_rate);
+        let ramp_samples = gain_ramp_samples(internal_rate);
         // Activation/rate setup snaps gains to their targets instead of ramping.
         self.input_gain_ramp.configure(ramp_samples);
         self.output_gain_ramp.configure(ramp_samples);
 
-        // Propagate to all DSP blocks so coeffs track the new rate
-        self.left.crossover.update_sample_rate(sr);
-        self.right.crossover.update_sample_rate(sr);
-        self.linked_detector.update_sample_rate(sr);
+        // Propagate to all DSP blocks so coeffs track the active rate.
+        self.left.crossover.update_sample_rate(internal_rate);
+        self.right.crossover.update_sample_rate(internal_rate);
+        self.linked_detector.update_sample_rate(internal_rate);
 
         for ch in [&mut self.left, &mut self.right] {
             for band in &mut ch.bands {
-                band.update_sample_rate(sr);
+                band.update_sample_rate(internal_rate);
             }
-            ch.routing_step = routing_step(sr);
-            ch.web_step = web_fade_step(sr);
+            ch.routing_step = routing_step(internal_rate);
+            ch.web_step = web_fade_step(internal_rate);
             // Activation/reset snaps Web to its current target instead of fading.
             ch.web_primed = false;
         }
+
+        // Coefficients/ring sizes may have changed; start from clean state.
+        self.left.reset();
+        self.right.reset();
+        self.linked_detector.reset();
+        self.oversampler.reset();
     }
 
     pub fn reset(&mut self) {
@@ -566,9 +613,20 @@ impl SpectralProcessor {
         self.input_gain_ramp.reset();
         self.output_gain_ramp.reset();
         self.linked_detector.reset();
+        self.oversampler.reset();
+    }
+
+    /// Host-visible latency of the currently configured processing factor.
+    pub fn latency_samples(&self) -> u32 {
+        self.active_factor.latency_samples()
     }
 
     pub fn prepare_block(&mut self, vals: &ProcessingValues) {
+        let desired = resolve_factor(vals.oversample, self.sample_rate);
+        if desired != self.active_factor {
+            self.configure_internal_rate(desired);
+        }
+
         self.input_gain_ramp.set_target(vals.input_gain);
         self.output_gain_ramp.set_target(vals.output_gain);
 
@@ -582,9 +640,9 @@ impl SpectralProcessor {
         self.linked_detector.apply_block(vals);
 
         self.left
-            .set_routing(vals.solo, vals.bypass, self.sample_rate);
+            .set_routing(vals.solo, vals.bypass, self.internal_rate);
         self.right
-            .set_routing(vals.solo, vals.bypass, self.sample_rate);
+            .set_routing(vals.solo, vals.bypass, self.internal_rate);
 
         for ch in [&mut self.left, &mut self.right] {
             ch.apply_block(
@@ -603,6 +661,41 @@ impl SpectralProcessor {
         l_in: f32,
         r_in: f32,
         vals: &ProcessingValues,
+    ) -> (f32, f32) {
+        if self.active_factor == Factor::Off {
+            return self.process_stereo_internal(l_in, r_in, vals, HOST_OUTPUT_CEILING);
+        }
+
+        let mut in_l = [0.0_f32; 4];
+        let mut in_r = [0.0_f32; 4];
+        let count = self.oversampler.upsample(0, l_in, &mut in_l);
+        let _ = self.oversampler.upsample(1, r_in, &mut in_r);
+
+        let mut out_l = [0.0_f32; 4];
+        let mut out_r = [0.0_f32; 4];
+        for index in 0..count {
+            let (l, r) = self.process_stereo_internal(
+                in_l[index],
+                in_r[index],
+                vals,
+                OVERSAMPLED_INTERNAL_CEILING,
+            );
+            out_l[index] = l;
+            out_r[index] = r;
+        }
+        (
+            finalize_oversampled(self.oversampler.downsample(0, &out_l)),
+            finalize_oversampled(self.oversampler.downsample(1, &out_r)),
+        )
+    }
+
+    #[inline]
+    fn process_stereo_internal(
+        &mut self,
+        l_in: f32,
+        r_in: f32,
+        vals: &ProcessingValues,
+        ceiling: f32,
     ) -> (f32, f32) {
         // Unknown mode values behave like independent mode.
         let stereo_mode = if vals.stereo_mode <= 2 {
@@ -624,8 +717,8 @@ impl SpectralProcessor {
                 let output_gain = self.output_gain_ramp.next();
 
                 (
-                    finalize_sample(wet_l, dry_l, vals, output_gain),
-                    finalize_sample(wet_r, dry_r, vals, output_gain),
+                    finalize_sample_at(wet_l, dry_l, vals, output_gain, ceiling),
+                    finalize_sample_at(wet_r, dry_r, vals, output_gain, ceiling),
                 )
             }
             1 => {
@@ -652,8 +745,8 @@ impl SpectralProcessor {
                 );
                 let output_gain = self.output_gain_ramp.next();
                 (
-                    finalize_sample(wet_l, dry_l, vals, output_gain),
-                    finalize_sample(wet_r, dry_r, vals, output_gain),
+                    finalize_sample_at(wet_l, dry_l, vals, output_gain, ceiling),
+                    finalize_sample_at(wet_r, dry_r, vals, output_gain, ceiling),
                 )
             }
             _ => {
@@ -671,23 +764,49 @@ impl SpectralProcessor {
                 let (dry_l, dry_r) = decode_mid_side(dry_m, dry_s);
                 let output_gain = self.output_gain_ramp.next();
                 (
-                    finalize_sample(wet_l, dry_l, vals, output_gain),
-                    finalize_sample(wet_r, dry_r, vals, output_gain),
+                    finalize_sample_at(wet_l, dry_l, vals, output_gain, ceiling),
+                    finalize_sample_at(wet_r, dry_r, vals, output_gain, ceiling),
                 )
             }
         }
     }
 
     pub fn process_mono_sample(&mut self, input: f32, vals: &ProcessingValues) -> f32 {
+        if self.active_factor == Factor::Off {
+            return self.process_mono_internal(input, vals, HOST_OUTPUT_CEILING);
+        }
+
+        let mut in_buf = [0.0_f32; 4];
+        let count = self.oversampler.upsample(0, input, &mut in_buf);
+        let mut out_buf = [0.0_f32; 4];
+        for index in 0..count {
+            out_buf[index] =
+                self.process_mono_internal(in_buf[index], vals, OVERSAMPLED_INTERNAL_CEILING);
+        }
+        finalize_oversampled(self.oversampler.downsample(0, &out_buf))
+    }
+
+    #[inline]
+    fn process_mono_internal(&mut self, input: f32, vals: &ProcessingValues, ceiling: f32) -> f32 {
         let input_gain = self.input_gain_ramp.next();
         let (wet, dry) = self
             .left
             .process_with_input_gain(input, vals, self.dc_coeff, input_gain);
 
         let output_gain = self.output_gain_ramp.next();
-        finalize_sample(wet, dry, vals, output_gain)
+        finalize_sample_at(wet, dry, vals, output_gain, ceiling)
     }
 }
+
+/// Host-rate output ceiling (the documented unconditional ±2.0 backstop).
+const HOST_OUTPUT_CEILING: f32 = 2.0;
+/// Internal-rate ceiling while oversampling. A hard-limited signal band-limited by
+/// the linear-phase decimation filter shows ~9 % Gibbs overshoot; keeping the
+/// internal ceiling slightly below 2.0 leaves room so the reconstruction lands at
+/// or below the host ±2.0 ceiling without needing a host-rate nonlinear clamp on
+/// ordinary hot signals. The host ceiling is still enforced after decimation for
+/// hostile/worst-case inputs.
+const OVERSAMPLED_INTERNAL_CEILING: f32 = 1.8;
 
 /// Mid/side encode used by stereo mode 2: `M = (L + R)/2`, `S = (L - R)/2`.
 #[inline]
@@ -702,10 +821,16 @@ fn decode_mid_side(mid: f32, side: f32) -> (f32, f32) {
 }
 
 /// Final per-sample output stage shared by the mono and stereo paths: Delta/Mix
-/// crossfade, output gain, non-finite guard, optional Safety Clip and the ±2.0 ceiling.
-/// The caller advances the output-gain ramp once per frame.
+/// crossfade, output gain, non-finite guard, optional Safety Clip and a final
+/// symmetric ceiling. The caller advances the output-gain ramp once per frame.
 #[inline]
-fn finalize_sample(wet: f32, dry: f32, vals: &ProcessingValues, output_gain: f32) -> f32 {
+fn finalize_sample_at(
+    wet: f32,
+    dry: f32,
+    vals: &ProcessingValues,
+    output_gain: f32,
+    ceiling: f32,
+) -> f32 {
     let mut out = if vals.delta {
         wet - dry
     } else {
@@ -724,7 +849,14 @@ fn finalize_sample(wet: f32, dry: f32, vals: &ProcessingValues, output_gain: f32
         out = safety_clip_sample(out, &vals.clip);
     }
 
-    out.clamp(-2.0, 2.0)
+    out.clamp(-ceiling, ceiling)
+}
+
+/// Host-ceiling convenience wrapper used by the reference tests.
+#[cfg(test)]
+#[inline]
+fn finalize_sample(wet: f32, dry: f32, vals: &ProcessingValues, output_gain: f32) -> f32 {
+    finalize_sample_at(wet, dry, vals, output_gain, HOST_OUTPUT_CEILING)
 }
 
 /// Memoryless safety-clip transfer function.
@@ -747,6 +879,15 @@ fn safety_clip_sample(x: f32, clip: &ClipParams) -> f32 {
     let above = a - clip.lo;
     let m = clip.lo + width * (above / (above + width));
     m.copysign(x)
+}
+
+/// Host-rate postcondition for the oversampled path: the half-band FIR can ring
+/// slightly past the internal ±2.0 clamp after a hard-limited transient, so keep
+/// the documented finite ±2.0 output guarantee after decimation too. The default
+/// off path does not go through this helper.
+#[inline]
+fn finalize_oversampled(sample: f32) -> f32 {
+    finite_or_zero(sample).clamp(-HOST_OUTPUT_CEILING, HOST_OUTPUT_CEILING)
 }
 
 /// Replace non-finite samples with silence. Finite audio is passed through bit-exactly.
@@ -878,6 +1019,7 @@ mod tests {
             env_curve: 0.0,
             stereo_mode: 0,
             stereo_link: 0.0,
+            oversample: 0,
             web_mode: false,
             delta: false,
             safety_clip: false,

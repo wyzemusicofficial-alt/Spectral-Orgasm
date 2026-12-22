@@ -245,6 +245,11 @@ pub struct SpectralOrgasmParams {
 
     #[id = "stereo_link"]
     pub stereo_link: FloatParam,
+
+    // Optional oversampling before the per-channel chain (0 off, 1 = 2x, 2 = 4x).
+    // Non-automatable: a factor change alters reported latency and needs a host restart.
+    #[id = "oversample"]
+    pub oversample: IntParam,
 }
 
 impl Default for SpectralOrgasmParams {
@@ -364,6 +369,7 @@ impl Default for SpectralOrgasmParams {
             env_curve: env_curve_param("Env Curve", 0.0),
             stereo_mode: stereo_mode_param(),
             stereo_link: stereo_link_param("Stereo Link", 0.0),
+            oversample: oversample_param(),
         }
     }
 }
@@ -514,6 +520,29 @@ fn stereo_mode_param() -> IntParam {
         }))
 }
 
+/// Oversampling factor: 0 = off, 1 = 2x, 2 = 4x. Non-automatable because a
+/// change alters host latency and requires a host restart in CLAP/VST3.
+fn oversample_param() -> IntParam {
+    IntParam::new("Oversample", 0, IntRange::Linear { min: 0, max: 2 })
+        .non_automatable()
+        .with_value_to_string(Arc::new(|value| {
+            match value {
+                1 => "2x",
+                2 => "4x",
+                _ => "Off",
+            }
+            .to_string()
+        }))
+        .with_string_to_value(Arc::new(|text| {
+            match text.trim().to_ascii_lowercase().as_str() {
+                "off" | "0" | "1x" | "x1" => Some(0),
+                "2x" | "x2" | "2" => Some(1),
+                "4x" | "x4" | "4" => Some(2),
+                _ => None,
+            }
+        }))
+}
+
 /// Linked-mode detection blend amount (percentage). No smoother: read once per block.
 fn stereo_link_param(name: &str, default: f32) -> FloatParam {
     FloatParam::new(
@@ -539,7 +568,7 @@ mod tests {
     fn param_text_conversion_is_stable() {
         let params = SpectralOrgasmParams::default();
         let param_map = params.param_map();
-        assert_eq!(param_map.len(), 56);
+        assert_eq!(param_map.len(), 57);
 
         for (id, ptr, _name) in &param_map {
             if !matches!(ptr, ParamPtr::FloatParam(_)) {
@@ -622,6 +651,36 @@ mod tests {
             params.stereo_link.normalized_value_to_string(1.0, true),
             "100.00 %"
         );
+
+        // Oversampling: 0 off / 1 2x / 2 4x, non-automatable.
+        assert_eq!(params.oversample.value(), 0);
+        for (normalized, text) in [(0.0_f32, "Off"), (0.5, "2x"), (1.0, "4x")] {
+            assert_eq!(
+                params
+                    .oversample
+                    .normalized_value_to_string(normalized, true),
+                text
+            );
+        }
+        for (text, expected) in [
+            ("Off", 0.0_f32),
+            ("OFF", 0.0),
+            ("1x", 0.0),
+            ("2x", 0.5),
+            ("X4", 1.0),
+            ("4", 1.0),
+        ] {
+            assert_eq!(
+                params.oversample.string_to_normalized_value(text),
+                Some(expected),
+                "oversample parse of {text:?}"
+            );
+        }
+        assert_eq!(params.oversample.string_to_normalized_value("bogus"), None);
+        assert!(params
+            .oversample
+            .flags()
+            .contains(ParamFlags::NON_AUTOMATABLE));
     }
 
     #[test]

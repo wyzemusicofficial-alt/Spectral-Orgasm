@@ -84,6 +84,7 @@ fn base_values() -> ProcessingValues {
         env_curve: 0.0,
         stereo_mode: 0,
         stereo_link: 0.0,
+        oversample: 0,
         web_mode: false,
         delta: false,
         safety_clip: false,
@@ -306,6 +307,70 @@ fn dsp_rapid_reversals_mute_sweeps_and_compensation_are_allocation_free() {
     assert_eq!(
         allocations, 0,
         "rapid reversal/mute/compensation sweep allocated {allocations} time(s)"
+    );
+}
+
+#[test]
+fn oversample_factor_switch_is_allocation_free() {
+    let mut processor = SpectralProcessor::new(48_000.0);
+    let mut values = base_values();
+    values.bands[0].attack = 9.0;
+    values.bands[1].sustain = -6.0;
+    values.bands[2].attack = 3.0;
+    values.web_mode = true;
+
+    // Warm every factor, including the invalid fallback value, before tracking.
+    for factor in [0_u8, 1, 2, 3] {
+        values.oversample = factor;
+        values.stereo_mode = factor % 3;
+        values.safety_clip = factor % 2 == 1;
+        processor.prepare_block(&values);
+        for i in 0..256 {
+            let x = (i as f32 * 0.03).sin() * 0.25;
+            let _ = processor.process_stereo_sample(x, x * 0.6, &values);
+            let _ = processor.process_mono_sample(x, &values);
+        }
+    }
+
+    ALLOCS.with(|count| count.set(0));
+    TRACKING.with(|tracking| tracking.set(true));
+
+    for step in 0..4096usize {
+        if step % 32 == 0 {
+            let phase = step / 32;
+            values.oversample = (phase % 4) as u8; // 0, 1, 2 and invalid 3
+            values.stereo_mode = ((phase / 4) % 4) as u8;
+            values.stereo_link = match (phase / 8) % 5 {
+                0 => 0.0,
+                1 => 0.25,
+                2 => 0.5,
+                3 => 0.75,
+                _ => 1.0,
+            };
+            values.web_mode = (phase / 3) % 2 == 0;
+            values.delta = (phase / 5) % 2 == 0;
+            values.safety_clip = (phase / 7) % 2 == 0;
+            values.low_freq = if (phase / 2) % 2 == 0 { 120.0 } else { 300.0 };
+            values.high_freq = if (phase / 6) % 2 == 0 {
+                2_500.0
+            } else {
+                8_000.0
+            };
+            processor.prepare_block(&values);
+        }
+        let x = (step as f32 * 0.013).sin() * 0.2;
+        if step % 5 == 0 {
+            let _ = processor.process_mono_sample(x, &values);
+        } else {
+            let _ = processor.process_stereo_sample(x, x * 0.4, &values);
+        }
+    }
+
+    TRACKING.with(|tracking| tracking.set(false));
+    let allocations = ALLOCS.with(Cell::get);
+    assert_eq!(
+        allocations, 0,
+        "oversample factor switch allocated {allocations} time(s)"
     );
 }
 

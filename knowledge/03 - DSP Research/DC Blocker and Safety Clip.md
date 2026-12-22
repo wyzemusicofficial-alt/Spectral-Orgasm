@@ -10,8 +10,8 @@ sources: [src/dsp/chain.rs, src/gui/mod.rs, src/params.rs]
 
 **Code:** both live in `src/dsp/chain.rs` (`ChannelProcessor::process`,
 `SpectralProcessor::process_stereo_sample` / `process_mono_sample`; safety clip curve in
-private `finalize_sample` → `safety_clip_sample`).
-**Status:** verified against source 2026-12-21.
+private `finalize_sample_at` → `safety_clip_sample`, host `finalize_oversampled`).
+**Status:** verified against source 2026-12-22 (Phase 10 oversampling note below).
 
 Two optional protection stages plus one always-on ceiling.
 
@@ -81,9 +81,16 @@ if safety_clip:
 out = clamp(out, −2.0, 2.0)     ← unconditional, last operation per sample (stereo & mono)
 ```
 
-Even with Safety Clip off, output can never exceed ±2.0 fs — a last-resort guard against
+Even with Safety Clip off, output can never exceed ±2.0 fs - a last-resort guard against
 pathological parameter stacks (e.g. +24 dB in + +24 dB band gains + Web feedback).
 This clamp is **always active** and cannot be disabled.
+
+**Oversampling nuance (Phase 10, ADR-0016):** while oversampling is active the internal
+finalizer uses a **1.8** ceiling (to leave room for the decimation FIR's ~9 % Gibbs
+overshoot on hard-limited waveforms) and the host-rate `finalize_oversampled` helper
+enforces finite **±2.0** after decimation. The off path keeps the exact ±2.0 clamp and
+stays bit-identical. `finalize_sample_at(..., ceiling)` is the shared rule; the test helper
+`finalize_sample` wraps it at 2.0.
 
 ## Interaction summary (verified order)
 
@@ -102,5 +109,5 @@ input × input_gain ramp (D6) → [DC Blocker] → crossover (D5 all-pass)
 ## Related
 
 [[Audio Signal Flow]] · [[Parameter Architecture]] (the clip params) ·
-[[ADR-0013 Soft Clip Limiter Stage]] · [[Feature Inventory]] ·
-[[Known Bugs and Technical Debt]]
+[[ADR-0013 Soft Clip Limiter Stage]] · [[ADR-0016 Oversampling and Latency Reporting]] ·
+[[Feature Inventory]] · [[Known Bugs and Technical Debt]]

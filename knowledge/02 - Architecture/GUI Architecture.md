@@ -74,7 +74,8 @@ ui(ui, frame) per repaint:
         accordion "WEB MODE CONTROLS"   → web_body (3 comb columns)
         accordion "ADVANCED"            → advanced_body (row 1 Safety Clip/DC Blocker,
                                           row 2 Soft Clip + Threshold/Knee/Ceiling,
-                                          row 3 stereo detection selector + Link slider)
+                                          row 3 stereo detection selector + Link slider,
+                                          row 4 OVERSAMPLING OFF/2X/4X + latency readout)
         footer            — interaction hints + version
       }
 ```
@@ -91,7 +92,9 @@ frame so widgets can borrow individual `FloatParam`s freely.
   Home/End nudge when focused; disabled sliders ignore the pointer.
 - Toggles/accordion headers: click or Space/Enter; pointer click takes keyboard focus.
 - `segmented` (Phase 9, `toggles.rs`): painted `IntParam` selector (INDEPENDENT / LINKED /
-  MID/SIDE) — click a segment, Arrow keys step ±1 clamped, Home/End jump, focus outline.
+  MID/SIDE for row 3, OFF / 2X / 4X for row 4 oversampling) - click a segment, Arrow keys
+  step ±1 clamped, Home/End jump, focus outline. Latency text beside row 4 is painted from
+  `dsp::oversample::latency_for_param(value, host_sample_rate)` (shared atomic sample rate).
 - Value pills below knobs are themselves draggable/resettable.
 - Crossover handles in the analyzer: drag starts within 36 px of a handle line;
   low is clamped to `[20, high−100]`, high to `[low+100, 16000]`; cursor switches to

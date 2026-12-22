@@ -186,6 +186,38 @@ interactive GUI or DAW audition run has been recorded for the Phase 9 build.
       host text shows `Independent` / `Linked` / `Mid/Side` and `0.00 %`–`100.00 %`;
       `stereo_link` has no audible effect in Independent or Mid/Side.
 
+## Oversampling + latency checks - Phase 10 (2026-12-22)
+
+Automated coverage: `tests/dsp_oversampling.rs` (latency impulse 32/40, unknown value,
+rate cap), ignored FFT aliasing gate (`docs/oversampling_measurement.md`), `rt_alloc`
+factor-switch zero allocations, robustness matrices across factors, preset round-trip,
+golden 1160 cases, clap-validator 33/0/0/11. No interactive GUI/DAW audition run has been
+recorded for the Phase 10 build.
+
+- [x] PASS (smoke only): release `target/release/preview.exe` launched after the Phase 10
+      build and stayed alive > 6 s, then stopped cleanly (no visual inspection of row 4).
+- [x] PASS (automated gate): `cargo test --release --test dsp_oversampling aliasing --
+      --ignored --nocapture` — non-harmonic energy +17.04/+29.76 dB (safety clip) and
+      +15.59/+25.95 dB (Web) at 2x/4x; see `docs/oversampling_measurement.md`.
+- [ ] **UNVERIFIED (owner):** Open ADVANCED at 100 % and 150 %: rows 1-3 keep their
+      positions; row 4 shows `OVERSAMPLING` (`OFF` / `2X` / `4X`) and `Latency: N samples`.
+      Click each segment and use Arrow/Home/End with focus; confirm 0/32/40 samples at
+      44.1/48 kHz and the expected cap at 192/384 kHz host rates.
+- [ ] **UNVERIFIED (owner):** On loud content (drums/clipped material) switch OFF → 2X → 4X
+      while playing in both VST3 and CLAP (44.1/48 kHz). Expect a brief host restart / audio
+      interruption for the latency change (CLAP/VST3); confirm PDC stays aligned after
+      restart and no stuck silence/crash. Check whether the 2x/4x half-band FIR pre-ringing
+      is audible/objectionable on transients.
+- [ ] **UNVERIFIED (owner):** Web mode feedback 0.95 + Input Gain +12 dB at 2x/4x: listen
+      for reduced harshness/aliasing vs OFF; check safety-clip hard/soft behavior and that
+      output never exceeds ±2.0 fs. Save a preset with `"oversample": 2` and reload/reopen
+      the project (and a hand-edited preset with `"oversample": 1`); confirm the selector
+      and latency restore. Load an old v1 preset: selector returns to OFF / 0 samples.
+- [ ] **UNVERIFIED (owner):** Host text for `oversample` shows `Off` / `2x` / `4x` and
+      automation is unavailable (non-automatable). Verify 4x at a high host rate (e.g.
+      192 kHz) uses internal 768 kHz and 4x above 192 kHz falls back as documented; also
+      test mono instances at 2x/4x.
+
 ## 1. Editor lifecycle (A1)
 
 - [x] PASS: Open the plugin in a host, close the editor, reopen it 3x. No panic, no blank window.

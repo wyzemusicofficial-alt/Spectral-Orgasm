@@ -99,6 +99,25 @@ Branch `gui-neon`; evidence in `PROGRESS.md` and
   controls ([[ADR-0014 Global Envelope Shaping]]). Older Phase 6 notes that said they stay
   host-only are superseded.
 
+## Resolved in remediation Phase 10 - 2026-12-22
+
+- **Oversampling + latency reporting shipped** ([[ADR-0016 Oversampling and Latency Reporting]]):
+  `oversample` `IntParam` (Off/2x/4x, non-automatable), 57 params total; two cascaded
+  Kaiser half-band FIR stages in fixed inline rings around the whole chain; off path
+  bit-identical; latency 32/40 host samples reported on change; 768 kHz cap; comb buffers
+  reserved in `new()`/`activate()`. Measurement gate passed
+  (`docs/oversampling_measurement.md`).
+- **Output ceiling conflict resolved:** internal ceiling 1.8 while oversampling + host ±2.0
+  clamp after decimation; without the internal margin a host-rate clamp re-introduced
+  aliasing and the Web gate failed (5.65/6.65 dB); without the post clamp hostile inputs
+  reached 2.68 > ±2.0.
+- **CLAP latency callback outside `activate`**: third documented nice-plug vendor patch
+  (`vendor/nice-plug-0.3.0/PATCHES.md` §3) fixed 3 clap-validator parameter-test failures;
+  validator green 33/0/0/11.
+- **Stale docs corrected:** proposal 04 `CombFilter::reset()` full-fill claim (now O(1)
+  `invalidate_history`), filter count/capacity, probe frequency caveat (6.3 kHz = 44.1/7)
+  recorded in [[Documentation Discrepancy Log]].
+
 ## Open items
 
 ### ✅ 1. Editor reopen "likely panics" — **REFUTED** (latent footgun only)
@@ -129,11 +148,11 @@ Branch `gui-neon`; evidence in `PROGRESS.md` and
   hand-written `1/(1+r²)` curve, with a test for the −6.02 dB point, ~24 dB/oct slope and
   the three-band sum (`src/gui/analyzer.rs`, Tier A A3). See [[Three-Band Crossover]].
 
-### 🟨 5. RT-safety enforcement is test-only
+### 🟦 5. RT-safety enforcement is test-only
 - **Confidence:** verified. `assert_no_alloc` is not a dependency. `tests/rt_alloc.rs`
-  (thread-local counting allocator) proves the DSP chain is allocation-free after warm-up,
-  but it does not cover `SpectralOrgasm::process()` end-to-end and is not run in release.
-  See [[Threading and Real-Time Safety]] (proposal section).
+  (thread-local counting allocator, 4 tests) proves the DSP chain is allocation-free after
+  warm-up, but it does not cover `SpectralOrgasm::process()` end-to-end and is not run in
+  release. See [[Threading and Real-Time Safety]] (proposal section).
 
 ### ✅ 6. No CI for tests — **fixed**
 - `.github/workflows/ci.yml` (Windows) runs `cargo build`, `cargo test`,
@@ -228,6 +247,18 @@ Branch `gui-neon`; evidence in `PROGRESS.md` and
 - **Linked mode CPU cost** is one extra 3-band crossover split + 6 envelope updates per
   stereo sample (measured +47.5 % on `full_process_stereo_sample`, 436.34 ns vs 295.87 ns
   in the 2026-12-22 run). Correct by design, but worth remembering at high sample rates.
+- **Oversampling pre-ringing and host-switching behaviour — UNVERIFIED:** the half-band
+  FIRs are linear-phase, so transient pre-ringing is possible; factor changes are
+  block-quantised, reset DSP history and rely on the host latency-restart handshake.
+  Listening/PDC checks in FL Studio (CLAP + VST3, 2x/4x, switch while playing) are owner
+  items in `MANUAL_TESTS.md` §Phase 10. 4x above 192 kHz host and 2x above 384 kHz
+  silently fall back to the next lower factor by design (documented in ADR-0016).
+- **Oversampling resampler overhead** is ~71 ns (2x) / ~125 ns (4x) stereo per host sample
+  (total 2.24x / 4.42x baseline vs 2.1x / 4.1x proposal estimate). Scalar polyphase loops
+  could be optimised if CPU becomes a concern; default Off pays nothing.
+- **Phase 10 manual GUI/layout checks — UNVERIFIED:** Advanced row 4 (`OVERSAMPLING` +
+  latency readout) at 100 %/150 %, factor switch while playing, host text/PDC round-trip;
+  preview launch smoke passed only. See `MANUAL_TESTS.md` §Phase 10.
 
 ## Related
 
