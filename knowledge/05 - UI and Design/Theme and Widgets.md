@@ -2,7 +2,7 @@
 title: Theme and Widgets
 role: ui
 verification: verified
-verified_on: 2026-12-21
+verified_on: 2026-12-22
 sources: [src/gui/theme.rs, src/gui/widgets/]
 ---
 
@@ -92,7 +92,8 @@ egui has no tracking by default, which made 8–10 pt capitals read as a solid b
 
 Split in remediation Phase 5 (2026-12-20) into `mod.rs` (shared metrics, parameter-write
 and drag helpers, re-exports), `knob.rs`, `slider.rs` (sliders + column layout), `toggles.rs`
-(toggles + accordion header), `badge.rs` (badge/value pill) and `band_card.rs`.
+(toggles + accordion header + `segmented` selector), `badge.rs` (badge/value pill) and
+`band_card.rs`.
 
 Layout metrics (pub consts): `KNOB_SIZE 76`, `SLIDER_ROW_H 22`, `HEADER_H 30`,
 `ROW_PITCH 26`, `HEADING_H 18`, `COLUMN_GAP 26`, `BAND_CARD_H 168`.
@@ -102,9 +103,10 @@ Layout metrics (pub consts): `KNOB_SIZE 76`, `SLIDER_ROW_H 22`, `HEADER_H 30`,
 Every painted control has an **instant pointer-down state** (one step darker/more
 saturated than hover, no easing, no geometry or hit-area change): knob rim + arc glow,
 value-pill border, slider fill/handle halo, mini toggle, `toggle_in` and accordion header.
-`toggle_in` and `SliderConfig`/`slider` accept an `enabled` flag; a disabled control paints
-with dim tokens and takes `Sense::hover()` so pointer clicks are ignored (used by the
-Advanced row-2 clip controls while SAFETY CLIP is off).
+`toggle_in`, `segmented` and `SliderConfig`/`slider` accept an `enabled` flag; a disabled
+control paints with dim tokens and takes `Sense::hover()` so pointer clicks are ignored
+(used by the Advanced row-2 clip controls while SAFETY CLIP is off, and by the row-3 Link
+slider unless the stereo mode is Linked).
 
 | Widget | Behaviour (verified) |
 |---|---|
@@ -112,6 +114,7 @@ Advanced row-2 clip controls while SAFETY CLIP is off).
 | `slider` | `[label][track][badge]` row; click-track-to-jump + drag; double-click resets; badge right side; gain sliders show `-inf` at minimum; `SliderConfig.enabled` dims and ignores pointer; HUD radius + palette tokens |
 | `value_pill` / `paint_badge` | recessed readout; pill is itself draggable+resettable like the knob |
 | `toggle_in` | painted rectangular toggle used for WEB/Δ/Safety/DC/Soft Clip; `NEON_BORDER` when off; `enabled: false` dims and ignores clicks |
+| `segmented` | painted integer selector (`IntParam`, one segment per label; used for INDEPENDENT / LINKED / MID/SIDE, Phase 9): click a segment to select, pointer click focuses, Arrow keys step ±1 clamped, Home/End jump to the ends with an arrow focus-lock filter, focus outline + active/hot/pressed fill, `enabled: false` dims and ignores input; one `ParamSetter` gesture per change; unit test `segmented_selects_by_click_and_arrow_keys` |
 | `accordion_header` | full-width disclosure row; returns its rect so the body can attach with matched corners; chevron state = open/closed; faint corner brackets only when closed |
 | `band_card` | header (name, live range subtitle, rule) + one knob row — 3 knobs under band color |
 | `slider_column` | heading + stacked `Row`s inside a column rect |

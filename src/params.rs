@@ -238,6 +238,13 @@ pub struct SpectralOrgasmParams {
 
     #[id = "env_curve"]
     pub env_curve: FloatParam,
+
+    // Stereo detection routing (additive; independent + link 0 = bit-exact default)
+    #[id = "stereo_mode"]
+    pub stereo_mode: IntParam,
+
+    #[id = "stereo_link"]
+    pub stereo_link: FloatParam,
 }
 
 impl Default for SpectralOrgasmParams {
@@ -355,6 +362,8 @@ impl Default for SpectralOrgasmParams {
             env_time_scale: env_scale_param("Env Time Scale", 1.0, 0.25, 4.0),
             env_slow_scale: env_scale_param("Env Slow Scale", 1.0, 0.5, 4.0),
             env_curve: env_curve_param("Env Curve", 0.0),
+            stereo_mode: stereo_mode_param(),
+            stereo_link: stereo_link_param("Stereo Link", 0.0),
         }
     }
 }
@@ -484,6 +493,41 @@ fn env_curve_param(name: &str, default: f32) -> FloatParam {
         .with_value_to_string(value_formatter(2))
 }
 
+/// Stereo detection mode: 0 = independent, 1 = linked, 2 = mid/side.
+fn stereo_mode_param() -> IntParam {
+    IntParam::new("Stereo Mode", 0, IntRange::Linear { min: 0, max: 2 })
+        .with_value_to_string(Arc::new(|value| {
+            match value {
+                1 => "Linked",
+                2 => "Mid/Side",
+                _ => "Independent",
+            }
+            .to_string()
+        }))
+        .with_string_to_value(Arc::new(|text| {
+            match text.trim().to_ascii_lowercase().as_str() {
+                "independent" | "0" => Some(0),
+                "linked" | "1" => Some(1),
+                "mid/side" | "mid-side" | "mid_side" | "2" => Some(2),
+                _ => None,
+            }
+        }))
+}
+
+/// Linked-mode detection blend amount (percentage). No smoother: read once per block.
+fn stereo_link_param(name: &str, default: f32) -> FloatParam {
+    FloatParam::new(
+        name,
+        default,
+        FloatRange::Linear {
+            min: 0.0,
+            max: 100.0,
+        },
+    )
+    .with_unit(" %")
+    .with_value_to_string(value_formatter(2))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -495,7 +539,7 @@ mod tests {
     fn param_text_conversion_is_stable() {
         let params = SpectralOrgasmParams::default();
         let param_map = params.param_map();
-        assert_eq!(param_map.len(), 54);
+        assert_eq!(param_map.len(), 56);
 
         for (id, ptr, _name) in &param_map {
             if !matches!(ptr, ParamPtr::FloatParam(_)) {
@@ -540,6 +584,43 @@ mod tests {
         assert_eq!(
             params.env_curve.normalized_value_to_string(1.0, true),
             "1.00"
+        );
+
+        // Stereo detection params: mode 0/1/2 and 0-100 % link amount.
+        assert_eq!(params.stereo_mode.value(), 0);
+        assert_eq!(params.stereo_link.value(), 0.0);
+        assert_eq!(
+            params.stereo_mode.normalized_value_to_string(0.0, true),
+            "Independent"
+        );
+        assert_eq!(
+            params.stereo_mode.normalized_value_to_string(0.5, true),
+            "Linked"
+        );
+        assert_eq!(
+            params.stereo_mode.normalized_value_to_string(1.0, true),
+            "Mid/Side"
+        );
+        for (text, expected) in [
+            ("Independent", 0.0_f32),
+            ("linked", 0.5),
+            ("mid-side", 1.0),
+            ("2", 1.0),
+        ] {
+            assert_eq!(
+                params.stereo_mode.string_to_normalized_value(text),
+                Some(expected),
+                "stereo_mode parse of {text:?}"
+            );
+        }
+        assert_eq!(params.stereo_mode.string_to_normalized_value("bogus"), None);
+        assert_eq!(
+            params.stereo_link.normalized_value_to_string(0.0, true),
+            "0.00 %"
+        );
+        assert_eq!(
+            params.stereo_link.normalized_value_to_string(1.0, true),
+            "100.00 %"
         );
     }
 

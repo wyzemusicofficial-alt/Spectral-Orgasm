@@ -2,9 +2,9 @@
 title: Known Bugs and Technical Debt
 role: development
 verification: verified
-verified_on: 2026-12-21
+verified_on: 2026-12-22
 status: open
-sources: [src/lib.rs, src/gui/mod.rs, src/gui/settings.rs, src/spectrum.rs, src/dsp/combfilter.rs, src/dsp/chain.rs, src/dsp/biquad.rs, src/dsp/crossover.rs, src/params.rs, src/presets/, benches/dsp_benchmarks.rs, repo-root files]
+sources: [src/lib.rs, src/gui/mod.rs, src/gui/settings.rs, src/spectrum.rs, src/dsp/combfilter.rs, src/dsp/chain.rs, src/dsp/biquad.rs, src/dsp/crossover.rs, src/params.rs, src/presets/, benches/dsp_benchmarks.rs, tests/, MANUAL_TESTS.md, repo-root files]
 ---
 
 # Known Bugs and Technical Debt
@@ -164,6 +164,12 @@ Branch `gui-neon`; evidence in `PROGRESS.md` and
   `SpectralProcessor::process_stereo_sample` (web off/on) benches — [[Benchmarks]].
 - Still uncovered: `prepare_block` / param-snapshot cost (per block), DC blocker in
   isolation, and any block-level wall-clock CPU% measurement.
+- **Phase 9 caveat (2026-12-22):** `full_process_stereo_sample_mid_side` passes the same
+  `0.5` value for L and R, so `S == 0` and the right axis takes the shaper's silence fast
+  path. Its 203.63 ns result measures the mid-dominant path, not a decorrelated stereo
+  signal; a stereo-material (L != R) variant is not in the bench yet. Linked mode is
+  measured at 436.34 ns vs 295.87 ns independent in the same run (+47.5 %; one extra
+  3-band split + 6 follower updates per sample).
 
 ### ✅ 12. Preset IMPORT dialog deadlocked/crashed FL Studio 26 — **fixed 2026-12-20**
 - **Confidence:** verified against code/deps (not reproduced in a DAW by this agent).
@@ -215,6 +221,13 @@ Branch `gui-neon`; evidence in `PROGRESS.md` and
   (interactive owner pass UNVERIFIED).
 - Mono instances leave the right `ChannelProcessor` allocated-but-idle — wasteful only;
   no functional issue found.
+- **Stereo mode changes are block-quantised** (no smoothers, no crossfade between modes or
+  link values; `prepare_block` picks up the new value). A mode switch while audio plays may
+  click or jump in level; not auditioned in a DAW yet (Phase 9 build FL pass UNVERIFIED,
+  see `MANUAL_TESTS.md` §6d).
+- **Linked mode CPU cost** is one extra 3-band crossover split + 6 envelope updates per
+  stereo sample (measured +47.5 % on `full_process_stereo_sample`, 436.34 ns vs 295.87 ns
+  in the 2026-12-22 run). Correct by design, but worth remembering at high sample rates.
 
 ## Related
 

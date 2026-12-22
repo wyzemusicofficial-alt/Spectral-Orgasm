@@ -152,6 +152,40 @@ spectrum only, **100 %** scale, 1180×900 client. Script restored `ui.json` afte
       character, confirm pointer-click + keyboard focus in the host window, save/reopen
       presets, automate the 3 new params, and recall an old v1 preset.
 
+## Stereo detection modes checks - Phase 9 (2026-12-22)
+
+Automated Rust tests cover the numeric behaviour (default bit-exactness, linked shared
+gain, mid/side reduction, mono invariance, presets, robustness, zero allocations); no
+interactive GUI or DAW audition run has been recorded for the Phase 9 build.
+
+- [x] PASS (smoke only): `target/release/preview.exe` (rebuilt after Phase 9) launched and
+      stayed alive > 8 s, then stopped cleanly. No visual inspection of the new row-3
+      controls was recorded.
+- [ ] **UNVERIFIED (owner):** Open the ADVANCED accordion at 100 % and 150 %: rows 1-2 keep
+      their positions; row 3 shows `STEREO DETECTION` (`INDEPENDENT` / `LINKED` / `MID/SIDE`)
+      + `Link`. `Link` is dimmed and ignores clicks in Independent and Mid/Side, and
+      brightens/responds only in Linked. Click each segment, use Arrow keys / Home / End
+      with focus, and check the focus ring.
+- [ ] **UNVERIFIED (owner):** L-only transient on a percussive loop: in INDEPENDENT the
+      transient pulls the image left; switch to LINKED and set Link to 100 % — per-band gain
+      is shared so the image holds centre (audio amplitude stays L/R, not collapsed to mid).
+      Sweep Link 0 → 100 % while playing and listen for clicks/zipper.
+- [ ] **UNVERIFIED (owner):** Switch `INDEPENDENT` → `LINKED` → `MID/SIDE` while audio plays
+      (VST3 and CLAP, 44.1/48 kHz); confirm no crash/NaN and note whether the abrupt mode
+      switch clicks (mode/link changes are block-quantised, no crossfade).
+- [ ] **UNVERIFIED (owner):** MID/SIDE on real stereo material (pads/drum loop): M and S
+      are shaped separately; check the result is intentional, and that Web-mode combs shape
+      the M/S axes (side comb delays can decorrelate the image). Switch the track/instance
+      to mono (mono fold-down): `S == 0`, so side processing is not heard.
+- [ ] **UNVERIFIED (owner):** Save a preset in LINKED at e.g. 65 % (`stereo_mode` written
+      as integer `1`, `stereo_link` as float `65.0`), reload/reopen the project; values and
+      sound restore. Load an old 41-key v1 preset: mode returns to Independent / Link
+      0.00 %; load a hand-edited preset with integer-coded floats (e.g. `"mix": 100`) and
+      confirm it still loads.
+- [ ] **UNVERIFIED (owner):** Automate `stereo_mode` and `stereo_link` from the host;
+      host text shows `Independent` / `Linked` / `Mid/Side` and `0.00 %`–`100.00 %`;
+      `stereo_link` has no audible effect in Independent or Mid/Side.
+
 ## 1. Editor lifecycle (A1)
 
 - [x] PASS: Open the plugin in a host, close the editor, reopen it 3x. No panic, no blank window.

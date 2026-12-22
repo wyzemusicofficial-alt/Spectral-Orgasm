@@ -173,11 +173,45 @@ Follow-up from `docs/overview/` (untracked owner reports):
   Manual FL Studio PASS applies to `3b7e950` / bundle `11:02:32Z`; current bundle manual
   retest is **UNVERIFIED**.
 
+## Remediation Phase 9 - stereo detection modes (2026-12-22)
+
+- Branch `gui-neon` (base `66c28cf`); proposal 05 implemented under
+  `knowledge/08 - Decisions/ADR-0015 Stereo Detection Modes.md`.
+- Parameters: 54 → **56 (44 float + 11 bool + 1 int)**: `stereo_mode` `IntParam`
+  0 Independent / 1 Linked / 2 Mid/Side (default 0); `stereo_link` 0–100 % linear 2 dp
+  (default 0.0). No smoothers; snapshot once per block (`clamp(0, 2) as u8`, link / 100).
+- DSP: independent path untouched and bit-exact; `LinkedDetector` (preallocated extra
+  `ThreeBandCrossover` + 6 followers) drives shared mid envelopes blended per band as
+  `(1 - link) * own + link * mid` with an explicit `link == 0` bit-identical branch;
+  mid/side encodes `M = 0.5*(L+R)` / `S = 0.5*(L-R)` into the two processors and decodes
+  wet + raw reference before `finalize_sample`; mono unchanged; invalid mode > 2 falls
+  back to independent; `stereo_link` inert outside linked.
+- GUI: reusable `segmented()` in `src/gui/widgets/toggles.rs`; Advanced body 64 → 90 px
+  with row 3 STEREO DETECTION + Link slider (dimmed/disabled unless Linked); rows 1-2 keep
+  positions.
+- Presets: `ParamValue::Int(i32)` ordered before `Float`; `apply_float` accepts
+  integer-coded floats; `PRESET_VERSION` stays 1; 41-key v1 fixture loads defaults; P1
+  recall emits 56 balanced gestures.
+- Tests: new `tests/dsp_stereo_modes.rs` (4); `rt_alloc` stereo mode/link sweep (3 total);
+  robustness matrices across modes; golden 1080 cases (80 new lines, 0 removals; all 1000
+  pre-Phase-9 hashes byte-identical); bench 17 cases (`linked_100` 436.34 ns, `mid_side`
+  203.63 ns, independent 295.87 ns; the mid/side bench feeds L == R so S == 0).
+- Gates: `cargo fmt --all -- --check` clean; `cargo clippy --all-targets -- -D warnings`
+  clean; `cargo test` **103 passed / 0 failed / 3 ignored**; `cargo bench --no-run` pass;
+  bundle `2026-12-22T08:00:33Z` (7,825,920 B, SHA-256
+  `9368536F9B7493D03E5C0F319F6015474B9C0E2597D83EBEB4FF4AF614E1DB83`; CLAP/VST3
+  byte-identical); clap-validator 33/0/0/11; preview smoke pass.
+- **UNVERIFIED (owner):** interactive FL Studio pass on the Phase 9 build, 150 % Advanced
+  row-3 layout, listening checks in `MANUAL_TESTS.md` §"Stereo detection modes checks".
+- **Phase 10 (proposal 04 oversampling/latency) NOT started — stop before it.**
+
 ## Next
 
-- Re-run the manual FL Studio delta checks on the current `55faeac` bundle if that bundle
-  is intended to ship; otherwise keep the tested `3b7e950` build as the release evidence.
-- Freeze/tag the release commit before the post-release overview refactors (test split,
-  band module pairing, GUI section extraction).
+- Continue with `docs/overview/REMEDIATION_PLAN.md` Phase 10 (proposal 04 oversampling +
+  latency reporting) only when the owner asks; it is the largest/riskiest phase. Phase 11
+  final release gate follows it.
+- Owner: interactive FL Studio 26 pass (VST3 + CLAP) on the Phase 9 bundle, including the
+  stereo-mode listening checks; refresh installed copies in
+  `C:\Program Files\Common Files\{CLAP,VST3}` (still `6b86cb7`) and rebuild the installer.
 - Paste the original megaprompt into `docs/hardening/MEGAPROMPT.md` (still pending).
 - Upstream the two nice-plug state fixes, then drop `vendor/` and `[patch.crates-io]`.

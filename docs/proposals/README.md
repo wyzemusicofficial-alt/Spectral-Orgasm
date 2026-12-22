@@ -1,15 +1,15 @@
 # Feature proposals after hardening
 
-Status: **01 (2026-12-21/22), 02 (2026-12-15) and 03 (2026-12-21) implemented;
-04 and 05 remain proposals, not implemented.**
+Status: **01 (2026-12-21/22), 02 (2026-12-15), 03 (2026-12-21) and 05 (2026-12-22)
+implemented; 04 remains a proposal, not implemented.**
 These documents describe additive features that can be built on top of the hardened
 `gui-neon` branch. None of them changes an existing parameter ID, range, default or control
 position.
 
 > **Count note:** proposals 01/03/04/05 were written against the **41-parameter** tree.
-> Proposal 02 has since added six bool parameters, so the current base is **47**. Add six to
-> the "→ N" counts in those documents when implementing them (e.g. 01 becomes 47 → 50).
-
+> Proposals 02, 03, 01 and 05 have since been implemented; the current tree has **56**
+> parameters (44 float + 11 bool + 1 int). Proposal 04 needs the remaining additions
+> (+1 -> 57). See [[Parameter Architecture]].
 ## Why these five
 
 The hardening work (Phases 0-3, see `../hardening/`) made the existing 41 parameters safe, stable
@@ -25,11 +25,11 @@ and a stereo-detection mode.
 | 02 | [Per-band solo and bypass](02-band-solo-bypass.md) — **implemented 2026-12-15** | Solo one band, or take a band out of the shaper without moving its knobs | `low_solo`, `mid_solo`, `high_solo`, `low_bypass`, `mid_bypass`, `high_bypass` | All `false` = current output |
 | 03 | [Soft clip / limiter](03-soft-clip-limiter.md) — **implemented 2026-12-21** | Opt-in soft-knee curve, threshold, knee and ceiling behind the existing `safety_clip` switch | `clip_soft`, `clip_threshold`, `clip_knee`, `clip_ceiling` | `safety_clip` off / `clip_soft` false = hard clamp as today |
 | 04 | [Oversampling](04-oversampling.md) | Optional 2x/4x oversampled per-channel chain with reported latency | `oversample` | `off` = bit-identical |
-| 05 | [Stereo detection modes](05-stereo-mid-side.md) | Independent / linked / mid-side detection and a stereo link amount | `stereo_mode`, `stereo_link` | `independent` + `0 %` = current behaviour |
+| 05 | [Stereo detection modes](05-stereo-mid-side.md) - **implemented 2026-12-22** | Independent / linked / mid-side detection and a stereo link amount | `stereo_mode`, `stereo_link` | `independent` + `0 %` = current behaviour |
 
 ## Common constraints (apply to every proposal)
 
-- **Additive only.** No existing `#[id]` may be renamed, retyped or re-ranged; the **47** current IDs
+- **Additive only.** No existing `#[id]` may be renamed, retyped or re-ranged; the **56** current IDs
   are the contract (`src/params.rs`). No proposal reuses one of them.
 - **Preset v1 stays loadable.** Old presets omit the new keys, so they load with defaults and must
   sound identical. `tests/fixtures/clean-v1.json` is the regression fixture.

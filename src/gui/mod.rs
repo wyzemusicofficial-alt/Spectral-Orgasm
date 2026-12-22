@@ -823,7 +823,7 @@ fn advanced_body(
     th::attached_bottom()
         .show(ui, |ui| {
             let width = ui.available_width();
-            let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 64.0), Sense::hover());
+            let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 90.0), Sense::hover());
             let clip_enabled = params.safety_clip.value();
 
             // Row 1: master toggles keep their original positions.
@@ -910,6 +910,56 @@ fn advanced_body(
                     th::ACCENT,
                 );
             }
+
+            // Row 3: stereo detection routing (independent / linked / mid-side + link).
+            let stereo_y = rect.top() + 64.0;
+            let seg_x = rect.left() + 104.0;
+            let seg_w = 330.0;
+            th::paint_text(
+                ui,
+                &ui.painter_at(rect),
+                Pos2::new(rect.left(), stereo_y + 12.0),
+                egui::Align2::LEFT_CENTER,
+                egui::RichText::new("STEREO DETECTION")
+                    .size(th::FONT_LABEL)
+                    .color(th::TEXT_MUTED),
+            );
+            w::segmented(
+                ui,
+                Rect::from_min_size(Pos2::new(seg_x, stereo_y), Vec2::new(seg_w, 24.0)),
+                ui.id().with("stereo_mode"),
+                &["INDEPENDENT", "LINKED", "MID/SIDE"],
+                &params.stereo_mode,
+                setter,
+                th::ACCENT,
+                true,
+            );
+            let linked = params.stereo_mode.value() == 1;
+            let link_x = seg_x + seg_w + 18.0;
+            let link_w = rect.right() - link_x;
+            let link_row = Rect::from_min_size(
+                Pos2::new(link_x, stereo_y),
+                Vec2::new(link_w.max(120.0), 24.0),
+            );
+            let label_w = 46.0;
+            let badge_w = 62.0;
+            let config = w::SliderConfig {
+                label: "Link",
+                label_w,
+                param: &params.stereo_link,
+                track_w: (link_row.width() - label_w - badge_w - 16.0).max(40.0),
+                badge_w,
+                gain_db: false,
+                enabled: linked,
+            };
+            w::slider(
+                ui,
+                link_row,
+                ui.id().with("stereo_link"),
+                &config,
+                setter,
+                th::ACCENT,
+            );
         })
         .response
         .rect

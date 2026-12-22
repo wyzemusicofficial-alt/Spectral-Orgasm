@@ -195,6 +195,8 @@ impl Plugin for SpectralOrgasm {
             env_time_scale: self.params.env_time_scale.value(),
             env_slow_scale: self.params.env_slow_scale.value(),
             env_curve: self.params.env_curve.value(),
+            stereo_mode: self.params.stereo_mode.value().clamp(0, 2) as u8,
+            stereo_link: self.params.stereo_link.value() / 100.0,
             web_mode: self.params.web_mode.value(),
             delta: self.params.delta.value(),
             safety_clip: self.params.safety_clip.value(),

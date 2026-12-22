@@ -2,14 +2,15 @@
 title: Parameter Architecture
 role: architecture
 verification: verified
-verified_on: 2026-12-21
-sources: [src/params.rs, src/lib.rs, src/presets/, src/dsp/chain.rs, src/dsp/band.rs]
+verified_on: 2026-12-22
+sources: [src/params.rs, src/lib.rs, src/presets/, src/dsp/chain.rs, src/dsp/band.rs, src/gui/widgets/toggles.rs, tests/dsp_stereo_modes.rs]
 ---
 
 # Parameter Architecture
 
 All host parameters of `SpectralOrgasmParams` (`src/params.rs`, `#[derive(Params)]`),
-as verified 2026-12-21. **54 parameters total: 43 `FloatParam` + 11 `BoolParam`.**
+as verified 2026-12-22. **56 parameters total: 44 `FloatParam` + 11 `BoolParam` +
+1 `IntParam`.**
 
 Conventions (verified):
 - **IDs** are snake_case strings (`#[id = "low_freq"]`) — stable identifiers used by host
@@ -20,7 +21,10 @@ Conventions (verified):
   `process()` reads via `FloatParam::value()`.
 - Helper builders at the bottom of `params.rs`: `db_param`, `gain_db_param`, `delay_param`,
   `feedback_param`, `mix_percent_param`, `envelope_mult_param`, `clip_db_param`,
-  `env_scale_param`, `env_curve_param`.
+  `env_scale_param`, `env_curve_param`, `stereo_mode_param`, `stereo_link_param`.
+- `stereo_mode` is the only `IntParam` (precedent for future enum-style params such as
+  `oversample`); its `with_value_to_string` / `with_string_to_value` accept the mode names
+  case-insensitively and numeric strings.
 
 ## Crossover (2 float)
 
@@ -79,6 +83,24 @@ the global scales appended last.
 scale 4 × 4 is already 3.2 s). Either reduce the controls or keep extreme combinations out
 of live sessions; a single time now needs no automation arithmetic, but nothing rejects
 large products.
+
+## Stereo detection (2) - see ADR-0015
+
+| ID | Label | Type | Default | Range / options | Smoothing | Unit |
+|---|---|---|---|---|---|---|
+| `stereo_mode` | Stereo Mode | `IntParam` | 0 | 0 Independent / 1 Linked / 2 Mid/Side | none (block snapshot) | - |
+| `stereo_link` | Stereo Link | `FloatParam` | 0.0 | 0.0-100.0, linear, 2 dp | none (block snapshot) | % |
+
+`stereo_mode` selects independent (original per-channel path, bit-exact default), linked
+(shared mid detection, audio stays L/R) or mid/side (M/S encode into the two channel
+processors, decode before the finalizer). `stereo_link` blends own and mid envelopes in
+linked mode only (`env = (1 - link) * own + link * mid`); it has no effect in independent or
+mid/side. Both are snapshotted once per block; `src/lib.rs` clamps the mode to `0..=2`
+before converting to the `u8` DSP contract and divides `stereo_link` by 100 into `0..=1`
+(the DSP also sanitizes unknown modes to 0 and non-finite/out-of-range links). Exposed in
+the **ADVANCED** accordion row 3 as a `STEREO DETECTION` segmented selector plus a `Link`
+slider that is dimmed and pointer-disabled unless Linked is selected
+([[ADR-0015 Stereo Detection Modes]]).
 
 ## Output (3 float)
 
@@ -161,6 +183,10 @@ snapshot once per block ([[ADR-0013 Soft Clip Limiter Stage]]).
   `env_times` combines base times, multipliers and scales; `TransientProcessor::set_curve`
   forwards the curve to both `EnvelopeFollower`s. At `1.0 / 1.0 / 0.0` the four products
   are bit-identical to the old per-band math.
+- `stereo_mode` and `stereo_link` are snapshotted once per block into `u8` / `f32` fields
+  (no smoothers; mode/link changes are block-quantised). The shared `LinkedDetector` is
+  preallocated in `SpectralProcessor::new()`, configured for the coming block in
+  `prepare_block`, updated on sample-rate changes and reset with the processor.
 - Gains/mix are converted to linear domain at snapshot time (`10^(dB/20)`, `% / 100`);
   the exact `-24 dB` minimum for In/Out maps to `0.0` (true mute).
 - Bool flags are read raw (they switch stages that are then applied per sample). The
@@ -175,11 +201,13 @@ snapshot once per block ([[ADR-0013 Soft Clip Limiter Stage]]).
 
 ## Preset serialization
 
-Every one of the 54 IDs is written into JSON presets (`Preset::from_params`) and applied
-back by ID (`Preset::apply`). Under P1 (2026-12-18), `apply` first restores every declared
-factory default and then overlays typed keys present in the preset - so omitted keys never
-retain stale host values and `PRESET_VERSION` stays 1. Old 41-key v1 presets restore the
-solo/bypass, `clip_*` and `env_*` defaults (`1.0 / 1.0 / 0.0`). The built-in **"Clean"**
+Every one of the 56 IDs is written into JSON presets (`Preset::from_params`) and applied
+back by ID (`Preset::apply`). `stereo_mode` is stored as a JSON integer (`ParamValue::Int`)
+and `stereo_link` as a float (integer-coded floats are also accepted). Under P1
+(2026-12-18), `apply` first restores every declared factory default and then overlays typed
+keys present in the preset - so omitted keys never retain stale host values and
+`PRESET_VERSION` stays 1. Old 41-key v1 presets restore the solo/bypass, `clip_*`,
+`env_*` and stereo defaults (`stereo_mode` 0 Independent / `stereo_link` 0.0). The built-in **"Clean"**
 preset is generated from a fresh `SpectralOrgasmParams::default()` - so defaults documented
 here are what "Clean" restores.
 

@@ -1,11 +1,12 @@
 # Proposal 05 — Stereo detection modes and mid/side
 
-**Status: proposal, not implemented.** Additive parameters only; no existing ID, range, default or
-control position changes. Today the two channels are processed by two completely independent
+**Status: implemented 2026-12-22 (see §9 Implementation notes; ADR-0015).** Additive parameters
+only; no existing ID, range, default or control position changes. Today the two channels are
+processed by two completely independent
 `ChannelProcessor`s and the envelope followers never see each other
-(`src/dsp/chain.rs:171-188`, `src/dsp/chain.rs:298-313`). This proposal adds three detection modes —
-*independent* (current), *linked* and *mid/side* — plus a continuous link amount, all defaulting to
-today's behaviour.
+(`src/dsp/chain.rs:171-188`, `src/dsp/chain.rs:298-313`). This proposal adds three detection modes -
+*independent* (current), *linked* and *mid/side* - plus a continuous link amount, all defaulting to
+today's behaviour. The line references below are historical (written against the 41-param tree).
 
 ## 1. Problem
 
@@ -111,3 +112,63 @@ from old state is the same unverified assumption as proposal 01.
   default.
 - **Enum vs Int GUI**: unverified until an enum widget is chosen; keep the DSP value contract at
   0/1/2 either way.
+
+## 9. Implementation notes (2026-12-22)
+
+Implemented in remediation Phase 9 on `gui-neon`; decision record:
+[[ADR-0015 Stereo Detection Modes]].
+
+- **Parameters (2 additive, 54 -> 56 = 44 float + 11 bool + 1 int):** `stereo_mode` is an
+  `IntParam` (0 independent / 1 linked / 2 mid/side, default 0, text `Independent` / `Linked` /
+  `Mid/Side`, case-insensitive text parser accepts `mid-side` / `mid_side` / numeric strings);
+  `stereo_link` is a `FloatParam` 0-100 % linear 2 dp, default 0.0. Neither declares a smoother:
+  `process()` snapshots `.value()` once per block (`stereo_mode` as clamped `u8`,
+  `stereo_link` divided by 100 into 0..=1). `EnumParam` was rejected in favour of `IntParam` for
+  the custom painted selector and plain integer JSON values.
+  Note: `REMEDIATION_PLAN.md` Phase 9 says "3 additive IDs" once and shows a stale count, but the
+  proposal table and `NEXT_MEGAPROMPT.md` both specify **two** parameters (54 -> 56); no third
+  parameter was invented (logged in [[Documentation Discrepancy Log]]).
+- **Independent (default):** original two-`ChannelProcessor` branch is untouched and bit-exact.
+  Unknown `u8` values fall back to independent. `stereo_link` is inert in independent and
+  mid/side (verified bit-for-bit).
+- **Linked:** audio stays L/R; each channel preprocesses its own input (shared input-gain ramp,
+  finite guard, optional DC blocker), then `mid_dry = finite_or_zero(0.5 * (left_dry + right_dry))`
+  drives a preallocated `LinkedDetector` (one extra `ThreeBandCrossover` + 6 `EnvelopeFollower`s)
+  configured per block with the same frequencies, `env_times` (multipliers + global scales) and
+  `env_curve` as the channels. Each band blends its own envelopes with the mid envelopes:
+  `env = (1 - link) * env_own + link * env_mid`; an explicit `link == 0.0` branch uses own
+  envelopes directly, making linked 0 % bit-identical to independent. At 100 % both channels get
+  the same per-band gain; bands, combs and routing remain per channel. State is allocated in
+  `SpectralProcessor::new()`, updated on sample-rate changes and cleared in `reset()`.
+- **Mid/side:** `M = 0.5*(L+R)`, `S = 0.5*(L-R)` feed `self.left` / `self.right`; wet and raw
+  reference are both decoded (`L = M+S`, `R = M-S`) before `finalize_sample`, so Delta, Mix,
+  output gain, finite guard, Safety Clip and ±2.0 clamp all run on decoded L/R (the linear stages
+  commute; decoding earlier guarantees L/R bounds). **Nuance vs §8:** `web_mode` combs are
+  per-channel state inside `ChannelProcessor`, so in mid/side the combs shape the M and S axes,
+  not decoded L/R; `delta` and `mix` are decoded-L/R quantities. `L == R` gives `S == 0` and the
+  output stays on the mid axis.
+- **Mono:** `process_mono_sample` is unchanged and ignores mode/link (left processor only); a
+  mono host in mid/side has `S == 0` and does not hear side processing.
+- **Plumbing/presets:** `ParamValue::Int(i32)` (ordered before `Float`) carries `stereo_mode`;
+  `stereo_link` stays a float; `apply_float` accepts integer-coded floats. `PRESET_VERSION` stays
+  1, the 41-key fixture restores Independent / 0.00 % via P1, and P1 recall emits 56 balanced
+  gestures.
+- **GUI:** Advanced body grows 64 -> 90 px with row 3: `STEREO DETECTION` segmented selector
+  (`INDEPENDENT` / `LINKED` / `MID/SIDE`) plus `Link` slider, dimmed and pointer-disabled unless
+  Linked. Rows 1-2 keep their positions. New reusable `segmented` widget in
+  `src/gui/widgets/toggles.rs` supports click-to-select, pointer-click focus, Arrow keys
+  (±1 clamped), Home/End and a focus outline; unit-tested in egui.
+- **Verification:** `tests/dsp_stereo_modes.rs` adds 4 tests (default bit-exact + invalid fallback
+  + link inert; linked 100 % common gain and linked 0 % bit-identical own path; encode/decode
+  within 1 ulp in `dsp::chain` unit test + mid-axis/mono reduction; mono path invariant across all
+  modes/links). `tests/rt_alloc.rs` has a third zero-allocation test sweeping modes 0/1/2/3 and
+  links 0/0.25/0.5/0.75/1.0; `tests/robustness.rs` runs hostile inputs across all three modes;
+  `tests/golden_dsp.rs` adds `linked_100` and `mid_side` (80 cases, 1080 total) in a separate
+  commit with all 1000 previous hashes byte-identical; `benches/dsp_benchmarks.rs` adds
+  `full_process_stereo_sample_linked_100` and `full_process_stereo_sample_mid_side` (17 cases
+  total). Measured costs are in `docs/bench_after.md` / [[Benchmarks]].
+- **Remaining risks / unverified:** interactive FL Studio listening checks (image at link 0 vs
+  100, mid/side on stereo material and mono fold-down, mode switch/link sweep while playing,
+  preset restore) are **UNVERIFIED** owner checks listed in `MANUAL_TESTS.md`; mode changes are
+  block-quantised (no crossfade); in mid/side, comb delays on S can decorrelate the image by
+  design.

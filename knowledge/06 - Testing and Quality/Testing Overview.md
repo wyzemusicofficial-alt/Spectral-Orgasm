@@ -3,15 +3,15 @@ title: Testing Overview
 role: quality
 verification: verified
 verified_on: 2026-12-22
-test_run: "2026-12-22 - cargo test PASS: 95 passed, 0 failed, 3 ignored (rustc 1.99.1, x86_64-pc-windows-msvc)"
-bench_run: "2026-12-21 - 15 criterion cases; full stereo 311.49 ns, full chain 125.31 ns, curve1 shaper 10.71 ns (criterion means)"
+test_run: "2026-12-22 - cargo test PASS: 103 passed, 0 failed, 3 ignored (rustc 1.99.1, x86_64-pc-windows-msvc)"
+bench_run: "2026-12-22 - 17 criterion cases (Phase 9 adds linked_100 436.34 ns and mid_side 203.63 ns); full stereo 295.87 ns, full chain 123.14 ns, curve1 shaper 9.93 ns (criterion means)"
 sources: [src/dsp/, src/presets/, src/gui/, src/params.rs, tests/, benches/, .github/workflows/]
 ---
 
 # Testing Overview
 
 What test coverage exists, what it proves, and what it doesn't. Verified against source
-**2026-12-22**. `cargo test` on this machine: **95 passed, 0 failed, 3 ignored** (the
+**2026-12-22**. `cargo test` on this machine: **103 passed, 0 failed, 3 ignored** (the
 ignored tests are the golden/fixture generators and the expensive release `full_sweep`).
 
 ## Unit tests (inline `#[cfg(test)]`, `cargo test --lib`)
@@ -21,10 +21,10 @@ ignored tests are the golden/fixture generators and the expensive release `full_
 | `dsp::transientshaper` | 8: `test_envelope_follower`, `test_transient_processor`, `envelope_rejects_non_finite_input`, `follower_step_response_reaches_63_percent_for_curve_0_and_1`, `curve_zero_is_bit_identical_to_original_expression`, `curve_one_differs_from_exponential_and_stays_bounded`, `effective_coefficients_match_curve_law`, `transient_processor_set_curve_forwards` | impulse raises/decays the envelope; silence → 0; `process(1.0, 6 dB, 0)` ≤ 0.9; non-finite guard |
 | `dsp::biquad` | 3 | `test_linkwitz_riley_flat_response`, `test_biquad_stability`, `allpass_matches_lr4_low_plus_high_sum`; LR4 sum flatness; 10 000 LP samples stay finite; low-band all-pass compensation |
 | `dsp::combfilter` | 9 | impulse/finite output, no runaway, fractional interpolation, glide on delay change, 384 kHz max delay, rate-change delay preservation, invalid input, 384 kHz glide termination, invalidated history matches fresh zeroed comb at 44.1/48/96/384 kHz |
-| `dsp::chain` | 11 (adds `env_times_identity_matches_legacy_products`, `env_times_scales_as_specified`) | neutral routing keeps original sum; all 8 solo masks; bypass/solo precedence; ramp linearity + endpoint snapping; click bound; gain ramp exact endpoint; soft-clip transfer table/bounds/monotonicity, hard-path bit-identity via `to_bits()`, sign/denormal pass-through |
-| `params` | 3 | text round-trip for all 43 float params x 101 steps; gain `-inf`/`mute`/`off` parsing and near-min value; shared gain formatter `-inf` mute rule |
-| `presets` (`format` 11 + `manager` 1; +1 ignored) | 12 | JSON round-trip, filename sanitization, Clean == factory defaults, Clean JSON, seed-once/never-overwrite, pre-hardening v1 fixture, solo/bypass flag persistence, clip and `env_*` key round-trips, deterministic P1 recall (54 balanced gestures, legacy clip and env defaults), partial overlay/reset |
-| `gui::widgets` | 14 (11 + 3 focus tests) | knob drag/right-click/double-click/shift; slider click-jump, drag follow, double-click reset, click-to-focus + keyboard Arrow/Shift/Home/End, arrow keys kept on the focused slider among neighbor widgets (focus lock filter), `-inf` gain badge formatting and disabled slider ignoring pointer; pointer-click focus and Space activation for toggle and accordion header |
+| `dsp::chain` | 12 (adds `env_times_identity_matches_legacy_products`, `env_times_scales_as_specified`, `mid_side_encode_decode_round_trips_within_one_ulp`) | neutral routing keeps original sum; all 8 solo masks; bypass/solo precedence; ramp linearity + endpoint snapping; click bound; gain ramp exact endpoint; soft-clip transfer table/bounds/monotonicity, hard-path bit-identity via `to_bits()`, sign/denormal pass-through; mid/side encode/decode round-trip within 1 ulp (incl. `L == R` → `(v, v)` and `L == -R` → `(v, -v)` exactly) |
+| `params` | 3 | text round-trip for all 44 float params x 101 steps; `stereo_mode` value formatting (`Independent`/`Linked`/`Mid/Side`) and case-insensitive/name/numeric parser assertions including `mid-side`/`mid_side`; gain `-inf`/`mute`/`off` parsing and near-min value; shared gain formatter `-inf` mute rule |
+| `presets` (`format` 12 + `manager` 1; +1 ignored) | 13 | JSON round-trip, filename sanitization, Clean == factory defaults, Clean JSON, seed-once/never-overwrite, pre-hardening v1 fixture, solo/bypass flag persistence, clip and `env_*` key round-trips, `stereo_mode`/`stereo_link` key round-trip (int mode, float link), deterministic P1 recall (56 balanced gestures, legacy clip/env/stereo defaults), partial overlay/reset |
+| `gui::widgets` | 15 (knob 4 + slider 8 + toggles 3) | knob drag/right-click/double-click/shift; slider click-jump, drag follow, double-click reset, click-to-focus + keyboard Arrow/Shift/Home/End, arrow keys kept on the focused slider among neighbor widgets (focus lock filter), `-inf` gain badge formatting and disabled slider ignoring pointer; pointer-click focus and Space activation for toggle and accordion header; `segmented_selects_by_click_and_arrow_keys` (click a segment, Arrow keys step ±1 clamped, Home/End jump, focus lock, one ParamSetter gesture) |
 | `gui::settings` | 5 | round-trip, missing file default, malformed file rejected, scale clamped, out-of-range clamp |
 | `gui::analyzer` | 1 | real `BiquadCoeffs` LR4 curve −6.02 dB at cutoff, ~24 dB/oct, flat three-band sum |
 | `spectrum` | 2 | ring order of most-recent samples; no spectrum before the window fills |
@@ -33,15 +33,16 @@ ignored tests are the golden/fixture generators and the expensive release `full_
 
 | File | Tests | Coverage |
 |---|---|---|
-| `golden_dsp.rs` | 1 (+1 ignored generator) | FNV-1a hashes of **1000** deterministic renders: 5 signals × 2 rates × 4 chunk sizes × 25 configs. Phase 8 adds `env_time_scale_0p5`, `env_time_scale_2`, `env_curve_1` (120 cases) in a separate commit; all 880 pre-Phase-8 hashes stayed byte-identical. Phase 0 regenerated 704 non-silence hashes (D5/D4 SOUND A), left 176 silence hashes identical and added no/removed no keys. |
+| `golden_dsp.rs` | 1 (+1 ignored generator) | FNV-1a hashes of **1080** deterministic renders: 5 signals × 2 rates × 4 chunk sizes × 27 configs. Phase 9 adds `linked_100` and `mid_side` (80 cases) in a separate commit; all 1000 pre-Phase-9 hashes stayed byte-identical (`git diff --numstat` = 80 added / 0 removed). Phase 8 added `env_time_scale_0p5`, `env_time_scale_2`, `env_curve_1` (120 cases); all 880 pre-Phase-8 hashes stayed byte-identical. Phase 0 regenerated 704 non-silence hashes (D5/D4 SOUND A), left 176 silence hashes identical and added no/removed no keys. |
 | `dsp_recovery.rs` | 7 | T3 (D1) invalid/overflow/NaN recovery: DC blocker, detector, zero-control bit match, overflow, channel isolation, input-gain x2 across modes, mid-routing-ramp recovery. |
 | `dsp_web_transitions.rs` | 4 | T5 (D2) Web mode: stale history not replayed after off, repeated toggles/reset leave clean buffers, 10 ms live-toggle fade, activation/reset does not fade. |
 | `dsp_crossover_sum.rs` | 4 (+1 ignored) | T1 (D5) wet flatness across splits/corners and sample rates; T2 (D4) phase-matched Mix/Delta. Ignored `full_sweep` (release only) runs analytic + real-render wide split/tone sweeps. |
 | `dsp_gain_ramp.rs` | 4 | T9 (D6): exact silence at minimum gain, anti-click gain ramp, NaN-while-muted recovery, bit-identical constant non-minimum gains. |
 | `dsp_block_invariance.rs` | 2 | T4 static settings and aligned parameter events are block-invariant (blocks 1/32/64/127/512/1024). |
 | `dsp_automation.rs` | 2 | T7 automation characterization and stepped controls stay finite/bounded. |
-| `rt_alloc.rs` | 2 | thread-local counting allocator asserts **zero allocations** across `prepare_block` + per-sample processing while parameters, modes, solo/bypass masks, gains (to mute/back), Web reversals, flags, split compensation, the soft-clip path and global envelope shaping (`env_time_scale`, `env_slow_scale`, `env_curve` 0/1) change; also rapid-reversal 4096-step sweep |
-| `robustness.rs` | 2 | NaN/∞/huge inputs through mono and stereo paths stay finite and within the ±2 ceiling; matrices run with hard and soft clip (`soft`, −6 dB threshold/6 dB knee/−1 dB ceiling) enabled |
+| `dsp_stereo_modes.rs` | 4 | Phase 9 stereo detection (ADR-0015): default independent mode is bit-exact and `stereo_link` is inert outside linked mode; linked 100 % changes the result and an L-only transient gives the same per-band gain on both channels (shared gain); mid/side with `L == R` reduces to the mid axis (bit-identical L/R, matches mono); mono path ignores `stereo_mode`/`stereo_link` for every mode (0/1/2/invalid). |
+| `rt_alloc.rs` | 3 | thread-local counting allocator asserts **zero allocations** across `prepare_block` + per-sample processing while parameters, modes, solo/bypass masks, gains (to mute/back), Web reversals, flags, split compensation, the soft-clip path and global envelope shaping (`env_time_scale`, `env_slow_scale`, `env_curve` 0/1) change; also rapid-reversal 4096-step sweep; third test sweeps `stereo_mode` 0/1/2/invalid 3 and `stereo_link` 0/0.25/0.5/0.75/1.0 with Web on, mixing stereo and mono calls |
+| `robustness.rs` | 2 | NaN/∞/huge inputs through mono and stereo paths stay finite and within the ±2 ceiling; matrices run with hard and soft clip (`soft`, −6 dB threshold/6 dB knee/−1 dB ceiling) enabled, across stereo modes 0 (link 0)/1 (link 1)/2 (link 0) and the mono path |
 
 Shared measurement/render helpers (neutral values, tone generators, mono/stereo renders,
 level measurement) live in `tests/common/mod.rs`. The Phase 0 `tests/dsp_correctness.rs`
@@ -49,17 +50,18 @@ file was split into the six `dsp_*.rs` files on 2026-12-20 with test names uncha
 
 ## Benchmarks (performance, not correctness)
 
-See [[Benchmarks]] - criterion, 15 cases (seven original cases, six Phase 0
-corrected-path cases, the Phase 7 `full_process_stereo_sample_soft_clip` case and the
-Phase 8 `transient_shaper_process_sample_curve1` case).
-Latest recorded runs (2026-12-21): Phase 7 subset hard path 307.89 ns vs soft clip
-301.98 ns per stereo sample; Phase 8 full 15-case run: full stereo 311.49 ns, web-on
-328.56 ns, full chain 125.31 ns, `transient_shaper_process_sample` 10.70 ns and
-`transient_shaper_process_sample_curve1` 10.71 ns (block-rate effective coefficients
-keep the curved follower at the same cost as the exponential one). 2026-12-18 full run
-(`docs/bench_after.md`): stereo 298.59 ns, web-on 317.53 ns, full chain 122.39 ns;
-Mix 50% 298.16 ns, Delta 298.19 ns, muted gain 102.47 ns, active gain ramp 136.98 ns,
-512-frame Web-toggle block 166.99 µs.
+See [[Benchmarks]] - criterion, 17 cases (seven original cases, six Phase 0
+corrected-path cases, the Phase 7 `full_process_stereo_sample_soft_clip` case, the
+Phase 8 `transient_shaper_process_sample_curve1` case and the Phase 9
+`full_process_stereo_sample_linked_100` / `full_process_stereo_sample_mid_side` cases).
+Latest recorded run (2026-12-22, 17 cases): full stereo **295.87 ns**, web-on 322.73 ns,
+full chain 123.14 ns, linked_100 **436.34 ns**, mid_side **203.63 ns**,
+`transient_shaper_process_sample` 9.84 ns and `..._curve1` 9.93 ns. Earlier: Phase 8 full
+15-case run (2026-12-21) full stereo 311.49 ns, web-on 328.56 ns, full chain 125.31 ns,
+shaper 10.70/10.71 ns; Phase 7 subset hard 307.89 ns vs soft 301.98 ns; 2026-12-18 full
+run stereo 298.59 ns, web-on 317.53 ns, full chain 122.39 ns, Mix 50% 298.16 ns, Delta
+298.19 ns, muted gain 102.47 ns, active gain ramp 136.98 ns, 512-frame Web-toggle block
+167.0 µs.
 
 ## Verified coverage gaps
 
@@ -74,8 +76,13 @@ Mix 50% 298.16 ns, Delta 298.19 ns, muted gain 102.47 ns, active gain ramp 136.9
   egui tests; analyzer drag clamps, preset-bar clicks and the S/B chips remain manual/manual
   coverage in `MANUAL_TESTS.md`.
 - **Host `ParamSetter` wiring in presets** - `src/presets/` tests deterministic P1
-  apply (54 balanced begin/set/end gestures) through a fake `ParamSetter`, and flag
+  apply (56 balanced begin/set/end gestures) through a fake `ParamSetter`, and flag/stereo
   round-trip at the JSON layer; the real GUI-to-host callback path remains a manual test.
+- **Interactive stereo-mode listening** - `tests/dsp_stereo_modes.rs` covers linked gain
+  sharing, link-0 bit-equality, mid/side axis reduction and mono invariance numerically, but
+  image pull at link 0 vs 100 %, mid/side on real stereo material + mono fold-down, mode
+  switching and link sweeps while playing, and preset recall in a host remain **UNVERIFIED**
+  owner checks in `MANUAL_TESTS.md`.
 - **CI** runs fmt/build/test/bench-compile/clippy on Windows (`.github/workflows/ci.yml`)
   but not clap-validator or the macOS workflow.
 
@@ -94,24 +101,25 @@ Environment: Rust **1.99.1**, target `x86_64-pc-windows-msvc`.
 
 ```
 cargo test
-running 68 tests   (lib; 67 pass, 1 ignored fixture generator)
+running 71 tests   (lib; 70 pass, 1 ignored fixture generator)
 running 0 tests    (preview bin)
 running 2 tests    (dsp_automation; 2 pass)
 running 2 tests    (dsp_block_invariance; 2 pass)
 running 5 tests    (dsp_crossover_sum; 4 pass, 1 ignored full_sweep)
 running 4 tests    (dsp_gain_ramp; 4 pass)
 running 7 tests    (dsp_recovery; 7 pass)
+running 4 tests    (dsp_stereo_modes; 4 pass)
 running 4 tests    (dsp_web_transitions; 4 pass)
 running 2 tests    (golden; 1 pass, 1 ignored generator)
 running 2 tests    (robustness; 2 pass)
-running 2 tests    (rt_alloc; 2 pass)
+running 3 tests    (rt_alloc; 3 pass)
 running 0 tests    (doc-tests)
-test result: ok. 95 passed; 0 failed; 3 ignored
+test result: ok. 103 passed; 0 failed; 3 ignored
 ```
 
-Phase 8 final state (2026-12-22, after the pointer-click focus additions in
-`src/gui/widgets/{slider,toggles}.rs`): 95 passed / 0 failed / 3 ignored, golden 1000 cases
-green, `cargo bench --no-run` and `cargo test --test golden_dsp` green, fmt and clippy clean.
+Phase 9 final state (2026-12-22, stereo detection modes): 103 passed / 0 failed / 3 ignored,
+golden 1080 cases green (80 new lines, 0 removed), 17 criterion cases, fmt and clippy clean.
+Phase 8 final state was 95 passed / 0 failed / 3 ignored, golden 1000 cases green.
 
 The explicit release sweep `cargo test --release --test dsp_crossover_sum full_sweep --
 --ignored --nocapture` passes (5.85 s, 2026-12-21): 48 kHz analytic/real worst 0.075 dB,
@@ -127,6 +135,26 @@ per sample, with Mix 50% 298.16 ns, Delta 298.19 ns, Mix 0% 298.47 ns, muted gai
 102.47 ns, active gain ramp 136.98 ns and 512-frame Web-toggle block 166.99 µs
 (≈326 ns/sample). Baseline comparison and investigation are in [[Benchmarks]] and
 `docs/bench_after.md` §"Re-run after Phase 0 DSP correctness".
+
+## Phase 9 test additions (2026-12-22)
+
+- New `tests/dsp_stereo_modes.rs` (4 tests) listed above: default bit-exactness + link inert
+  outside linked, linked 100 % shared gain, mid/side mid-axis/mono reduction, mono invariance
+  across modes and links.
+- `params`: count 54 -> 56; text sweep covers 44 float params (adds `stereo_link`) and
+  `stereo_mode` value/parser assertions.
+- `dsp::chain`: `mid_side_encode_decode_round_trips_within_one_ulp`.
+- `gui::widgets`: `segmented_selects_by_click_and_arrow_keys` (toggles.rs).
+- `presets`: `stereo_settings_are_saved_and_round_trip`; legacy fixture restores
+  Independent / 0.0; deterministic P1 recall emits 56 balanced gestures.
+- Golden: new configs `linked_100`, `mid_side` add 80 cases (1080 total) in a separate
+  commit; all 1000 pre-Phase-9 hashes byte-identical; `git diff --numstat` = 80 added /
+  0 removed.
+- `rt_alloc`: third test `stereo_mode_and_link_sweep_is_allocation_free` (modes 0/1/2/3,
+  links 0/0.25/0.5/0.75/1.0, Web on, stereo + mono, zero allocations).
+- `robustness`: both matrices loop stereo modes 0/1/2 (and mono) with hard/soft clip.
+- Bench: `full_process_stereo_sample_linked_100` and `full_process_stereo_sample_mid_side`
+  (17 cases); numbers in [[Benchmarks]].
 
 ## Phase 8 test additions (2026-12-21)
 

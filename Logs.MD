@@ -259,3 +259,24 @@ Implemented in `src/dsp/combfilter.rs`:
 - Phase 7: LESSONS_NICE_PLUG.md with file:line evidence.
 - Phase 8: FINAL_REPORT.md; PROGRESS/Project Status/Threading updated; ADR-0009 added.
 - Not done: FL Studio hand tests, MEGAPROMPT still PENDING PASTE, upstream the patches.
+
+## 9. Remediation Phase 9 - stereo detection modes (2026-12-22, branch gui-neon)
+
+- Proposal 05 implemented (ADR-0015): `stereo_mode` (`IntParam` 0 Independent / 1 Linked /
+  2 Mid/Side, default 0) and `stereo_link` (0-100 %, default 0.0) -> **56 params** (44 float
+  + 11 bool + 1 int). Independent default untouched/bit-exact; linked shares preallocated
+  mid detector envelopes via `(1 - link) * own + link * mid` with `link == 0` bit-exact
+  branch; mid/side encodes M/S into the two processors and decodes wet + raw reference
+  before `finalize_sample`; mono unchanged; invalid mode falls back to independent.
+- GUI: reusable `segmented()` selector; Advanced body 64 -> 90 px, row 3 STEREO DETECTION
+  + Link slider (disabled unless Linked). Presets: `ParamValue::Int(i32)`, version stays 1,
+  old v1 fixture restores defaults, P1 emits 56 balanced gestures.
+- Tests/golden/bench: `tests/dsp_stereo_modes.rs` (4), rt_alloc stereo sweep (3 total),
+  robustness across modes, golden 1080 cases (80 added / 0 removed; 1000 pre-existing
+  hashes byte-identical), bench 17 cases (`linked_100` 436.34 ns, `mid_side` 203.63 ns,
+  independent 295.87 ns; mid_side bench has L == R so S == 0 - caveat recorded).
+- Gates: fmt/clippy clean, `cargo test` 103 passed / 0 failed / 3 ignored, bench compile
+  pass, clap-validator 33/0/0/11, preview smoke pass, bundle `2026-12-22T08:00:33Z`
+  (7,825,920 B, SHA-256 `9368536F9B7493D0…`, CLAP/VST3 byte-identical).
+- Docs updated (vault notes, proposal 05 §9, PROGRESS, docs/bench_after.md, MANUAL_TESTS
+  §Phase 9 UNVERIFIED, handoff note). Phase 10 (oversampling/latency) NOT started.

@@ -109,3 +109,55 @@ Notes:
   the active ramp path (156 ns) is between muted and full.
 - Preview smoke test confirms the window process stayed alive; it does not establish GUI
   correctness or DAW behaviour.
+
+## Re-run after Phase 9 stereo detection modes (2026-12-22)
+
+Same machine, toolchain and commands, on the Phase 9 stereo detection working tree
+(branch `gui-neon`, base `66c28cf`; proposal 05 / ADR-0015):
+
+| Gate | Result |
+|---|---|
+| Format | **pass**, `cargo fmt --all -- --check` |
+| Clippy | **pass**, `cargo clippy --all-targets -- -D warnings` (no warnings) |
+| Tests | **pass**, **103 passed / 0 failed / 3 ignored** (golden 1080 cases, fixture generator, `full_sweep`) |
+| Bench compile | **pass**, `cargo bench --no-run` |
+| Benchmarks | 17 criterion cases, table below |
+| Golden hashes | 80 lines added, 0 removed — all 1000 pre-Phase-9 hashes byte-identical |
+| Bundle | **pass**, `cargo xtask bundle spectral_orgasm --release`; CLAP + VST3 + release DLL all 7,825,920 B, 2026-12-22T08:00:33Z, SHA-256 `9368536F9B7493D03E5C0F319F6015474B9C0E2597D83EBEB4FF4AF614E1DB83` (byte-identical) |
+| Preview | **pass (smoke)**, release `target/release/preview.exe` stayed alive > 8 s, then stopped |
+| CLAP host | **33 success / 0 failed / 0 warnings / 11 skipped** (`clap-validator 0.4.1 validate --json`) |
+
+Criterion slope estimates (95 % CI; the `time:` line value), 44.1 kHz, `rustc 1.99.1`:
+
+| Bench | This run |
+|---|---:|
+| `transient_shaper_process_sample` | **9.84 ns** |
+| `transient_shaper_process_sample_curve1` | **9.93 ns** |
+| `transient_shaper_process_sample_param_change` | **31.44 ns** |
+| `crossover_process_sample` | **31.36 ns** |
+| `comb_filter_process_sample` | **2.81 ns** |
+| `full_processing_chain` | **123.14 ns** |
+| `full_process_stereo_sample` | **295.87 ns** |
+| `full_process_stereo_sample_web` | **322.73 ns** |
+| `full_process_stereo_sample_mix50` | **298.47 ns** |
+| `full_process_stereo_sample_delta` | **297.44 ns** |
+| `full_process_stereo_sample_mix0` | **295.96 ns** |
+| `full_process_stereo_sample_gain_muted` | **99.84 ns** |
+| `full_process_stereo_sample_soft_clip` | **300.31 ns** |
+| `full_process_stereo_sample_gain_ramp` | **138.98 ns** |
+| `full_process_stereo_block512_web_toggle` | **166.40 µs / 512-frame block** |
+| `full_process_stereo_sample_linked_100` (new) | **436.34 ns** |
+| `full_process_stereo_sample_mid_side` (new) | **203.63 ns** |
+
+Notes:
+- All 15 pre-existing cases moved down 2–10 % uniformly vs 2026-12-21 (including unchanged
+  micro-benches); treat that as machine/thermal state, not a Phase 9 speedup.
+- Phase 9 cost report vs the 452.10 ns 2026-12-15 baseline: linked_100 436.34 ns (−3.5 %),
+  mid_side 203.63 ns (−55.0 %), independent 295.87 ns (−34.6 %). Same-run comparison:
+  linked_100 is +47.5 % vs independent (extra 3-band crossover split + 6 follower updates
+  per stereo sample, matching the proposal's detection-cost estimate), mid_side is −31.2 %.
+- **Mid/side caveat:** the bench passes `0.5` for both L and R, so `S == 0` and the right
+  axis takes the shaper's silence fast path. 203.63 ns is the mid-dominant path (plus M/S
+  encode/decode), not a decorrelated-stereo measurement.
+- Interactive FL Studio checks for the Phase 9 build are **UNVERIFIED** (owner; see
+  `MANUAL_TESTS.md`).

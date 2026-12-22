@@ -2,7 +2,7 @@
 title: GUI Architecture
 role: architecture
 verification: verified
-verified_on: 2026-12-20
+verified_on: 2026-12-22
 sources: [src/lib.rs, src/gui/mod.rs, src/gui/theme.rs, src/gui/widgets/, src/gui/analyzer.rs, src/gui/preset_bar.rs, src/gui/scale_menu.rs, src/bin/preview.rs]
 ---
 
@@ -70,8 +70,11 @@ ui(ui, frame) per repaint:
         band_cards        — LOW | MID | HIGH knobs (needs ParamSetter)
         analyzer::show    — spectrum + curves + crossover drag
         rack              — ENVELOPE | OUTPUT | MODES (WEB, Δ)
+        accordion "ENVELOPE SHAPING"    → env_body (3 global controls + 12 multipliers)
         accordion "WEB MODE CONTROLS"   → web_body (3 comb columns)
-        accordion "ADVANCED"            → advanced_body (Safety Clip, DC Blocker)
+        accordion "ADVANCED"            → advanced_body (row 1 Safety Clip/DC Blocker,
+                                          row 2 Soft Clip + Threshold/Knee/Ceiling,
+                                          row 3 stereo detection selector + Link slider)
         footer            — interaction hints + version
       }
 ```
@@ -84,7 +87,11 @@ frame so widgets can borrow individual `FloatParam`s freely.
 - Knobs: vertical drag adjusts; dragging is **frame-rate independent** (anchored at drag
   start, uses total pointer travel, not per-frame `drag_delta()`); **Shift = quarter
   sensitivity**; right-click or double-click resets to default.
-- Sliders: click track to jump, drag to follow.
+- Sliders: click track to jump, drag to follow, double-click resets; Arrow/Shift+Arrow/
+  Home/End nudge when focused; disabled sliders ignore the pointer.
+- Toggles/accordion headers: click or Space/Enter; pointer click takes keyboard focus.
+- `segmented` (Phase 9, `toggles.rs`): painted `IntParam` selector (INDEPENDENT / LINKED /
+  MID/SIDE) — click a segment, Arrow keys step ±1 clamped, Home/End jump, focus outline.
 - Value pills below knobs are themselves draggable/resettable.
 - Crossover handles in the analyzer: drag starts within 36 px of a handle line;
   low is clamped to `[20, high−100]`, high to `[low+100, 16000]`; cursor switches to

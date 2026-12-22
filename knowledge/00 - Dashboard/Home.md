@@ -26,7 +26,7 @@ author Wyz3Music.
 - [[Codebase Architecture]] — modules, ownership, data flow of the Rust crate
 - [[Audio Signal Flow]] — sample-by-sample processing chain
 - [[Threading and Real-Time Safety]] — RT rules, locks, cross-thread channels
-- [[Parameter Architecture]] - all 54 parameters, ranges, defaults, smoothing
+- [[Parameter Architecture]] - all 56 parameters, ranges, defaults, smoothing
 - [[GUI Architecture]] — editor structure and lifecycle
 - [[Dependencies and Compatibility]] — crate versions and compatibility constraints
 
@@ -59,7 +59,7 @@ author Wyz3Music.
 | Framework | `nice-plug` 0.3.0 (+ `nice-plug-egui` 0.4.0) |
 | GUI | `egui` 0.36.1 — **not Slint** (older docs are stale) |
 | Formats | VST3 + CLAP from one `cdylib` (`spectral_orgasm.dll`) |
-| DSP core | LR4 3-band crossover → dual-envelope transient shaper per band → optional comb network |
+| DSP core | LR4 3-band crossover → dual-envelope transient shaper per band → optional comb network; stereo independent / linked / mid-side detection |
 | RT bridge | `rtrb` ring buffer (8192) audio→GUI, `AtomicF32` sample rate |
 | Build | `cargo xtask bundle spectral_orgasm --release` |
 | Tests | inline unit tests + criterion benches (`cargo test`, `cargo bench`) |

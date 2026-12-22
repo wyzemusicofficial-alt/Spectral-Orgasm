@@ -3,7 +3,7 @@ title: Project Status
 role: status
 verification: verified
 verified_on: 2026-12-22
-sources: [Cargo.toml, src/lib.rs, src/dsp/, src/dsp/band.rs, src/gui/, src/gui/settings.rs, src/presets/, target/release/, target/bundled/, benches/dsp_benchmarks.rs]
+sources: [Cargo.toml, src/lib.rs, src/params.rs, src/dsp/, src/dsp/band.rs, src/dsp/chain.rs, src/dsp/transientshaper.rs, src/gui/, src/gui/settings.rs, src/gui/widgets/toggles.rs, src/presets/, tests/, target/release/, target/bundled/, benches/dsp_benchmarks.rs]
 ---
 
 # Project Status
@@ -152,6 +152,31 @@ Update this note whenever the implementation meaningfully changes.
 > [[ADR-0014 Global Envelope Shaping]]. Bundle rebuilt `2026-12-22T04:47:27Z`
 > (7,794,688 B; CLAP and VST3 byte-identical, SHA-256 `76EC534B8C77BC26…`). Interactive FL
 > Studio pass on this build remains **UNVERIFIED** (owner).
+>
+> **Remediation Phase 9 - 2026-12-22 (Proposal 05 stereo detection modes).** Added two
+> additive host parameters (`stereo_mode` `IntParam` 0 Independent / 1 Linked / 2 Mid-Side,
+> default 0; `stereo_link` `FloatParam` 0–100 %, default 0.0) → **56 parameters (44 float
+> + 11 bool + 1 int)**. Defaults are bit-identical: all 1000 pre-Phase-9 golden hashes are
+> unchanged; 2 new golden configs (`linked_100`, `mid_side`) add 80 cases (1080 total) in a
+> separate commit. DSP: independent is the original untouched two-channel path; linked
+> keeps L/R audio and blends each band's own envelopes with a preallocated `LinkedDetector`
+> mid signal (`env = (1 - link) * own + link * mid`, explicit `link == 0` bit-identical
+> branch; only detection is shared); mid/side encodes `M = 0.5*(L+R)` / `S = 0.5*(L-R)` into
+> the two channel processors and decodes wet + raw reference before `finalize_sample`, so
+> Mix/Delta/output gain/guard/Safety Clip/clamp run on decoded L/R (Web combs remain
+> per-channel M/S-axis state). Mono path unchanged; invalid mode > 2 falls back to
+> independent; `stereo_link` is inert outside Linked. GUI: reusable `segmented()` selector
+> in `src/gui/widgets/toggles.rs`; Advanced body grows 64 → 90 px with row 3
+> `STEREO DETECTION` + `Link` slider (dimmed/pointer-disabled unless Linked); rows 1-2 keep
+> their positions. Presets: `ParamValue::Int(i32)` ordered before `Float`; `PRESET_VERSION`
+> stays 1, the 41-key v1 fixture restores defaults, P1 recall emits 56 balanced gestures.
+> Tests: new `tests/dsp_stereo_modes.rs` (4), `rt_alloc` stereo mode/link sweep (3 total),
+> robustness matrices across modes, golden 1080 cases, bench 17 cases (`linked_100`
+> 436.34 ns, `mid_side` 203.63 ns, independent 295.87 ns). `cargo fmt`/clippy clean;
+> `cargo test`: **103 passed / 0 failed / 3 ignored**; clap-validator 33/0/0/11; preview
+> smoke pass; bundle rebuilt `2026-12-22T08:00:33Z` (7,825,920 B; CLAP and VST3
+> byte-identical, SHA-256 `9368536F9B7493D0…`). See [[ADR-0015 Stereo Detection Modes]];
+> interactive FL Studio pass on this build remains **UNVERIFIED** (owner).
 
 > **Hardening update - 2026-12-10 (branch `hardening`).** The editor-reopen panic was
 > refuted: nice-plug 0.3 calls `Plugin::editor()` once at construction and reuses the
@@ -195,7 +220,9 @@ Update this note whenever the implementation meaningfully changes.
   → optional DC blocker → LR4 3-band crossover (low band compensated by a high-split
   all-pass, D5) → per-band dual-envelope transient shaper + band gain → optional per-band
   comb filters ("Web mode", 10 ms toggle fade + one-time buffer clear, D2) → per-band
-  solo/bypass router → wet/raw-reference mix (or Delta; reference = ordered raw band sum,
+  solo/bypass router → stereo detection routing (independent default / linked shared mid
+  detector / mid/side encode-decode, [[ADR-0015 Stereo Detection Modes]]) → wet/raw-reference
+  mix (or Delta; reference = ordered raw band sum,
   D4) → output gain ramp → optional safety clip (hard clamp default, or memoryless
   soft-knee curve via `clip_soft`, [[ADR-0013 Soft Clip Limiter Stage]]) → final ±2.0
   clamp. See [[Audio Signal Flow]].
@@ -205,17 +232,18 @@ Update this note whenever the implementation meaningfully changes.
   Bench (corrected methodology) puts the full stereo sample at **463 ns ≈ 2 % of a core
   at 44.1 kHz**, with the removed conversion estimated at ≈ 28 % of that path
   ([[Benchmarks]]). Tests green and bundle rebuilt after the change.
-- **54 host parameters** (`src/params.rs`): crossovers, per-band Attack/Sustain/Gain,
-  envelope base times + 12 per-band multipliers + 3 global envelope controls
-  (`env_time_scale`, `env_slow_scale`, `env_curve`), in/out gain, mix, Web mode, Delta,
-  3×3 comb controls, per-band Solo/Bypass, Safety Clip, DC Blocker, and the clip curve
-  (`clip_soft`, `clip_threshold`, `clip_knee`, `clip_ceiling`). See
-  [[Parameter Architecture]].
+- **56 host parameters** (`src/params.rs`, 44 `FloatParam` + 11 `BoolParam` + 1 `IntParam`):
+  crossovers, per-band Attack/Sustain/Gain, envelope base times + 12 per-band multipliers
+  + 3 global envelope controls (`env_time_scale`, `env_slow_scale`, `env_curve`), in/out
+  gain, mix, Web mode, Delta, 3×3 comb controls, per-band Solo/Bypass, Safety Clip, DC
+  Blocker, the clip curve (`clip_soft`, `clip_threshold`, `clip_knee`, `clip_ceiling`),
+  and stereo detection (`stereo_mode`, `stereo_link`). See [[Parameter Architecture]].
 - **GUI** (`src/gui/`): custom `egui` editor with header + preset bar, three band cards
   (each with S / B audition chips), integrated spectrum/crossover analyzer with draggable
   handles, utility rack, collapsible **Envelope Shaping** (global Time/Slow/Curve + 12
   per-band multipliers), Web-mode and Advanced sections (Advanced row 2 holds Soft Clip +
-  Threshold/Knee/Ceiling, disabled while Safety Clip is off). Clicking the title opens a
+  Threshold/Knee/Ceiling, disabled while Safety Clip is off; row 3 holds the STEREO
+  DETECTION segmented selector + Link slider, disabled unless Linked). Clicking the title opens a
   **GUI-scale menu** (50-200 %, "Set N% as default"); the bottom-right **corner grip**
   scales continuously. Sliders, toggles and accordion headers support keyboard focus
   (visible outline; Space/Enter / Arrow keys / Home/End). See [[UI Overview]] and
@@ -241,13 +269,15 @@ Update this note whenever the implementation meaningfully changes.
   `gui::settings`, `gui::analyzer`, `spectrum`,
   plus integration tests `tests/dsp_recovery.rs`, `tests/dsp_web_transitions.rs`,
   `tests/dsp_crossover_sum.rs`, `tests/dsp_gain_ramp.rs`, `tests/dsp_block_invariance.rs`,
-  `tests/dsp_automation.rs` (shared helpers `tests/common/mod.rs`), `tests/golden_dsp.rs`,
-  `tests/rt_alloc.rs`, `tests/robustness.rs` - **95 passing tests** (`cargo test`,
-  2026-12-22; 3 ignored generators/sweep). Criterion bench
+  `tests/dsp_automation.rs` (shared helpers `tests/common/mod.rs`), `tests/dsp_stereo_modes.rs`,
+  `tests/golden_dsp.rs`, `tests/rt_alloc.rs` (3 tests), `tests/robustness.rs` - **103
+  passing tests** (`cargo test`, 2026-12-22; 3 ignored generators/sweep). Criterion bench
   `benches/dsp_benchmarks.rs` includes the original 7 cases plus Phase 0 corrected-path
   cases (`mix50`, `mix0`, `delta`, `gain_muted`, `gain_ramp`, `block512_web_toggle`),
-  Phase 7 `full_process_stereo_sample_soft_clip` and Phase 8's
-  `transient_shaper_process_sample_curve1`; baseline in `docs/bench_after.md` /
+  Phase 7 `full_process_stereo_sample_soft_clip`, Phase 8's
+  `transient_shaper_process_sample_curve1`, and Phase 9's
+  `full_process_stereo_sample_linked_100` / `full_process_stereo_sample_mid_side` (17
+  cases); baseline in `docs/bench_after.md` /
   `docs/bench_baseline.md`. See [[Testing Overview]].
 
 ## 📦 Build artifacts observed in repo (derived)

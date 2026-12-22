@@ -3,7 +3,7 @@ title: Current Priorities
 role: development
 verification: derived
 verified_on: 2026-12-22
-sources: [PROMPT_FOR_NEXT_AGENT.md, gui_redesign2.md, target/, installer_output/, src/, benches/dsp_benchmarks.rs]
+sources: [docs/overview/REMEDIATION_PLAN.md, PROMPT_FOR_NEXT_AGENT.md, gui_redesign2.md, target/, installer_output/, src/, tests/, benches/dsp_benchmarks.rs, MANUAL_TESTS.md]
 ---
 
 # Current Priorities
@@ -88,6 +88,23 @@ sources: [PROMPT_FOR_NEXT_AGENT.md, gui_redesign2.md, target/, installer_output/
 > bundle rebuilt `2026-12-22T04:47:27Z` (7,794,688 B, SHA-256 `76EC534B8C77BC26…`). See
 > [[ADR-0014 Global Envelope Shaping]]; the interactive FL Studio pass on this build
 > remains **UNVERIFIED** (owner).
+>
+> **Remediation Phase 9 - 2026-12-22 (Proposal 05 stereo detection modes).** Added two
+> additive parameters (`stereo_mode` `IntParam` 0 Independent / 1 Linked / 2 Mid-Side,
+> default 0; `stereo_link` 0-100 %, default 0.0) bringing the total to **56 (44 float +
+> 11 bool + 1 int)**; independent + link 0 is bit-identical (all 1000 pre-Phase-9 golden
+> hashes unchanged, 2 new configs add 80 cases = 1080). Linked shares a preallocated
+> `LinkedDetector` mid signal via envelope blend; mid/side encodes M/S into the two
+> processors and decodes wet + raw reference before `finalize_sample`; mono unchanged,
+> invalid mode falls back to independent, `stereo_link` inert outside Linked. GUI Advanced
+> body 64 → 90 px with row 3 STEREO DETECTION segmented selector + Link slider; presets
+> gain `ParamValue::Int` (`PRESET_VERSION` stays 1, P1 emits 56 gestures). `cargo
+> fmt`/clippy clean, **103 passed / 0 failed / 3 ignored**, 17-case bench (linked_100
+> 436.34 ns, mid_side 203.63 ns, independent 295.87 ns), clap-validator 33/0/0/11, preview
+> smoke pass, bundle rebuilt `2026-12-22T08:00:33Z` (7,825,920 B, SHA-256
+> `9368536F9B7493D0…`). See [[ADR-0015 Stereo Detection Modes]]; the interactive FL
+> Studio pass on this build remains **UNVERIFIED** (owner). **Phase 10 (proposal 04
+> oversampling/latency) is NOT started; stop before it.**
 
 **How this list was derived:** repo evidence (pending task files, built artifacts,
 recent prompt documents, missing infrastructure). It is `derived`, not an owner-authored

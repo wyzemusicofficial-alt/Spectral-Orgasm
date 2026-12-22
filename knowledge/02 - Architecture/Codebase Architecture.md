@@ -2,13 +2,13 @@
 title: Codebase Architecture
 role: architecture
 verification: verified
-verified_on: 2026-12-21
+verified_on: 2026-12-22
 sources: [Cargo.toml, src/lib.rs, src/dsp/mod.rs, src/dsp/band.rs, src/gui/mod.rs, src/presets/, xtask/src/main.rs]
 ---
 
 # Codebase Architecture
 
-Module map of the `spectral_orgasm` crate, verified against source 2026-12-20.
+Module map of the `spectral_orgasm` crate, verified against source 2026-12-22.
 Single crate (no workspace); `xtask/` is a separate helper crate with its own lockfile.
 
 ## Top-level layout
@@ -34,10 +34,10 @@ spectral_orgasm/
 | Module | File(s) | Responsibility |
 |---|---|---|
 | crate root | `lib.rs` | `SpectralOrgasm` plugin impl: plugin metadata, I/O layouts, editor lifecycle, `process()` block loop, CLAP/VST3 export macros |
-| `params` | `params.rs` | `SpectralOrgasmParams` (`#[derive(Params)]`) - all 54 host parameters + range/smoother helpers |
+| `params` | `params.rs` | `SpectralOrgasmParams` (`#[derive(Params)]`) - all 56 host parameters (44 `FloatParam` + 11 `BoolParam` + 1 `IntParam`) + range/smoother/text-format helpers |
 | `dsp` | `dsp/mod.rs` | declares the six DSP modules below | |
 | `dsp::band` | `dsp/band.rs` | `BANDS`/`LOW`/`MID`/`HIGH`, `CombParams`, `BandValues` (per-band block snapshot), `BandState` (per-channel transient shaper + comb) |
-| `dsp::chain` | `dsp/chain.rs` | `SpectralProcessor` (L/R owner), `ChannelProcessor` (per-channel chain, `bands: [BandState; 3]`), `ProcessingValues` (per-block value snapshot; re-exports `BandValues`/`CombParams`), `ClipParams`, shared `finalize_sample` (`safety_clip_sample`) |
+| `dsp::chain` | `dsp/chain.rs` | `SpectralProcessor` (L/R owner + preallocated `LinkedDetector` for linked stereo detection), `ChannelProcessor` (per-channel chain, `bands: [BandState; 3]`, shared `preprocess_input`/`process_preprocessed` used by linked mode), `ProcessingValues` (per-block value snapshot incl. `stereo_mode: u8` / `stereo_link: f32`; re-exports `BandValues`/`CombParams`), `ClipParams`, private mid/side encode/decode helpers, shared `finalize_sample` (`safety_clip_sample`) |
 | `dsp::crossover` | `dsp/crossover.rs` | `ThreeBandCrossover` — two `LinkwitzRileyFilter` stages |
 | `dsp::biquad` | `dsp/biquad.rs` | `BiquadCoeffs` (RBJ LP/HP), `BiquadFilter` (TDF-II), `LinkwitzRileyFilter` (LR4 cascade) |
 | `dsp::transientshaper` | `dsp/transientshaper.rs` | `EnvelopeFollower` (one-pole, optional linear-slew curve), `TransientProcessor` (fast/slow envelope → attack/sustain gain) |
@@ -48,7 +48,7 @@ spectral_orgasm/
 | `gui::preset_bar` | `gui/preset_bar.rs` | `PresetBarState` — preset strip state (manager, list, selection, import dialog) + drawing |
 | `gui::scale_menu` | `gui/scale_menu.rs` | `ScaleMenuState` — GUI-scale menu state + drawing |
 | `gui::theme` | `gui/theme.rs` | palette, band identities, spacing constants, frames, text helpers |
-| `gui::widgets` | `gui/widgets/` | knobs (`knob.rs`), sliders + columns (`slider.rs`), toggles + accordion header (`toggles.rs`), badges (`badge.rs`), band card (`band_card.rs`); shared helpers re-exported from `mod.rs` |
+| `gui::widgets` | `gui/widgets/` | knobs (`knob.rs`), sliders + columns (`slider.rs`), toggles + accordion header + integer `segmented()` selector (`toggles.rs`), badges (`badge.rs`), band card (`band_card.rs`); shared helpers re-exported from `mod.rs` |
 | `gui::analyzer` | `gui/analyzer.rs` | spectrum plot, LR curve overlay, draggable crossover handles |
 | bin `preview` | `bin/preview.rs` | standalone editor window with synthetic signal (dev harness) |
 
@@ -61,7 +61,8 @@ SpectralOrgasm (plugin instance)
 ├── Arc<SpectralOrgasmParams>          → shared with host + editor (atomics inside)
 ├── SpectralProcessor                  → owned by plugin, used only on audio thread
 │     ├── left:  ChannelProcessor       (crossover, bands: [BandState; 3], dc_state)
-│     └── right: ChannelProcessor
+│     ├── right: ChannelProcessor
+│     └── linked_detector               (mid crossover + 6 followers; linked mode only)
 ├── EguiEditorState + RepaintNotifier  → editor window state (nice-plug-egui)
 ├── rtrb::Producer<f32>                → audio→GUI sample stream (8192 slots)
 ├── Arc<AtomicF32>                     → sample rate for GUI frequency axis

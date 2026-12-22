@@ -20,7 +20,7 @@ pub use slider::{
     slider, slider_column, three_columns, Row, SliderConfig, COLUMN_GAP, HEADING_H, ROW_PITCH,
     SLIDER_ROW_H,
 };
-pub use toggles::{accordion_header, mini_toggle, toggle_in};
+pub use toggles::{accordion_header, mini_toggle, segmented, toggle_in};
 
 use egui::{Response, Ui, Vec2};
 use nice_plug::context::gui::ParamSetter;

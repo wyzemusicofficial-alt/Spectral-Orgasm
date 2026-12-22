@@ -29,10 +29,12 @@ pub struct Preset {
     pub params: BTreeMap<String, ParamValue>,
 }
 
-/// Parameter value that can represent FloatParam or BoolParam.
+/// Parameter value that can represent FloatParam, IntParam or BoolParam.
+/// `Int` is listed before `Float` so whole-number JSON values decode as integers.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum ParamValue {
+    Int(i32),
     Float(f32),
     Bool(bool),
 }
@@ -53,6 +55,13 @@ impl Preset {
         macro_rules! add_bool {
             ($id:expr, $field:expr) => {
                 map.insert($id.to_string(), ParamValue::Bool($field.value()));
+            };
+        }
+
+        // Int parameters
+        macro_rules! add_int {
+            ($id:expr, $field:expr) => {
+                map.insert($id.to_string(), ParamValue::Int($field.value()));
             };
         }
 
@@ -100,6 +109,7 @@ impl Preset {
         add_float!("env_time_scale", params.env_time_scale);
         add_float!("env_slow_scale", params.env_slow_scale);
         add_float!("env_curve", params.env_curve);
+        add_float!("stereo_link", params.stereo_link);
 
         // All bool params
         add_bool!("web_mode", params.web_mode);
@@ -113,6 +123,9 @@ impl Preset {
         add_bool!("low_bypass", params.low_bypass);
         add_bool!("mid_bypass", params.mid_bypass);
         add_bool!("high_bypass", params.high_bypass);
+
+        // Int params
+        add_int!("stereo_mode", params.stereo_mode);
 
         Self {
             version: PRESET_VERSION,
@@ -138,7 +151,7 @@ impl Preset {
     /// Apply this preset to the given parameters using a ParamSetter.
     ///
     /// Every declared parameter is restored to its factory default first, then any
-    /// key present in the preset with the matching type is overlaid. Each of the 54
+    /// key present in the preset with the matching type is overlaid. Each of the 56
     /// parameters receives exactly one balanced begin/set/end gesture, so the result
     /// depends only on the preset contents and the declared defaults (never on the
     /// session state before the load).
@@ -149,6 +162,9 @@ impl Preset {
             ($id:expr, $field:ident) => {{
                 let value = match self.params.get($id) {
                     Some(ParamValue::Float(v)) => *v,
+                    // Older/hand-edited JSON may write a whole-number float without a
+                    // decimal point; keep accepting it now that Int exists.
+                    Some(ParamValue::Int(v)) => *v as f32,
                     _ => defaults.$field.value(),
                 };
                 setter.begin_set_parameter(&params.$field);
@@ -161,6 +177,18 @@ impl Preset {
             ($id:expr, $field:ident) => {{
                 let value = match self.params.get($id) {
                     Some(ParamValue::Bool(v)) => *v,
+                    _ => defaults.$field.value(),
+                };
+                setter.begin_set_parameter(&params.$field);
+                setter.set_parameter(&params.$field, value);
+                setter.end_set_parameter(&params.$field);
+            }};
+        }
+
+        macro_rules! apply_int {
+            ($id:expr, $field:ident) => {{
+                let value = match self.params.get($id) {
+                    Some(ParamValue::Int(v)) => *v,
                     _ => defaults.$field.value(),
                 };
                 setter.begin_set_parameter(&params.$field);
@@ -213,6 +241,7 @@ impl Preset {
         apply_float!("env_time_scale", env_time_scale);
         apply_float!("env_slow_scale", env_slow_scale);
         apply_float!("env_curve", env_curve);
+        apply_float!("stereo_link", stereo_link);
 
         // All bool params
         apply_bool!("web_mode", web_mode);
@@ -226,6 +255,9 @@ impl Preset {
         apply_bool!("low_bypass", low_bypass);
         apply_bool!("mid_bypass", mid_bypass);
         apply_bool!("high_bypass", high_bypass);
+
+        // Int params
+        apply_int!("stereo_mode", stereo_mode);
     }
 
     /// Save preset to a JSON file.
@@ -334,6 +366,9 @@ mod tests {
                 (Some(ParamValue::Bool(got)), ParamValue::Bool(want)) => {
                     assert_eq!(got, want, "bool param `{id}` is not at its default");
                 }
+                (Some(ParamValue::Int(got)), ParamValue::Int(want)) => {
+                    assert_eq!(got, want, "int param `{id}` is not at its default");
+                }
                 _ => panic!("param `{id}` missing from the Clean preset"),
             }
         }
@@ -416,6 +451,8 @@ mod tests {
             ("env_time_scale", ParamValue::Float(1.0)),
             ("env_slow_scale", ParamValue::Float(1.0)),
             ("env_curve", ParamValue::Float(0.0)),
+            ("stereo_mode", ParamValue::Int(0)),
+            ("stereo_link", ParamValue::Float(0.0)),
         ] {
             assert!(
                 !fixture.params.contains_key(id),
@@ -527,6 +564,12 @@ mod tests {
         }
     }
 
+    fn set_int(param: &nice_plug::prelude::IntParam, value: i32) {
+        unsafe {
+            let _ = param._internal_set_plain_value(value);
+        }
+    }
+
     const ROUTING_FLAGS: [&str; 6] = [
         "low_solo",
         "mid_solo",
@@ -540,7 +583,7 @@ mod tests {
         let defaults = SpectralOrgasmParams::default();
         let actual = params.param_map();
         let expected = defaults.param_map();
-        assert_eq!(actual.len(), 54);
+        assert_eq!(actual.len(), 56);
         for ((id, ptr, _), (default_id, default_ptr, _)) in actual.iter().zip(&expected) {
             assert_eq!(id, default_id);
             // SAFETY: the parameter structs outlive their pointers here.
@@ -585,7 +628,7 @@ mod tests {
             let (begins, sets, ends) = apply_preset(&fixture, &params);
             assert_eq!(
                 (begins, sets, ends),
-                (54, 54, 54),
+                (56, 56, 56),
                 "every parameter must get one balanced set gesture"
             );
             assert!(!get_flag(&params, id), "`{id}` survived the old preset");
@@ -609,6 +652,8 @@ mod tests {
         set_float(&params.clip_threshold, -6.0);
         set_float(&params.clip_knee, 6.0);
         set_float(&params.clip_ceiling, -3.0);
+        set_int(&params.stereo_mode, 2);
+        set_float(&params.stereo_link, 60.0);
 
         let _ = apply_preset(&fixture, &params);
         assert_all_defaults(&params);
@@ -828,6 +873,43 @@ mod tests {
         assert_eq!(params.env_time_scale.value(), 1.0);
         assert_eq!(params.env_slow_scale.value(), 1.0);
         assert_eq!(params.env_curve.value(), 0.0);
+    }
+
+    #[test]
+    fn stereo_settings_are_saved_and_round_trip() {
+        let params = SpectralOrgasmParams::default();
+        let mut preset = Preset::from_params("Stereo".to_string(), &params);
+
+        assert_eq!(preset.params.get("stereo_mode"), Some(&ParamValue::Int(0)));
+        assert_eq!(
+            preset.params.get("stereo_link"),
+            Some(&ParamValue::Float(0.0))
+        );
+
+        preset
+            .params
+            .insert("stereo_mode".to_string(), ParamValue::Int(2));
+        preset
+            .params
+            .insert("stereo_link".to_string(), ParamValue::Float(75.0));
+
+        let json = serde_json::to_string_pretty(&preset).unwrap();
+        let loaded: Preset = serde_json::from_str(&json).unwrap();
+
+        let params = SpectralOrgasmParams::default();
+        set_int(&params.stereo_mode, 1);
+        set_float(&params.stereo_link, 25.0);
+        let _ = apply_preset(&loaded, &params);
+        assert_eq!(params.stereo_mode.value(), 2);
+        assert_eq!(params.stereo_link.value(), 75.0);
+
+        // An old preset without the two keys restores their defaults.
+        let mut legacy = Preset::from_params("Legacy".to_string(), &params);
+        legacy.params.remove("stereo_mode");
+        legacy.params.remove("stereo_link");
+        let _ = apply_preset(&legacy, &params);
+        assert_eq!(params.stereo_mode.value(), 0);
+        assert_eq!(params.stereo_link.value(), 0.0);
     }
 
     #[test]

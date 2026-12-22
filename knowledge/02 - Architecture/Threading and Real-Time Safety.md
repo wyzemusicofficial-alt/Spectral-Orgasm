@@ -2,14 +2,14 @@
 title: Threading and Real-Time Safety
 role: architecture
 verification: verified
-verified_on: 2026-12-21
+verified_on: 2026-12-22
 sources: [src/lib.rs, src/dsp/chain.rs, src/dsp/band.rs, src/dsp/combfilter.rs, src/dsp/biquad.rs, src/dsp/transientshaper.rs, src/spectrum.rs, src/gui/mod.rs, src/presets/, tests/rt_alloc.rs, Cargo.toml]
 ---
 
 # Threading and Real-Time Safety
 
 The plugin's threading model and the rules that keep the audio callback real-time safe.
-Verified against source 2026-12-21.
+Verified against source 2026-12-22.
 
 ## Threads
 
@@ -27,7 +27,8 @@ shared with the audio thread.
 ## RT-safety properties of `process()` (verified by inspection)
 
 - **No locks.** No `Mutex`/`RwLock` is ever acquired on the audio path. Parameter values
-  are read through `nice-plug`'s atomics (`FloatParam::value()`, `atomic_float::AtomicF32`).
+  are read through `nice-plug`'s atomics (`FloatParam::value()`, `BoolParam::value()`,
+  `IntParam::value()`, `atomic_float::AtomicF32`).
 - **No heap allocation per block/sample.** `ProcessingValues`, `BandValues` and `CombParams`
   are `Copy` stack structs (`src/dsp/band.rs` owns the per-band values and per-channel
   `BandState`); all state lives in pre-allocated structs:
@@ -38,6 +39,10 @@ shared with the audio thread.
     interpolation and a 20 ms one-pole glide ([[ADR-0008 Interpolated Smoothed Comb Delay]]);
   - crossover/transient/comb state: plain `f32` fields; `ChannelProcessor` holds
     `bands: [BandState; 3]` (each a `TransientProcessor` + `CombFilter`);
+  - `SpectralProcessor.linked_detector: LinkedDetector` (Phase 9): one inline
+    `ThreeBandCrossover` + two `[EnvelopeFollower; 3]` arrays (plain fields, no heap),
+    constructed in `SpectralProcessor::new()`, re-coefficiented in `update_sample_rate()` and
+    cleared in `reset()`; only ticked per sample in linked mode;
   - the FFT, window, and analyzer vectors live on the **GUI side** only.
 - **Cross-thread channel is lock-free and non-blocking**: `rtrb::RingBuffer` (SPSC).
   `push()` returns `Result`; the code does `let _ = push(...)` — when the GUI falls behind
@@ -70,7 +75,7 @@ shared with the audio thread.
   memoryless with no tables/logs/`powf` per sample; no locks or heap paths added.
   `tests/rt_alloc.rs` exercises the soft path (including alternating clip configs).
 - **Preset apply** (`Preset::apply`, P1) runs on the GUI host callback thread, not on the
-  audio thread; it emits 54 balanced `ParamSetter` begin/set/end calls through host atomics.
+  audio thread; it emits 56 balanced `ParamSetter` begin/set/end calls through host atomics.
 - **Phase 8 global envelope shaping (2026-12-21, [[ADR-0014 Global Envelope Shaping]]):**
   `env_time_scale`, `env_slow_scale` and `env_curve` are snapshotted once per block (no
   declared smoothers; `process()` never steps one). `env_times` returns a stack `[f32; 4]`,
@@ -78,6 +83,16 @@ shared with the audio thread.
   `update_coeffs`/`set_curve`. The per-sample `process` keeps the original single one-pole
   expression with no branch or added arithmetic (no `exp`/`powf`, no allocations/locks).
   `tests/rt_alloc.rs` sweeps the three values including `env_curve` 0.0/1.0.
+- **Phase 9 stereo detection modes (2026-12-22, [[ADR-0015 Stereo Detection Modes]]):**
+  `stereo_mode` (`IntParam`, snapshotted `.clamp(0, 2) as u8`) and `stereo_link`
+  (`FloatParam / 100`, clamped/non-finite-guarded in the linked path) are read once per block
+  with no declared smoothers and no heap state. Linked mode uses the preallocated
+  `LinkedDetector` and `TransientProcessor::process_linked` (branch-only arithmetic plus the
+  shared gain law); mid/side adds two inline encode (`0.5*(L±R)`) and decode (`M±S`) helpers
+  around the existing channel paths. Mode/link changes are block-quantised; no locks or
+  allocations. `tests/rt_alloc.rs` now has **3 tests**: the third sweeps `stereo_mode`
+  0/1/2 plus invalid 3 and `stereo_link` 0/0.25/0.5/0.75/1.0 across both channels with zero
+  allocations.
 
 ## Cross-thread data map (verified)
 
@@ -99,11 +114,11 @@ EguiEditorState / RepaintNotifier ─── editor window open/close & repaint p
 
 The older `Spectral_Orgasm_MEMORY.md` claims `assert_no_alloc` is in dev-dependencies;
 **current `Cargo.toml` contains no `assert_no_alloc`**. Enforcement instead lives in
-`tests/rt_alloc.rs` (2 tests): a global tracking allocator counts allocations on the
+`tests/rt_alloc.rs` (3 tests): a global tracking allocator counts allocations on the
 test thread, warms up the processor, then asserts **zero allocations** across
 `prepare_block` + per-sample processing while parameters, modes, solo/bypass masks,
-gains (to mute and back), invalid inputs, Web reversals, split changes and the soft-clip
-path sweep.
+gains (to mute and back), invalid inputs, Web reversals, split changes, the soft-clip
+path and the stereo mode/link sweep (modes 0/1/2/3, links 0..1).
 `cargo test` runs it, and `.github/workflows/ci.yml` runs `cargo test` on Windows.
 
 Limit: it exercises `SpectralProcessor`, **not** the nice-plug `Buffer` iteration / rtrb
@@ -122,13 +137,14 @@ gate (see [[Testing Overview]]).
 4. Keep parameter smoothing (`SmoothingStyle` or a per-sample ramp like `GainRamp` /
    the 15 ms routing gate / 10 ms Web fade) on any new continuous parameter that the
    DSP reads per sample/block. Deliberately block-quantised controls such as the three
-   envelope-shaping parameters (`env_time_scale`, `env_slow_scale`, `env_curve`) declare
-   no smoother because `process()` reads `.value()` once per block and never steps one
-   ([[ADR-0014 Global Envelope Shaping]]).
+   envelope-shaping parameters (`env_time_scale`, `env_slow_scale`, `env_curve`) and the
+   stereo detection controls (`stereo_mode`, `stereo_link`) declare no smoother because
+   `process()` reads `.value()` once per block and never steps one
+   ([[ADR-0014 Global Envelope Shaping]], [[ADR-0015 Stereo Detection Modes]]).
 5. If in doubt, see [[Audio Signal Flow]] for exactly which functions run per block vs.
    per sample.
 
 ## Related
 
 [[Codebase Architecture]] · [[Audio Signal Flow]] · [[Spectrum Analyzer]] ·
-[[ADR-0003 Lock-Free rtrb Analyzer Bridge]]
+[[ADR-0003 Lock-Free rtrb Analyzer Bridge]] · [[ADR-0015 Stereo Detection Modes]]

@@ -1,5 +1,6 @@
 use super::band::{BandState, BANDS, HIGH, LOW, MID};
 use super::crossover::ThreeBandCrossover;
+use super::transientshaper::EnvelopeFollower;
 
 pub use super::band::{BandValues, CombParams};
 
@@ -25,6 +26,12 @@ pub struct ProcessingValues {
     pub env_time_scale: f32,
     pub env_slow_scale: f32,
     pub env_curve: f32,
+
+    // Stereo detection routing (see ADR-0015). 0 = independent (bit-exact default),
+    // 1 = linked, 2 = mid/side; unknown values fall back to independent.
+    pub stereo_mode: u8,
+    /// Linked-mode mix between own and mid envelopes, 0.0..=1.0. No effect in modes 0/2.
+    pub stereo_link: f32,
 
     // Flags
     pub web_mode: bool,
@@ -83,6 +90,75 @@ impl ClipParams {
             ceiling,
             hard: threshold.min(ceiling),
         }
+    }
+}
+
+/// Extra detector used only by linked mode: splits the mid signal into the three bands
+/// and runs a fast/slow follower pair per band, mirroring the per-band envelope times.
+struct LinkedDetector {
+    crossover: ThreeBandCrossover,
+    fast: [EnvelopeFollower; BANDS],
+    slow: [EnvelopeFollower; BANDS],
+}
+
+impl LinkedDetector {
+    fn new(sr: f32) -> Self {
+        Self {
+            crossover: ThreeBandCrossover::new(sr, 200.0, 4000.0),
+            fast: std::array::from_fn(|_| EnvelopeFollower::new(sr, 5.0, 50.0)),
+            slow: std::array::from_fn(|_| EnvelopeFollower::new(sr, 20.0, 200.0)),
+        }
+    }
+
+    fn update_sample_rate(&mut self, sr: f32) {
+        self.crossover.update_sample_rate(sr);
+        for follower in self.fast.iter_mut().chain(self.slow.iter_mut()) {
+            follower.update_sample_rate(sr);
+        }
+    }
+
+    fn reset(&mut self) {
+        self.crossover.reset();
+        for follower in self.fast.iter_mut().chain(self.slow.iter_mut()) {
+            follower.reset();
+        }
+    }
+
+    fn apply_block(&mut self, vals: &ProcessingValues) {
+        self.crossover
+            .set_frequencies(vals.low_freq, vals.high_freq);
+        for band in 0..BANDS {
+            let values = &vals.bands[band];
+            let [fa, fr, sa, sr] = env_times(
+                vals.env_attack_ms,
+                vals.env_release_ms,
+                values.fast_attack_mult,
+                values.fast_release_mult,
+                values.slow_attack_mult,
+                values.slow_release_mult,
+                vals.env_time_scale,
+                vals.env_slow_scale,
+            );
+            self.fast[band].set_times(fa, fr);
+            self.slow[band].set_times(sa, sr);
+            self.fast[band].set_curve(vals.env_curve);
+            self.slow[band].set_curve(vals.env_curve);
+        }
+    }
+
+    /// Tick all six mid followers for one sample and return `(fast, slow)` per band.
+    #[inline]
+    fn process(&mut self, mid: f32) -> [(f32, f32); BANDS] {
+        let (low, mid_band, high) = self.crossover.process(mid);
+        let inputs = [low, mid_band, high];
+        let mut envelopes = [(0.0_f32, 0.0_f32); BANDS];
+        for band in 0..BANDS {
+            envelopes[band] = (
+                self.fast[band].process(inputs[band]),
+                self.slow[band].process(inputs[band]),
+            );
+        }
+        envelopes
     }
 }
 
@@ -213,6 +289,19 @@ impl ChannelProcessor {
         dc_coeff: f32,
         input_gain: f32,
     ) -> (f32, f32) {
+        let dry = self.preprocess_input(input, vals, dc_coeff, input_gain);
+        self.process_preprocessed(dry, vals, None, 0.0)
+    }
+
+    /// Input gain, NaN/Inf sanitization and optional DC blocking. Kept separate so
+    /// linked mode can derive the mid detector input from the same prepared samples.
+    fn preprocess_input(
+        &mut self,
+        input: f32,
+        vals: &ProcessingValues,
+        dc_coeff: f32,
+        input_gain: f32,
+    ) -> f32 {
         // Apply input gain first, then sanitize so NaN/Inf/overflow becomes silence
         // before it can poison the DC blocker or any downstream state (0.0 * NaN is NaN).
         let mut dry = finite_or_zero(input * input_gain);
@@ -236,7 +325,17 @@ impl ChannelProcessor {
             self.dc_state = (x0, y0);
             dry = y0;
         }
+        dry
+    }
 
+    /// Run crossover, transient shaping, Web and audition routing on a prepared input.
+    fn process_preprocessed(
+        &mut self,
+        dry: f32,
+        vals: &ProcessingValues,
+        linked_mid: Option<[(f32, f32); BANDS]>,
+        link: f32,
+    ) -> (f32, f32) {
         // Crossover
         let (low, mid, high) = self.crossover.process(dry);
         // Raw band reference captured before shaping, band gain, Web or audition.
@@ -244,13 +343,32 @@ impl ChannelProcessor {
         let band_inputs = [low, mid, high];
 
         // Transient Shaping
-        let mut p: [f32; BANDS] = std::array::from_fn(|band| {
-            let values = &vals.bands[band];
-            self.bands[band]
-                .trans
-                .process(band_inputs[band], values.attack, values.sustain)
-                * values.gain
-        });
+        let mut p: [f32; BANDS] = if let Some(mid_envs) = linked_mid {
+            let link = if link.is_finite() {
+                link.clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            std::array::from_fn(|band| {
+                let values = &vals.bands[band];
+                self.bands[band].trans.process_linked(
+                    band_inputs[band],
+                    mid_envs[band].0,
+                    mid_envs[band].1,
+                    link,
+                    values.attack,
+                    values.sustain,
+                ) * values.gain
+            })
+        } else {
+            std::array::from_fn(|band| {
+                let values = &vals.bands[band];
+                self.bands[band]
+                    .trans
+                    .process(band_inputs[band], values.attack, values.sustain)
+                    * values.gain
+            })
+        };
 
         // Web mode crossfade. Fully on keeps the original comb-only path; fully off
         // skips the combs. Transitions ramp linearly over 10 ms from the current
@@ -397,6 +515,7 @@ pub struct SpectralProcessor {
     pub dc_coeff: f32,
     input_gain_ramp: GainRamp,
     output_gain_ramp: GainRamp,
+    linked_detector: LinkedDetector,
 }
 
 impl SpectralProcessor {
@@ -409,6 +528,7 @@ impl SpectralProcessor {
             dc_coeff: 0.0,
             input_gain_ramp: GainRamp::new(ramp_samples),
             output_gain_ramp: GainRamp::new(ramp_samples),
+            linked_detector: LinkedDetector::new(sr),
         };
         p.update_sample_rate(sr);
         p
@@ -427,6 +547,7 @@ impl SpectralProcessor {
         // Propagate to all DSP blocks so coeffs track the new rate
         self.left.crossover.update_sample_rate(sr);
         self.right.crossover.update_sample_rate(sr);
+        self.linked_detector.update_sample_rate(sr);
 
         for ch in [&mut self.left, &mut self.right] {
             for band in &mut ch.bands {
@@ -444,6 +565,7 @@ impl SpectralProcessor {
         self.right.reset();
         self.input_gain_ramp.reset();
         self.output_gain_ramp.reset();
+        self.linked_detector.reset();
     }
 
     pub fn prepare_block(&mut self, vals: &ProcessingValues) {
@@ -457,6 +579,7 @@ impl SpectralProcessor {
         self.right
             .crossover
             .set_frequencies(vals.low_freq, vals.high_freq);
+        self.linked_detector.apply_block(vals);
 
         self.left
             .set_routing(vals.solo, vals.bypass, self.sample_rate);
@@ -481,21 +604,78 @@ impl SpectralProcessor {
         r_in: f32,
         vals: &ProcessingValues,
     ) -> (f32, f32) {
-        let input_gain = self.input_gain_ramp.next();
-        let (wet_l, dry_l) =
-            self.left
-                .process_with_input_gain(l_in, vals, self.dc_coeff, input_gain);
-        let (wet_r, dry_r) =
-            self.right
-                .process_with_input_gain(r_in, vals, self.dc_coeff, input_gain);
+        // Unknown mode values behave like independent mode.
+        let stereo_mode = if vals.stereo_mode <= 2 {
+            vals.stereo_mode
+        } else {
+            0
+        };
+        match stereo_mode {
+            0 => {
+                let input_gain = self.input_gain_ramp.next();
+                let (wet_l, dry_l) =
+                    self.left
+                        .process_with_input_gain(l_in, vals, self.dc_coeff, input_gain);
+                let (wet_r, dry_r) =
+                    self.right
+                        .process_with_input_gain(r_in, vals, self.dc_coeff, input_gain);
 
-        // Output Gain (shared ramp): one step per stereo frame for both channels.
-        let output_gain = self.output_gain_ramp.next();
+                // Output Gain (shared ramp): one step per stereo frame for both channels.
+                let output_gain = self.output_gain_ramp.next();
 
-        (
-            finalize_sample(wet_l, dry_l, vals, output_gain),
-            finalize_sample(wet_r, dry_r, vals, output_gain),
-        )
+                (
+                    finalize_sample(wet_l, dry_l, vals, output_gain),
+                    finalize_sample(wet_r, dry_r, vals, output_gain),
+                )
+            }
+            1 => {
+                let input_gain = self.input_gain_ramp.next();
+                let left_dry = self
+                    .left
+                    .preprocess_input(l_in, vals, self.dc_coeff, input_gain);
+                let right_dry = self
+                    .right
+                    .preprocess_input(r_in, vals, self.dc_coeff, input_gain);
+                let mid_dry = finite_or_zero(0.5 * (left_dry + right_dry));
+                let mid_envs = self.linked_detector.process(mid_dry);
+                let (wet_l, dry_l) = self.left.process_preprocessed(
+                    left_dry,
+                    vals,
+                    Some(mid_envs),
+                    vals.stereo_link,
+                );
+                let (wet_r, dry_r) = self.right.process_preprocessed(
+                    right_dry,
+                    vals,
+                    Some(mid_envs),
+                    vals.stereo_link,
+                );
+                let output_gain = self.output_gain_ramp.next();
+                (
+                    finalize_sample(wet_l, dry_l, vals, output_gain),
+                    finalize_sample(wet_r, dry_r, vals, output_gain),
+                )
+            }
+            _ => {
+                let input_gain = self.input_gain_ramp.next();
+                let (mid_in, side_in) = encode_mid_side(l_in, r_in);
+                let (wet_m, dry_m) =
+                    self.left
+                        .process_with_input_gain(mid_in, vals, self.dc_coeff, input_gain);
+                let (wet_s, dry_s) =
+                    self.right
+                        .process_with_input_gain(side_in, vals, self.dc_coeff, input_gain);
+                // Decode before the per-channel finalizer so Mix/Delta/Gain/Clip run on
+                // the decoded L/R axis and the safety clamp stays meaningful.
+                let (wet_l, wet_r) = decode_mid_side(wet_m, wet_s);
+                let (dry_l, dry_r) = decode_mid_side(dry_m, dry_s);
+                let output_gain = self.output_gain_ramp.next();
+                (
+                    finalize_sample(wet_l, dry_l, vals, output_gain),
+                    finalize_sample(wet_r, dry_r, vals, output_gain),
+                )
+            }
+        }
     }
 
     pub fn process_mono_sample(&mut self, input: f32, vals: &ProcessingValues) -> f32 {
@@ -507,6 +687,18 @@ impl SpectralProcessor {
         let output_gain = self.output_gain_ramp.next();
         finalize_sample(wet, dry, vals, output_gain)
     }
+}
+
+/// Mid/side encode used by stereo mode 2: `M = (L + R)/2`, `S = (L - R)/2`.
+#[inline]
+fn encode_mid_side(left: f32, right: f32) -> (f32, f32) {
+    (0.5 * (left + right), 0.5 * (left - right))
+}
+
+/// Mid/side decode: `L = M + S`, `R = M - S`.
+#[inline]
+fn decode_mid_side(mid: f32, side: f32) -> (f32, f32) {
+    (mid + side, mid - side)
 }
 
 /// Final per-sample output stage shared by the mono and stereo paths: Delta/Mix
@@ -684,6 +876,8 @@ mod tests {
             env_time_scale: 1.0,
             env_slow_scale: 1.0,
             env_curve: 0.0,
+            stereo_mode: 0,
+            stereo_link: 0.0,
             web_mode: false,
             delta: false,
             safety_clip: false,
@@ -970,6 +1164,50 @@ mod tests {
         // headroom for the crossover and the 15 ms fade, but reject a hard step.
         assert!(max_delta < 0.02, "max sample-to-sample delta {max_delta}");
         assert_eq!(processor.band_gate, [0.0, 1.0, 0.0]);
+    }
+
+    #[test]
+    fn mid_side_encode_decode_round_trips_within_one_ulp() {
+        fn ordered(bits: u32) -> u32 {
+            if bits & 0x8000_0000 != 0 {
+                !bits
+            } else {
+                bits | 0x8000_0000
+            }
+        }
+        fn ulp_distance(a: f32, b: f32) -> u32 {
+            ordered(a.to_bits()).abs_diff(ordered(b.to_bits()))
+        }
+
+        let mut state = 0x1234_5678_u32;
+        for _ in 0..10_000 {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let scale = |bits: u32| ((bits >> 8) as f32 / 8_388_608.0) - 1.0;
+            let left = scale(state);
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            let right = scale(state);
+
+            let (mid, side) = encode_mid_side(left, right);
+            let (decoded_left, decoded_right) = decode_mid_side(mid, side);
+            assert!(
+                ulp_distance(decoded_left, left) <= 1,
+                "L round-trip {left} -> {decoded_left} exceeded 1 ulp"
+            );
+            assert!(
+                ulp_distance(decoded_right, right) <= 1,
+                "R round-trip {right} -> {decoded_right} exceeded 1 ulp"
+            );
+        }
+
+        // L == R encodes to exact zero side; M == 0 with S == R decodes back to (-R, R).
+        for value in [0.0_f32, 0.25, -0.5, 1.0, -1.0] {
+            let (mid, side) = encode_mid_side(value, value);
+            assert_eq!(side, 0.0);
+            assert_eq!(decode_mid_side(mid, side), (value, value));
+            let (mid, side) = encode_mid_side(value, -value);
+            assert_eq!(mid, 0.0);
+            assert_eq!(decode_mid_side(mid, side), (value, -value));
+        }
     }
 
     #[test]

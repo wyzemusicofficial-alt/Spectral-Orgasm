@@ -2,14 +2,14 @@
 title: Preset System
 role: ui
 verification: verified
-verified_on: 2026-12-21
+verified_on: 2026-12-22
 sources: [src/presets/, src/gui/preset_bar.rs, src/gui/mod.rs]
 ---
 
 # Preset System
 
 Backend (`src/presets/`: `mod.rs`, `format.rs`, `manager.rs`) + UI (`PresetBarState`
-in `src/gui/preset_bar.rs`), verified 2026-12-21. File-based JSON presets — independent
+in `src/gui/preset_bar.rs`), verified 2026-12-22. File-based JSON presets — independent
 from host/session state saving.
 
 ## Format (verified)
@@ -19,27 +19,34 @@ from host/session state saving.
   "version": 1,
   "name": "My Preset",
   "description": null,
-  "params": { "low_freq": 200.0, "web_mode": false, … }   // all 54 param IDs
+  "params": { "low_freq": 200.0, "web_mode": false, "stereo_mode": 0, … }   // all 56 param IDs
 }
 ```
 
 - `PRESET_VERSION = 1`; loader **rejects files with a newer version**
   ("newer than supported" → error), older/newer unknown fields: serde ignores extras
-  (untagged `ParamValue::Float|Bool`).
+  (untagged `ParamValue`: `Int(i32)` listed **before** `Float(f32)` so whole-number JSON
+  values decode as `Int`, then `Float`, then `Bool`).
 - Keys are exactly the `#[id = …]` parameter IDs ([[Parameter Architecture]]) —
-  renaming a param ID silently orphans it from existing presets.
+  renaming a param ID silently orphans it from existing presets. `stereo_mode` is written as
+  a JSON integer (`0`/`1`/`2`); `stereo_link` is a float (0–100 %).
 - Pretty-printed (`to_string_pretty`) — human-editable and diffable.
-- `Preset::from_params` snapshots all 54 params; `Preset::apply` (P1, 2026-12-18) emits one
-  balanced `begin_set_parameter` / `set_parameter` / `end_set_parameter` for **all 54**
+- `Preset::from_params` snapshots all 56 params; `Preset::apply` (P1, 2026-12-18) emits one
+  balanced `begin_set_parameter` / `set_parameter` / `end_set_parameter` for **all 56**
   parameters: the declared factory default when a key is absent or has the wrong value type,
-  otherwise the preset value. This makes recall deterministic regardless of the host's prior
-  parameter state ([[ADR-0011 Phase 0 DSP Correctness Hardening]]).
+  otherwise the preset value. `apply_float` also accepts a `ParamValue::Int` (whole-number
+  floats from hand-edited/older JSON cast to `f32`); `apply_int` reads `ParamValue::Int` only.
+  This makes recall deterministic regardless of the host's prior parameter state
+  ([[ADR-0011 Phase 0 DSP Correctness Hardening]]).
 - The legacy `tests/fixtures/clean-v1.json` fixture has 41 keys and is unchanged; loading it
   restores the six solo/bypass bools, the four `clip_*` parameters (`clip_soft` false,
-  threshold/knee/ceiling 0.0) and the three `env_*` controls (`env_time_scale` 1.0,
-  `env_slow_scale` 1.0, `env_curve` 0.0) to their defaults via P1.
+  threshold/knee/ceiling 0.0), the three `env_*` controls (`env_time_scale` 1.0,
+  `env_slow_scale` 1.0, `env_curve` 0.0) and the two stereo controls (`stereo_mode` 0 =
+  Independent, `stereo_link` 0.0) to their defaults via P1.
 - `env_time_scale`, `env_slow_scale` and `env_curve` round-trip through JSON presets
-  (`env_shaping_settings_are_saved_and_round_trip`); `PRESET_VERSION` stays 1.
+  (`env_shaping_settings_are_saved_and_round_trip`); Phase 9 adds `stereo_mode`/`stereo_link`
+  round-trip coverage (integer mode, partial-preset overlay/reset); `PRESET_VERSION` stays 1
+  ([[ADR-0015 Stereo Detection Modes]]).
 
 ## Storage (verified)
 
@@ -112,8 +119,9 @@ Layout L→R: **dropdown (170 px)** → name field (140 px) → **SAVE (52)** �
 roundtrip, filename sanitization, Clean == factory defaults (param-by-param), the
 pre-hardening v1 fixture load/round-trip, Clean JSON roundtrip, seed-once/never-overwrite,
 solo/bypass flag persistence, clip settings JSON round-trip, env-shaping JSON round-trip +
-legacy reset, deterministic P1 recall of the legacy fixture (54 balanced gestures, including
-clip and env defaults), and partial-preset overlay/reset of omitted keys.
+legacy reset, stereo-mode/link JSON round-trip, deterministic P1 recall of the legacy fixture
+(56 balanced gestures, including clip, env and stereo defaults), and partial-preset
+overlay/reset of omitted keys.
 
 ## Related
 

@@ -226,7 +226,57 @@ impl TransientProcessor {
 
         let fast_env = self.fast_envelope.process(input);
         let slow_env = self.slow_envelope.process(input);
+        self.apply_detected_gain(input, fast_env, slow_env, attack_db, sustain_db)
+    }
 
+    /// Linked-detection variant of [`Self::process`]. The channel's own followers still
+    /// track `input`; the gain is computed from the blended envelopes
+    /// `(1 - link) * own + link * mid`. At `link == 0.0` this is bit-identical to
+    /// [`Self::process`].
+    #[inline]
+    pub fn process_linked(
+        &mut self,
+        input: f32,
+        mid_fast_env: f32,
+        mid_slow_env: f32,
+        link: f32,
+        attack_db: f32,
+        sustain_db: f32,
+    ) -> f32 {
+        if !input.is_finite() {
+            let _ = self.fast_envelope.process(0.0);
+            let _ = self.slow_envelope.process(0.0);
+            return 0.0;
+        }
+        if input.abs() < 1e-10 {
+            let _ = self.fast_envelope.process(0.0);
+            let _ = self.slow_envelope.process(0.0);
+            return input;
+        }
+
+        let own_fast = self.fast_envelope.process(input);
+        let own_slow = self.slow_envelope.process(input);
+        let (fast_env, slow_env) = if link == 0.0 {
+            (own_fast, own_slow)
+        } else {
+            let own_weight = 1.0 - link;
+            (
+                own_weight * own_fast + link * mid_fast_env,
+                own_weight * own_slow + link * mid_slow_env,
+            )
+        };
+        self.apply_detected_gain(input, fast_env, slow_env, attack_db, sustain_db)
+    }
+
+    #[inline]
+    fn apply_detected_gain(
+        &mut self,
+        input: f32,
+        fast_env: f32,
+        slow_env: f32,
+        attack_db: f32,
+        sustain_db: f32,
+    ) -> f32 {
         // Calculate transient detection
         // Difference between fast and slow envelopes indicates transient content
         let diff = (fast_env - slow_env).max(0.0);

@@ -140,6 +140,8 @@ fn bench_values(web_mode: bool) -> ProcessingValues {
         env_time_scale: 1.0,
         env_slow_scale: 1.0,
         env_curve: 0.0,
+        stereo_mode: 0,
+        stereo_link: 0.0,
         web_mode,
         delta: false,
         safety_clip: false,
@@ -180,7 +182,7 @@ fn benchmark_full_process(c: &mut Criterion) {
 /// toggling including the one-time comb buffer clear (D2). The measured path is
 /// the full per-sample `SpectralProcessor` stereo chain as in `benchmark_full_process`.
 fn benchmark_corrected_paths(c: &mut Criterion) {
-    let variants: [(&str, ProcessingValues); 5] = [
+    let variants: [(&str, ProcessingValues); 7] = [
         ("full_process_stereo_sample_mix50", {
             let mut vals = bench_values(false);
             vals.mix = 0.5;
@@ -206,6 +208,17 @@ fn benchmark_corrected_paths(c: &mut Criterion) {
             let mut vals = bench_values(false);
             vals.safety_clip = true;
             vals.clip = ClipParams::from_db(true, -18.0, 6.0, -3.0);
+            vals
+        }),
+        ("full_process_stereo_sample_linked_100", {
+            let mut vals = bench_values(false);
+            vals.stereo_mode = 1;
+            vals.stereo_link = 1.0;
+            vals
+        }),
+        ("full_process_stereo_sample_mid_side", {
+            let mut vals = bench_values(false);
+            vals.stereo_mode = 2;
             vals
         }),
     ];

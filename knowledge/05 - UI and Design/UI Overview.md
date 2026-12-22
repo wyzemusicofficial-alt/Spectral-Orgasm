@@ -2,7 +2,7 @@
 title: UI Overview
 role: ui
 verification: verified
-verified_on: 2026-12-21
+verified_on: 2026-12-22
 sources: [src/gui/mod.rs, src/gui/widgets/, src/gui/settings.rs, src/gui/preset_bar.rs, src/gui/scale_menu.rs, src/lib.rs, src/bin/preview.rs]
 ---
 
@@ -61,9 +61,11 @@ and [[GUI Architecture]] for host integration.
                        sliders each (Fast Atk/Fast Rel/Slow Atk/Slow Rel) - when envelope_open
 6.  accordion        - "WEB MODE CONTROLS" (teal): 3 columns LOW/MID/HIGH comb
                        Delay/Feedback/Mix sliders - only when web_open
-7.  accordion        - "ADVANCED" (cyan): row 1 SAFETY CLIP + DC BLOCKER toggles; row 2
-                       SOFT CLIP toggle + Threshold / Knee / Ceiling sliders (disabled and
-                       dimmed while SAFETY CLIP is off) - when open
+7.  accordion        - "ADVANCED" (cyan), 90 px body: row 1 SAFETY CLIP + DC BLOCKER toggles;
+                       row 2 SOFT CLIP toggle + Threshold / Knee / Ceiling sliders (disabled and
+                       dimmed while SAFETY CLIP is off); row 3 STEREO DETECTION segmented
+                       selector (INDEPENDENT / LINKED / MID/SIDE) + Link slider (disabled and
+                       dimmed unless mode is Linked) - when open
 8.  footer           - neon hairline rule + accent tick, then "DRAG TO ADJUST •
                        DOUBLE-CLICK TO RESET • SHIFT FOR FINE TUNE • DRAG CORNER TO
                        SCALE" + "v0.1.0"
@@ -110,7 +112,11 @@ painter clip cannot halve the border.
   1 % normalized (Shift 10 %), Home/End jump to the range ends, and an arrow-key focus
   lock filter keeps those keys from moving focus to a neighbour. Toggles and accordion
   headers take focus by Tab or click, activate with Space/Enter, and paint a focus
-  outline ([[ADR-0014 Global Envelope Shaping]]).
+  outline ([[ADR-0014 Global Envelope Shaping]]). The stereo-mode `segmented` selector
+  behaves the same way: pointer click selects a segment and focuses it, Arrow keys step
+  ±1 clamped, Home/End jump to the ends and the arrow focus-lock filter keeps those keys
+  on the selector; the Link slider is dimmed and pointer-disabled unless mode is Linked
+  ([[ADR-0015 Stereo Detection Modes]]).
 
 ## Known UI constraints (verified)
 
@@ -122,10 +128,16 @@ painter clip cannot halve the border.
   the **ENVELOPE SHAPING** accordion between the rack and Web Mode Controls (Phase 8). The
   accordion header adds 30 px when closed; existing controls above the insertion point keep
   their positions and the ScrollArea absorbs overflow below the 820 px default height.
+- The **ADVANCED** body is 90 px tall (64 px before Phase 9): row 3 (STEREO DETECTION
+  selector + Link slider) sits 64 px below the body top; rows 1-2 keep their exact
+  positions. At the default 1180×820 window the extra 26 px pushes row 3 below the fold;
+  the page ScrollArea scrolls to it without clipping. 150 % layout of row 3 is
+  **UNVERIFIED** (preview check recorded only at 100 %; see `MANUAL_TESTS.md`).
 - No dark/light toggle - theme constants only.
 - Painted controls have an instant pointer-down state (no animation); disabled buttons
-  (e.g. DELETE with no selection) and the Advanced row-2 clip controls while SAFETY CLIP is
-  off are dimmed and ignore pointer hover/press/click (`enabled: bool` on `toggle_in` and
+  (e.g. DELETE with no selection), the Advanced row-2 clip controls while SAFETY CLIP is
+  off, and the row-3 Link slider while the stereo mode is not Linked are dimmed and ignore
+  pointer hover/press/click (`enabled: bool` on `toggle_in`, `segmented` and
   `SliderConfig`, `Sense::hover()`).
 - Long preset names are ellipsized inside the 170 px dropdown/list field, and the preset
   name `TextEdit` scrolls/clips within its own rect. At 200 % the **solid** scroll bar

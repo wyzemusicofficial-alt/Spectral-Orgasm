@@ -105,6 +105,23 @@ neon restyle.
   `MANUAL_TESTS.md` updated for 54 params, 95 passing tests, 15 bench cases, 1000 golden
   cases, pointer-click focus/keyboard widgets and bundle `2026-12-22T04:47:27Z`.
 
+**2026-12-22 (branch `gui-neon`, remediation Phase 9):**
+
+- `docs/overview/REMEDIATION_PLAN.md` Phase 9 lists "`src/params.rs` (3 additive IDs)" — a
+  typo that would imply 57 params. The proposal 05 §3 table and `docs/NEXT_MEGAPROMPT.md`
+  both specify **two** additive parameters (54 → 56: `stereo_mode`, `stereo_link`); the
+  implementation ships two and no third parameter was invented. The plan text is left as
+  written (historical record).
+- `docs/proposals/05-stereo-mid-side.md` marked implemented with §9 notes; the old line
+  references in §§1–4 are historical (written against the 41-param tree).
+- [[Project Status]], [[Current Priorities]], [[Benchmarks]], [[Testing Overview]],
+  [[Feature Inventory]], [[Known Bugs and Technical Debt]], `PROGRESS.md`, `docs/bench_after.md`,
+  `MANUAL_TESTS.md` and `Logs.MD` updated for 56 params, 103 passing tests, 17 bench cases,
+  1080 golden cases and bundle `2026-12-22T08:00:33Z`.
+- `docs/bench_after.md` and `Logs.MD` now carry Phase 9 entries; earlier remediation phases
+  1–8 were recorded in [[Project Status]]/[[Current Priorities]] but not appended there by
+  their sessions (historical omission, no code impact).
+
 ## Policy (see [[Vault Conventions]])
 
 - Never copy a claim from files 1–5, 7–11 into new docs without checking `src/` first.

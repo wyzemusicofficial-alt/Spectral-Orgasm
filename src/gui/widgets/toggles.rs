@@ -2,9 +2,9 @@
 //
 // On/off toggle buttons and the accordion disclosure header.
 
-use egui::{Color32, CornerRadius, Id, Rect, Sense, Ui, Vec2};
+use egui::{Color32, CornerRadius, Id, Pos2, Rect, Sense, Ui, Vec2};
 use nice_plug::context::gui::ParamSetter;
-use nice_plug::prelude::BoolParam;
+use nice_plug::prelude::{BoolParam, IntParam};
 
 use super::super::theme as th;
 
@@ -218,6 +218,154 @@ pub fn toggle_in(
     );
 }
 
+/// Segmented integer selector (used for the three stereo detection modes).
+/// Click a segment or use the arrow keys / Home / End while focused.
+#[allow(clippy::too_many_arguments)]
+pub fn segmented(
+    ui: &Ui,
+    rect: Rect,
+    id: Id,
+    labels: &[&str],
+    param: &IntParam,
+    setter: &ParamSetter,
+    accent: Color32,
+    enabled: bool,
+) {
+    let count = labels.len().max(1) as i32;
+    let current = param.value().clamp(0, count - 1);
+    let response = ui.interact(
+        rect,
+        id,
+        if enabled {
+            Sense::click()
+        } else {
+            Sense::hover()
+        },
+    );
+    if enabled && (response.is_pointer_button_down_on() || response.clicked()) {
+        response.request_focus();
+    }
+
+    let mut selected = current;
+    if enabled {
+        if response.clicked() {
+            if let Some(pos) = response.interact_pointer_pos() {
+                let t = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 0.999_9);
+                selected = (t * count as f32) as i32;
+            }
+        }
+        if response.has_focus() {
+            ui.memory_mut(|m| {
+                m.set_focus_lock_filter(
+                    response.id,
+                    egui::EventFilter {
+                        horizontal_arrows: true,
+                        vertical_arrows: true,
+                        ..Default::default()
+                    },
+                );
+            });
+            let key_selected = ui.input(|i| {
+                if i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::ArrowDown) {
+                    Some((current - 1).max(0))
+                } else if i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::ArrowUp)
+                {
+                    Some((current + 1).min(count - 1))
+                } else if i.key_pressed(egui::Key::Home) {
+                    Some(0)
+                } else if i.key_pressed(egui::Key::End) {
+                    Some(count - 1)
+                } else {
+                    None
+                }
+            });
+            if let Some(key_selection) = key_selected {
+                selected = key_selection;
+            }
+        }
+    }
+    if enabled && selected != current {
+        setter.begin_set_parameter(param);
+        setter.set_parameter(param, selected);
+        setter.end_set_parameter(param);
+    }
+
+    let painter = ui.painter_at(rect);
+    if enabled && response.has_focus() {
+        paint_focus_ring(&painter, rect.expand(2.0), accent);
+    }
+    let hot = enabled && response.hovered();
+    painter.rect_filled(
+        rect,
+        CornerRadius::same(th::HUD_RADIUS),
+        if enabled {
+            th::TOGGLE_OFF
+        } else {
+            th::BG_PANEL
+        },
+    );
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(th::HUD_RADIUS),
+        egui::Stroke::new(
+            1.0,
+            if !enabled {
+                th::BORDER_DIVIDER
+            } else if hot {
+                accent.linear_multiply(0.75)
+            } else {
+                th::NEON_BORDER
+            },
+        ),
+        egui::StrokeKind::Inside,
+    );
+
+    let seg_w = rect.width() / count as f32;
+    for (i, label) in labels.iter().enumerate() {
+        let seg = Rect::from_min_max(
+            Pos2::new(rect.left() + i as f32 * seg_w, rect.top()),
+            Pos2::new(rect.left() + (i + 1) as f32 * seg_w, rect.bottom()),
+        );
+        let active = i as i32 == current;
+        if active && enabled {
+            painter.rect_filled(
+                seg.shrink(2.0),
+                CornerRadius::same(th::HUD_RADIUS),
+                accent.linear_multiply(if response.is_pointer_button_down_on() {
+                    0.34
+                } else {
+                    0.22
+                }),
+            );
+        }
+        if i > 0 {
+            painter.line_segment(
+                [
+                    Pos2::new(seg.left(), rect.top() + 5.0),
+                    Pos2::new(seg.left(), rect.bottom() - 5.0),
+                ],
+                egui::Stroke::new(1.0, th::BORDER_DIVIDER),
+            );
+        }
+        th::paint_text(
+            ui,
+            &painter,
+            seg.center(),
+            egui::Align2::CENTER_CENTER,
+            egui::RichText::new(*label)
+                .size(th::FONT_SMALL)
+                .strong()
+                .color(if !enabled {
+                    th::TEXT_DIM
+                } else if active {
+                    accent
+                } else {
+                    th::TEXT_MUTED
+                }),
+        );
+    }
+}
+
 // ── Accordion header ──────────────────────────────────────────────────────────
 
 /// Height of an accordion disclosure row.
@@ -401,6 +549,75 @@ mod tests {
         ctx.memory_mut(|m| m.request_focus(header_id));
         run_key_frame(&ctx, vec![space_event()], |ui| panel(ui));
         assert!(open, "Space should open the focused accordion header");
+    }
+
+    #[test]
+    fn segmented_selects_by_click_and_arrow_keys() {
+        use super::segmented;
+        use nice_plug::prelude::{IntParam, IntRange};
+
+        let ctx = egui::Context::default();
+        let host = GuiContext::new(Arc::new(TestHost));
+        let param = IntParam::new("Mode", 0, IntRange::Linear { min: 0, max: 2 });
+        let id = Id::new("segmented-under-test");
+        let rect = Rect::from_min_size(Pos2::new(10.0, 10.0), Vec2::new(240.0, 24.0));
+        let labels = ["INDEPENDENT", "LINKED", "MID/SIDE"];
+
+        let panel = |ui: &mut egui::Ui| {
+            let setter = host.param_setter();
+            segmented(ui, rect, id, &labels, &param, &setter, th::ACCENT, true);
+        };
+
+        run_frame(&ctx, vec![], 10.0, |ui| panel(ui));
+
+        // Click the middle third: selects Linked (1) and takes focus.
+        let link_pos = Pos2::new(rect.left() + rect.width() * 0.5, rect.center().y);
+        run_frame(
+            &ctx,
+            vec![
+                Event::PointerMoved(link_pos),
+                button_event(link_pos, egui::PointerButton::Primary, true),
+            ],
+            10.1,
+            |ui| panel(ui),
+        );
+        assert!(ctx.memory(|m| m.has_focus(id)));
+        run_frame(
+            &ctx,
+            vec![button_event(link_pos, egui::PointerButton::Primary, false)],
+            10.12,
+            |ui| panel(ui),
+        );
+        assert_eq!(
+            param.value(),
+            1,
+            "clicking the middle segment selects Linked"
+        );
+
+        // ArrowRight moves to Mid/Side; End stays clamped at the last option.
+        let arrow = |key| Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        run_frame(&ctx, vec![arrow(egui::Key::ArrowRight)], 11.0, |ui| {
+            panel(ui)
+        });
+        assert_eq!(param.value(), 2);
+        run_frame(&ctx, vec![arrow(egui::Key::ArrowRight)], 12.0, |ui| {
+            panel(ui)
+        });
+        assert_eq!(param.value(), 2, "selection must clamp at Mid/Side");
+
+        // Home jumps back to Independent.
+        run_frame(&ctx, vec![arrow(egui::Key::Home)], 13.0, |ui| panel(ui));
+        assert_eq!(param.value(), 0);
+        run_frame(&ctx, vec![arrow(egui::Key::ArrowLeft)], 14.0, |ui| {
+            panel(ui)
+        });
+        assert_eq!(param.value(), 0, "selection must clamp at Independent");
     }
 
     #[test]

@@ -2,14 +2,14 @@
 title: ADR Index
 role: decisions
 verification: verified
-verified_on: 2026-12-21
+verified_on: 2026-12-22
 ---
 
 # Architecture Decision Record Index
 
 Decisions that shaped the codebase. Statuses: `accepted` (in force) · `superseded`
-(replaced — kept for history) · `proposed` (not decided). New ADRs go in this folder
-using [[Architecture Decision Record]] (next number = 0015).
+(replaced - kept for history) · `proposed` (not decided). New ADRs go in this folder
+using [[Architecture Decision Record]] (next number = 0016).
 
 | ADR | Decision | Status | Date |
 |---|---|---|---|
@@ -27,6 +27,7 @@ using [[Architecture Decision Record]] (next number = 0015).
 | [[ADR-0012 O(1) Comb History Invalidation]] | Comb valid-length counter replaces full-buffer clear after Web fade-out | accepted | 2026-12-19 |
 | [[ADR-0013 Soft Clip Limiter Stage]] | Opt-in memoryless soft-knee safety clip (`clip_soft`/threshold/knee/ceiling) behind `safety_clip`; defaults bit-identical | accepted | 2026-12-21 |
 | [[ADR-0014 Global Envelope Shaping]] | Additive global time/slow scales + follower curve; ENVELOPE SHAPING accordion exposes them and the 12 multipliers; defaults bit-identical | accepted | 2026-12-21 |
+| [[ADR-0015 Stereo Detection Modes]] | `stereo_mode` as `IntParam` (independent/linked/mid-side) + `stereo_link` 0-100 %; shared mid detector; M/S encode/decode; defaults bit-identical | accepted | 2026-12-22 |
 
 > [!note] Provenance
 > These ADRs were written **retroactively** during the 2026-11-10 vault establishment,
