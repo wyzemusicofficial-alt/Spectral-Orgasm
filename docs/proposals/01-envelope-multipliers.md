@@ -1,10 +1,15 @@
-# Proposal 01 — Global envelope shaping on top of the per-band multipliers
+# Proposal 01 - Global envelope shaping on top of the per-band multipliers
 
-**Status: proposal, not implemented.** Additive parameters and DSP changes for the envelope-timing
-layer. No existing ID, range, default or behaviour changes. The 12 per-band multipliers already
-shipped; what is missing is a macro layer over them: no single control scales *all* follower times
-while preserving the attack:release ratio and per-band character, no cross-band fast/slow control,
-and no way to change the follower's response law.
+Status: **implemented** (2026-12-21/22, branch `gui-neon`; 51 → 54 parameters: 43 float +
+11 bool; defaults `env_time_scale` 1.0 / `env_slow_scale` 1.0 / `env_curve` 0.0 keep every
+pre-existing golden hash bit-identical; the 12 multipliers are exposed in the editor's
+ENVELOPE SHAPING accordion; see [[ADR-0014 Global Envelope Shaping]]). The line references
+and counts below are the original proposal text. Additive parameters and DSP changes for
+the envelope-timing layer. No existing ID, range, default or behaviour changes. The 12
+per-band multipliers already shipped; what was missing was a macro layer over them: no
+single control scaling *all* follower times while preserving the attack:release ratio and
+per-band character, no cross-band fast/slow control, and no way to change the follower's
+response law.
 
 ## 1. Problem
 

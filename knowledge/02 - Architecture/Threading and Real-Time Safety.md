@@ -70,7 +70,14 @@ shared with the audio thread.
   memoryless with no tables/logs/`powf` per sample; no locks or heap paths added.
   `tests/rt_alloc.rs` exercises the soft path (including alternating clip configs).
 - **Preset apply** (`Preset::apply`, P1) runs on the GUI host callback thread, not on the
-  audio thread; it emits 51 balanced `ParamSetter` begin/set/end calls through host atomics.
+  audio thread; it emits 54 balanced `ParamSetter` begin/set/end calls through host atomics.
+- **Phase 8 global envelope shaping (2026-12-21, [[ADR-0014 Global Envelope Shaping]]):**
+  `env_time_scale`, `env_slow_scale` and `env_curve` are snapshotted once per block (no
+  declared smoothers; `process()` never steps one). `env_times` returns a stack `[f32; 4]`,
+  and each follower derives its effective pole coefficients once per block in
+  `update_coeffs`/`set_curve`. The per-sample `process` keeps the original single one-pole
+  expression with no branch or added arithmetic (no `exp`/`powf`, no allocations/locks).
+  `tests/rt_alloc.rs` sweeps the three values including `env_curve` 0.0/1.0.
 
 ## Cross-thread data map (verified)
 
@@ -114,7 +121,10 @@ gate (see [[Testing Overview]]).
    not while processing.
 4. Keep parameter smoothing (`SmoothingStyle` or a per-sample ramp like `GainRamp` /
    the 15 ms routing gate / 10 ms Web fade) on any new continuous parameter that the
-   DSP reads per sample/block.
+   DSP reads per sample/block. Deliberately block-quantised controls such as the three
+   envelope-shaping parameters (`env_time_scale`, `env_slow_scale`, `env_curve`) declare
+   no smoother because `process()` reads `.value()` once per block and never steps one
+   ([[ADR-0014 Global Envelope Shaping]]).
 5. If in doubt, see [[Audio Signal Flow]] for exactly which functions run per block vs.
    per sample.
 

@@ -79,6 +79,12 @@ pub fn slider(
         },
     );
 
+    // Take keyboard focus on pointer press so arrows/Home/End work immediately after a
+    // click or drag, not only after Tab. egui 0.36 does not focus custom widgets on click.
+    if config.enabled && (response.is_pointer_button_down_on() || response.clicked()) {
+        response.request_focus();
+    }
+
     if config.enabled {
         if response.double_clicked() {
             reset_to_default(setter, config.param);
@@ -90,7 +96,56 @@ pub fn slider(
         }
     }
 
+    // Keyboard adjustment when focused (Tab reaches the slider through `Sense::FOCUSABLE`).
+    // Arrows step 1 % (Shift: 10 %); Home/End jump to the range ends.
+    if config.enabled && response.has_focus() {
+        // Claim the arrow keys so egui's directional focus navigation does not move focus
+        // to a neighbouring control while the user is adjusting this slider.
+        ui.memory_mut(|m| {
+            m.set_focus_lock_filter(
+                response.id,
+                egui::EventFilter {
+                    horizontal_arrows: true,
+                    vertical_arrows: true,
+                    ..Default::default()
+                },
+            );
+        });
+        let current = config.param.range().normalize(config.param.value());
+        let step = if ui.input(|i| i.modifiers.shift) {
+            0.1
+        } else {
+            0.01
+        };
+        let target = ui.input(|i| {
+            if i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::ArrowUp) {
+                Some((current + step).clamp(0.0, 1.0))
+            } else if i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::ArrowDown) {
+                Some((current - step).clamp(0.0, 1.0))
+            } else if i.key_pressed(egui::Key::Home) {
+                Some(0.0)
+            } else if i.key_pressed(egui::Key::End) {
+                Some(1.0)
+            } else {
+                None
+            }
+        });
+        if let Some(t) = target {
+            set_normalized(setter, config.param, t);
+        }
+    }
+
     let norm = config.param.range().normalize(config.param.value());
+
+    // Visible focus outline for keyboard users.
+    if config.enabled && response.has_focus() {
+        painter.rect_stroke(
+            track.expand(3.0),
+            CornerRadius::same(th::HUD_RADIUS),
+            egui::Stroke::new(1.0, accent),
+            egui::StrokeKind::Inside,
+        );
+    }
 
     let pressed = config.enabled && response.is_pointer_button_down_on();
 
@@ -474,6 +529,147 @@ mod tests {
             (param.value() - 0.5).abs() < 1e-4,
             "double-click should reset the slider to its default, got {}",
             param.value()
+        );
+    }
+
+    fn key_event(key: egui::Key) -> Event {
+        Event::Key {
+            key,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        }
+    }
+
+    #[test]
+    fn slider_keyboard_adjusts_when_focused() {
+        let (ctx, host, param) = setup_slider();
+        ctx.memory_mut(|m| m.request_focus(Id::new("test-slider")));
+
+        run_slider_frame(
+            &ctx,
+            &host,
+            &param,
+            false,
+            vec![key_event(egui::Key::ArrowRight)],
+            10.1,
+        );
+        assert!(
+            (param.value() - 0.91).abs() < 1e-3,
+            "ArrowRight should raise by 1 %, got {}",
+            param.value()
+        );
+        run_slider_frame(
+            &ctx,
+            &host,
+            &param,
+            false,
+            vec![key_event(egui::Key::ArrowLeft)],
+            10.2,
+        );
+        assert!(
+            (param.value() - 0.9).abs() < 1e-3,
+            "ArrowLeft should lower by 1 %, got {}",
+            param.value()
+        );
+        run_slider_frame(
+            &ctx,
+            &host,
+            &param,
+            false,
+            vec![key_event(egui::Key::Home)],
+            10.3,
+        );
+        assert_eq!(param.value(), 0.0);
+    }
+
+    #[test]
+    fn slider_click_focuses_and_arrow_keys_adjust() {
+        let (ctx, host, param) = setup_slider();
+        let pos = Pos2::new(slider_track_x(0.25), slider_row_rect().center().y);
+
+        slider_click(&ctx, &host, &param, pos, 10.016);
+
+        assert!(
+            ctx.memory(|m| m.has_focus(Id::new("test-slider"))),
+            "clicking the slider should give it keyboard focus"
+        );
+        assert!(
+            (param.value() - 0.25).abs() < 1e-3,
+            "click should still jump to pointer, got {}",
+            param.value()
+        );
+
+        run_slider_frame(
+            &ctx,
+            &host,
+            &param,
+            false,
+            vec![key_event(egui::Key::ArrowRight)],
+            10.2,
+        );
+        assert!(
+            (param.value() - 0.26).abs() < 1e-3,
+            "ArrowRight after click should raise by 1 %, got {}",
+            param.value()
+        );
+    }
+
+    #[test]
+    fn slider_arrows_keep_focus_among_neighbors() {
+        let ctx = egui::Context::default();
+        let host = GuiContext::new(Arc::new(TestHost));
+        let a = FloatParam::new("A", 0.5, FloatRange::Linear { min: 0.0, max: 1.0 });
+        let b = FloatParam::new("B", 0.5, FloatRange::Linear { min: 0.0, max: 1.0 });
+        let id_a = Id::new("slider-a");
+        let id_b = Id::new("slider-b");
+        let row_a = Rect::from_min_size(Pos2::new(10.0, 100.0), Vec2::new(360.0, 22.0));
+        let row_b = Rect::from_min_size(Pos2::new(400.0, 100.0), Vec2::new(360.0, 22.0));
+
+        let frame = |events: Vec<Event>, time: f64| {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::splat(800.0))),
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                let setter = host.param_setter();
+                for (row, id, param) in [(row_a, id_a, &a), (row_b, id_b, &b)] {
+                    let config = SliderConfig {
+                        label: "Test",
+                        label_w: SLIDER_LABEL_W,
+                        param,
+                        track_w: SLIDER_TRACK_W,
+                        badge_w: SLIDER_BADGE_W,
+                        gain_db: false,
+                        enabled: true,
+                    };
+                    slider(ui, row, id, &config, &setter, Color32::WHITE);
+                }
+            });
+            out.textures_delta.clear();
+        };
+
+        frame(vec![], 10.0);
+        ctx.memory_mut(|m| m.request_focus(id_a));
+        // Register the focus lock filter while the slider is focused.
+        frame(vec![], 10.1);
+        frame(vec![key_event(egui::Key::ArrowRight)], 10.2);
+
+        assert!(
+            (a.value() - 0.51).abs() < 1e-3,
+            "focused slider should adjust by 1 %, got {}",
+            a.value()
+        );
+        assert!(
+            ctx.memory(|m| m.has_focus(id_a)),
+            "arrow keys must not move focus to the neighbouring slider"
+        );
+        assert!(
+            (b.value() - 0.5).abs() < 1e-4,
+            "neighbouring slider must not change"
         );
     }
 

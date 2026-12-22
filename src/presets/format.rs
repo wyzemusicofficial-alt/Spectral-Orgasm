@@ -97,6 +97,9 @@ impl Preset {
         add_float!("clip_threshold", params.clip_threshold);
         add_float!("clip_knee", params.clip_knee);
         add_float!("clip_ceiling", params.clip_ceiling);
+        add_float!("env_time_scale", params.env_time_scale);
+        add_float!("env_slow_scale", params.env_slow_scale);
+        add_float!("env_curve", params.env_curve);
 
         // All bool params
         add_bool!("web_mode", params.web_mode);
@@ -135,7 +138,7 @@ impl Preset {
     /// Apply this preset to the given parameters using a ParamSetter.
     ///
     /// Every declared parameter is restored to its factory default first, then any
-    /// key present in the preset with the matching type is overlaid. Each of the 51
+    /// key present in the preset with the matching type is overlaid. Each of the 54
     /// parameters receives exactly one balanced begin/set/end gesture, so the result
     /// depends only on the preset contents and the declared defaults (never on the
     /// session state before the load).
@@ -207,6 +210,9 @@ impl Preset {
         apply_float!("clip_threshold", clip_threshold);
         apply_float!("clip_knee", clip_knee);
         apply_float!("clip_ceiling", clip_ceiling);
+        apply_float!("env_time_scale", env_time_scale);
+        apply_float!("env_slow_scale", env_slow_scale);
+        apply_float!("env_curve", env_curve);
 
         // All bool params
         apply_bool!("web_mode", web_mode);
@@ -406,6 +412,21 @@ mod tests {
                 "`{id}` must default for old presets"
             );
         }
+        for (id, default) in [
+            ("env_time_scale", ParamValue::Float(1.0)),
+            ("env_slow_scale", ParamValue::Float(1.0)),
+            ("env_curve", ParamValue::Float(0.0)),
+        ] {
+            assert!(
+                !fixture.params.contains_key(id),
+                "v1 fixture must not contain `{id}`"
+            );
+            assert_eq!(
+                defaults.get(id),
+                Some(&default),
+                "`{id}` must default for old presets"
+            );
+        }
 
         let original: serde_json::Value =
             serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
@@ -519,7 +540,7 @@ mod tests {
         let defaults = SpectralOrgasmParams::default();
         let actual = params.param_map();
         let expected = defaults.param_map();
-        assert_eq!(actual.len(), 51);
+        assert_eq!(actual.len(), 54);
         for ((id, ptr, _), (default_id, default_ptr, _)) in actual.iter().zip(&expected) {
             assert_eq!(id, default_id);
             // SAFETY: the parameter structs outlive their pointers here.
@@ -564,7 +585,7 @@ mod tests {
             let (begins, sets, ends) = apply_preset(&fixture, &params);
             assert_eq!(
                 (begins, sets, ends),
-                (51, 51, 51),
+                (54, 54, 54),
                 "every parameter must get one balanced set gesture"
             );
             assert!(!get_flag(&params, id), "`{id}` survived the old preset");
@@ -756,6 +777,57 @@ mod tests {
         assert_eq!(params.clip_threshold.value(), -6.0);
         assert_eq!(params.clip_knee.value(), 6.0);
         assert_eq!(params.clip_ceiling.value(), -1.0);
+    }
+
+    #[test]
+    fn env_shaping_settings_are_saved_and_round_trip() {
+        let params = SpectralOrgasmParams::default();
+        let mut preset = Preset::from_params("Envelope".to_string(), &params);
+
+        assert_eq!(
+            preset.params.get("env_time_scale"),
+            Some(&ParamValue::Float(1.0))
+        );
+        assert_eq!(
+            preset.params.get("env_slow_scale"),
+            Some(&ParamValue::Float(1.0))
+        );
+        assert_eq!(
+            preset.params.get("env_curve"),
+            Some(&ParamValue::Float(0.0))
+        );
+
+        preset
+            .params
+            .insert("env_time_scale".to_string(), ParamValue::Float(0.5));
+        preset
+            .params
+            .insert("env_slow_scale".to_string(), ParamValue::Float(2.0));
+        preset
+            .params
+            .insert("env_curve".to_string(), ParamValue::Float(0.75));
+
+        let json = serde_json::to_string_pretty(&preset).unwrap();
+        let loaded: Preset = serde_json::from_str(&json).unwrap();
+
+        let params = SpectralOrgasmParams::default();
+        set_float(&params.env_time_scale, 1.5);
+        set_float(&params.env_slow_scale, 1.5);
+        set_float(&params.env_curve, 0.5);
+        let _ = apply_preset(&loaded, &params);
+        assert_eq!(params.env_time_scale.value(), 0.5);
+        assert_eq!(params.env_slow_scale.value(), 2.0);
+        assert_eq!(params.env_curve.value(), 0.75);
+
+        // An old preset without the three keys restores their defaults.
+        let mut legacy = Preset::from_params("Legacy".to_string(), &params);
+        legacy.params.remove("env_time_scale");
+        legacy.params.remove("env_slow_scale");
+        legacy.params.remove("env_curve");
+        let _ = apply_preset(&legacy, &params);
+        assert_eq!(params.env_time_scale.value(), 1.0);
+        assert_eq!(params.env_slow_scale.value(), 1.0);
+        assert_eq!(params.env_curve.value(), 0.0);
     }
 
     #[test]

@@ -9,7 +9,7 @@ sources: [src/params.rs, src/lib.rs, src/presets/, src/dsp/chain.rs, src/dsp/ban
 # Parameter Architecture
 
 All host parameters of `SpectralOrgasmParams` (`src/params.rs`, `#[derive(Params)]`),
-as verified 2026-12-21. **51 parameters total: 40 `FloatParam` + 11 `BoolParam`.**
+as verified 2026-12-21. **54 parameters total: 43 `FloatParam` + 11 `BoolParam`.**
 
 Conventions (verified):
 - **IDs** are snake_case strings (`#[id = "low_freq"]`) — stable identifiers used by host
@@ -19,7 +19,8 @@ Conventions (verified):
   frequency/time/delay/mult values (strictly-positive ranges). The smoother value is what
   `process()` reads via `FloatParam::value()`.
 - Helper builders at the bottom of `params.rs`: `db_param`, `gain_db_param`, `delay_param`,
-  `feedback_param`, `mix_percent_param`, `envelope_mult_param`, `clip_db_param`.
+  `feedback_param`, `mix_percent_param`, `envelope_mult_param`, `clip_db_param`,
+  `env_scale_param`, `env_curve_param`.
 
 ## Crossover (2 float)
 
@@ -53,8 +54,31 @@ Defaults: `*_fast_attack_mult` 1.0, `*_fast_release_mult` 1.0,
 `low_`, `mid_`, `high_`.
 
 IDs follow `{band}_{fast|slow}_{attack|release}_mult` (e.g. `low_fast_attack_mult`,
-`high_slow_release_mult`). **Host-visible but not shown in the GUI** — reachable through
-DAW automation/CC maps only.
+`high_slow_release_mult`). Exposed in the **ENVELOPE SHAPING** accordion as one column per
+band (`LOW BAND` / `MID BAND` / `HIGH BAND`), four rows each: Fast Atk, Fast Rel, Slow Atk,
+Slow Rel (closes U-4; [[ADR-0014 Global Envelope Shaping]]).
+
+## Global envelope shaping (3 float) - see ADR-0014
+
+| ID | Label | Default | Range | Smoothing | Unit |
+|---|---|---|---|---|---|
+| `env_time_scale` | Env Time Scale | 1.0 | 0.25-4.0, skew 0.5 | none (block snapshot) | x |
+| `env_slow_scale` | Env Slow Scale | 1.0 | 0.5-4.0, skew 0.5 | none (block snapshot) | x |
+| `env_curve` | Env Curve | 0.0 | 0.0-1.0, linear | none (block snapshot) | - |
+
+`env_time_scale` multiplies all four follower times per band, `env_slow_scale` only the slow
+attack/release times, and `env_curve` blends the follower law between exponential (`0.0`,
+bit-identical legacy) and linear slew (`1.0`). No smoother is declared on these three:
+`process()` reads `.value()` once per block and never steps a smoother (block-quantised).
+`env_times` (`src/dsp/chain.rs`) preserves the legacy multiplication order per product with
+the global scales appended last.
+
+**Extreme stacks are not capped** beyond the follower floors (`attack ≥ 0.01 ms`,
+`release ≥ 1.0 ms`): e.g. `release_time` 500 ms × slow multiplier 10 × `env_slow_scale` 4 ×
+`env_time_scale` 4 gives an 80 s slow-release time (the default 50 ms slow release with
+scale 4 × 4 is already 3.2 s). Either reduce the controls or keep extreme combinations out
+of live sessions; a single time now needs no automation arithmetic, but nothing rejects
+large products.
 
 ## Output (3 float)
 
@@ -132,6 +156,11 @@ snapshot once per block ([[ADR-0013 Soft Clip Limiter Stage]]).
   reads — no parameter is read per-sample from the atomics. The per-band parameters
   (attack/sustain/gain, four envelope multipliers, comb delay/feedback/mix) are grouped
   into `bands: [BandValues; 3]` (`src/dsp/band.rs`).
+- `env_time_scale`, `env_slow_scale` and `env_curve` are snapshotted once per block and
+  passed through `prepare_block` -> `ChannelProcessor::apply_block` -> `BandState::apply_block`.
+  `env_times` combines base times, multipliers and scales; `TransientProcessor::set_curve`
+  forwards the curve to both `EnvelopeFollower`s. At `1.0 / 1.0 / 0.0` the four products
+  are bit-identical to the old per-band math.
 - Gains/mix are converted to linear domain at snapshot time (`10^(dB/20)`, `% / 100`);
   the exact `-24 dB` minimum for In/Out maps to `0.0` (true mute).
 - Bool flags are read raw (they switch stages that are then applied per sample). The
@@ -146,13 +175,13 @@ snapshot once per block ([[ADR-0013 Soft Clip Limiter Stage]]).
 
 ## Preset serialization
 
-Every one of the 51 IDs is written into JSON presets (`Preset::from_params`) and applied
+Every one of the 54 IDs is written into JSON presets (`Preset::from_params`) and applied
 back by ID (`Preset::apply`). Under P1 (2026-12-18), `apply` first restores every declared
-factory default and then overlays typed keys present in the preset — so omitted keys never
+factory default and then overlays typed keys present in the preset - so omitted keys never
 retain stale host values and `PRESET_VERSION` stays 1. Old 41-key v1 presets restore the
-solo/bypass and `clip_*` defaults. The built-in **"Clean"** preset is generated from a
-fresh `SpectralOrgasmParams::default()` — so defaults documented here are what "Clean"
-restores.
+solo/bypass, `clip_*` and `env_*` defaults (`1.0 / 1.0 / 0.0`). The built-in **"Clean"**
+preset is generated from a fresh `SpectralOrgasmParams::default()` - so defaults documented
+here are what "Clean" restores.
 
 ## Related
 

@@ -127,6 +127,31 @@ and **150 %** (`ui.json` `{"scale": 1.5}`, 1770×1350 physical client; script re
       scrolls to it without clipping.
 - [ ] **UNVERIFIED (owner):** interactive FL Studio pass on the Phase 7 bundle (see §6c).
 
+## Envelope shaping GUI checks - preview harness (2026-12-22)
+
+**Not a DAW run.** Release `preview.exe` rebuilt after the Phase 8 focus fix; synthetic
+spectrum only, **100 %** scale, 1180×900 client. Script restored `ui.json` afterwards.
+
+- [x] PASS: The ENVELOPE SHAPING accordion is closed by default; clicking its header opens
+      row 1 (Time Scale / Slow Scale / Curve) and the 12 per-band multipliers grouped
+      LOW/MID/HIGH (Fast Atk / Fast Rel / Slow Atk / Slow Rel).
+- [x] PASS: Clicking the Time Scale track jumps to the pointer (`3.31`), paints the neon
+      focus ring around the track (verified on a 4× crop), and keeps focus: ArrowLeft ×2
+      steps to `3.25`, Home jumps to `0.25`, End to `4.00`; arrow keys adjust the focused
+      slider instead of moving focus to a neighbouring control.
+- [x] PASS: Clicking the Curve track jumps to `0.85`; clicking LOW Slow Atk jumps to `5.17`.
+- [x] PASS: Mouse-wheel scroll reaches the bottom multiplier row and footer; scrolling back
+      up restores the panel.
+- [x] PASS: Clicking the accordion header (while open) closes it and retains focus; Space
+      reopens it and a second Space closes it again (the script's `space_closed` /
+      `space_reopened` screenshots are inverted relative to the actual state).
+- [ ] **UNVERIFIED:** 150 % layout/focus ring for the new accordion (only 100 % exercised
+      in this run).
+- [ ] **UNVERIFIED (owner):** interactive FL Studio pass on the Phase 8 build — open and
+      adjust all 15 controls in VST3 and CLAP, audition global time/slow scaling and curve
+      character, confirm pointer-click + keyboard focus in the host window, save/reopen
+      presets, automate the 3 new params, and recall an old v1 preset.
+
 ## 1. Editor lifecycle (A1)
 
 - [x] PASS: Open the plugin in a host, close the editor, reopen it 3x. No panic, no blank window.

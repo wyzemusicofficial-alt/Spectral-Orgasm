@@ -34,13 +34,13 @@ spectral_orgasm/
 | Module | File(s) | Responsibility |
 |---|---|---|
 | crate root | `lib.rs` | `SpectralOrgasm` plugin impl: plugin metadata, I/O layouts, editor lifecycle, `process()` block loop, CLAP/VST3 export macros |
-| `params` | `params.rs` | `SpectralOrgasmParams` (`#[derive(Params)]`) - all 51 host parameters + range/smoother helpers |
+| `params` | `params.rs` | `SpectralOrgasmParams` (`#[derive(Params)]`) - all 54 host parameters + range/smoother helpers |
 | `dsp` | `dsp/mod.rs` | declares the six DSP modules below | |
 | `dsp::band` | `dsp/band.rs` | `BANDS`/`LOW`/`MID`/`HIGH`, `CombParams`, `BandValues` (per-band block snapshot), `BandState` (per-channel transient shaper + comb) |
 | `dsp::chain` | `dsp/chain.rs` | `SpectralProcessor` (L/R owner), `ChannelProcessor` (per-channel chain, `bands: [BandState; 3]`), `ProcessingValues` (per-block value snapshot; re-exports `BandValues`/`CombParams`), `ClipParams`, shared `finalize_sample` (`safety_clip_sample`) |
 | `dsp::crossover` | `dsp/crossover.rs` | `ThreeBandCrossover` — two `LinkwitzRileyFilter` stages |
 | `dsp::biquad` | `dsp/biquad.rs` | `BiquadCoeffs` (RBJ LP/HP), `BiquadFilter` (TDF-II), `LinkwitzRileyFilter` (LR4 cascade) |
-| `dsp::transientshaper` | `dsp/transientshaper.rs` | `EnvelopeFollower` (one-pole), `TransientProcessor` (fast/slow envelope → attack/sustain gain) |
+| `dsp::transientshaper` | `dsp/transientshaper.rs` | `EnvelopeFollower` (one-pole, optional linear-slew curve), `TransientProcessor` (fast/slow envelope → attack/sustain gain) |
 | `dsp::combfilter` | `dsp/combfilter.rs` | `CombFilter` — fixed 19 201-sample interpolated feedback delay line |
 | `spectrum` | `spectrum.rs` | `SpectrumAnalyzer` — GUI-thread FFT (realfft 2048, Hann) over the rtrb consumer |
 | `presets` | `presets/` (`mod.rs`, `format.rs`, `manager.rs`) | `Preset`/`PresetManager`/`SharedPresetManager` - JSON preset I/O, "Clean" seeding |

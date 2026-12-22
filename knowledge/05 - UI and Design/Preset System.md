@@ -19,7 +19,7 @@ from host/session state saving.
   "version": 1,
   "name": "My Preset",
   "description": null,
-  "params": { "low_freq": 200.0, "web_mode": false, … }   // all 51 param IDs
+  "params": { "low_freq": 200.0, "web_mode": false, … }   // all 54 param IDs
 }
 ```
 
@@ -29,14 +29,17 @@ from host/session state saving.
 - Keys are exactly the `#[id = …]` parameter IDs ([[Parameter Architecture]]) —
   renaming a param ID silently orphans it from existing presets.
 - Pretty-printed (`to_string_pretty`) — human-editable and diffable.
-- `Preset::from_params` snapshots all 51 params; `Preset::apply` (P1, 2026-12-18) emits one
-  balanced `begin_set_parameter` / `set_parameter` / `end_set_parameter` for **all 51**
+- `Preset::from_params` snapshots all 54 params; `Preset::apply` (P1, 2026-12-18) emits one
+  balanced `begin_set_parameter` / `set_parameter` / `end_set_parameter` for **all 54**
   parameters: the declared factory default when a key is absent or has the wrong value type,
   otherwise the preset value. This makes recall deterministic regardless of the host's prior
   parameter state ([[ADR-0011 Phase 0 DSP Correctness Hardening]]).
 - The legacy `tests/fixtures/clean-v1.json` fixture has 41 keys and is unchanged; loading it
-  restores the six solo/bypass bools and the four `clip_*` parameters (`clip_soft` false,
-  threshold/knee/ceiling 0.0) to their defaults via P1.
+  restores the six solo/bypass bools, the four `clip_*` parameters (`clip_soft` false,
+  threshold/knee/ceiling 0.0) and the three `env_*` controls (`env_time_scale` 1.0,
+  `env_slow_scale` 1.0, `env_curve` 0.0) to their defaults via P1.
+- `env_time_scale`, `env_slow_scale` and `env_curve` round-trip through JSON presets
+  (`env_shaping_settings_are_saved_and_round_trip`); `PRESET_VERSION` stays 1.
 
 ## Storage (verified)
 
@@ -105,12 +108,12 @@ Layout L→R: **dropdown (170 px)** → name field (140 px) → **SAVE (52)** �
 
 ## Verified tests
 
-`src/presets/{format,manager}.rs` have 10 unit tests (+1 ignored fixture generator): JSON
+`src/presets/{format,manager}.rs` have 11 unit tests (+1 ignored fixture generator): JSON
 roundtrip, filename sanitization, Clean == factory defaults (param-by-param), the
 pre-hardening v1 fixture load/round-trip, Clean JSON roundtrip, seed-once/never-overwrite,
-solo/bypass flag persistence, clip settings JSON round-trip, deterministic P1 recall of the
-legacy fixture (51 balanced gestures, including clip defaults), and partial-preset
-overlay/reset of omitted keys.
+solo/bypass flag persistence, clip settings JSON round-trip, env-shaping JSON round-trip +
+legacy reset, deterministic P1 recall of the legacy fixture (54 balanced gestures, including
+clip and env defaults), and partial-preset overlay/reset of omitted keys.
 
 ## Related
 

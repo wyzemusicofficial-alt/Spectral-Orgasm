@@ -1,6 +1,7 @@
 # Feature proposals after hardening
 
-Status: **02 implemented (2026-12-15); the other four are proposals, not implemented.**
+Status: **01 (2026-12-21/22), 02 (2026-12-15) and 03 (2026-12-21) implemented;
+04 and 05 remain proposals, not implemented.**
 These documents describe additive features that can be built on top of the hardened
 `gui-neon` branch. None of them changes an existing parameter ID, range, default or control
 position.
@@ -20,9 +21,9 @@ and a stereo-detection mode.
 
 | # | Document | Adds | New IDs | Default effect |
 |---|---|---|---|---|
-| 01 | [Envelope multipliers](01-envelope-multipliers.md) | Global time scale, slow-envelope scale and follower curve above the 12 per-band multipliers | `env_time_scale`, `env_slow_scale`, `env_curve` | Inert at `1.0 / 1.0 / 0.0` |
+| 01 | [Envelope multipliers](01-envelope-multipliers.md) — **implemented 2026-12-21/22** | Global time scale, slow-envelope scale and follower curve above the 12 per-band multipliers | `env_time_scale`, `env_slow_scale`, `env_curve` | Inert at `1.0 / 1.0 / 0.0` |
 | 02 | [Per-band solo and bypass](02-band-solo-bypass.md) — **implemented 2026-12-15** | Solo one band, or take a band out of the shaper without moving its knobs | `low_solo`, `mid_solo`, `high_solo`, `low_bypass`, `mid_bypass`, `high_bypass` | All `false` = current output |
-| 03 | [Soft clip / limiter](03-soft-clip-limiter.md) | Opt-in soft-knee curve, threshold, knee and ceiling behind the existing `safety_clip` switch | `clip_soft`, `clip_threshold`, `clip_knee`, `clip_ceiling` | `safety_clip` off / `clip_soft` false = hard clamp as today |
+| 03 | [Soft clip / limiter](03-soft-clip-limiter.md) — **implemented 2026-12-21** | Opt-in soft-knee curve, threshold, knee and ceiling behind the existing `safety_clip` switch | `clip_soft`, `clip_threshold`, `clip_knee`, `clip_ceiling` | `safety_clip` off / `clip_soft` false = hard clamp as today |
 | 04 | [Oversampling](04-oversampling.md) | Optional 2x/4x oversampled per-channel chain with reported latency | `oversample` | `off` = bit-identical |
 | 05 | [Stereo detection modes](05-stereo-mid-side.md) | Independent / linked / mid-side detection and a stereo link amount | `stereo_mode`, `stereo_link` | `independent` + `0 %` = current behaviour |
 

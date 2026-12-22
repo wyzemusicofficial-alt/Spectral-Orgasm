@@ -9,7 +9,7 @@ verified_on: 2026-12-21
 
 Decisions that shaped the codebase. Statuses: `accepted` (in force) · `superseded`
 (replaced — kept for history) · `proposed` (not decided). New ADRs go in this folder
-using [[Architecture Decision Record]] (next number = 0014).
+using [[Architecture Decision Record]] (next number = 0015).
 
 | ADR | Decision | Status | Date |
 |---|---|---|---|
@@ -26,6 +26,7 @@ using [[Architecture Decision Record]] (next number = 0014).
 | [[ADR-0011 Phase 0 DSP Correctness Hardening]] | Flat all-pass sum, phase-matched Mix/Delta, true-mute gain + 10 ms ramp, preset P1 recall; golden regen | accepted | 2026-12-18 |
 | [[ADR-0012 O(1) Comb History Invalidation]] | Comb valid-length counter replaces full-buffer clear after Web fade-out | accepted | 2026-12-19 |
 | [[ADR-0013 Soft Clip Limiter Stage]] | Opt-in memoryless soft-knee safety clip (`clip_soft`/threshold/knee/ceiling) behind `safety_clip`; defaults bit-identical | accepted | 2026-12-21 |
+| [[ADR-0014 Global Envelope Shaping]] | Additive global time/slow scales + follower curve; ENVELOPE SHAPING accordion exposes them and the 12 multipliers; defaults bit-identical | accepted | 2026-12-21 |
 
 > [!note] Provenance
 > These ADRs were written **retroactively** during the 2026-11-10 vault establishment,

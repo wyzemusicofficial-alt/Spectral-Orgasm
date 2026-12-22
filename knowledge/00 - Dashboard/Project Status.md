@@ -2,13 +2,13 @@
 title: Project Status
 role: status
 verification: verified
-verified_on: 2026-12-21
+verified_on: 2026-12-22
 sources: [Cargo.toml, src/lib.rs, src/dsp/, src/dsp/band.rs, src/gui/, src/gui/settings.rs, src/presets/, target/release/, target/bundled/, benches/dsp_benchmarks.rs]
 ---
 
 # Project Status
 
-Snapshot of what exists in the repository, verified against source on **2026-12-21**.
+Snapshot of what exists in the repository, verified against source on **2026-12-22**.
 Update this note whenever the implementation meaningfully changes.
 
 > **Phase 0 DSP correctness - 2026-12-18 (branch `gui-neon`, owner SOUND A / PRESET P1 /
@@ -129,6 +129,29 @@ Update this note whenever the implementation meaningfully changes.
 > `2026-12-21T03:57:59Z` (7,778,816 B; CLAP and VST3 byte-identical, SHA-256
 > `8F958AB22B4863E6…`). Interactive FL Studio pass on this build remains **UNVERIFIED**
 > (owner).
+>
+> **Remediation Phase 8 - 2026-12-21/22 (Proposal 01 + U-4 envelope shaping).** Added three
+> additive global envelope controls (`env_time_scale` 0.25–4.0, default 1.0;
+> `env_slow_scale` 0.5–4.0, default 1.0; `env_curve` 0.0–1.0, default 0.0) → **54 parameters
+> (43 float + 11 bool)**. Defaults are bit-identical: all 880 pre-existing golden hashes are
+> unchanged; 3 new golden configs (`env_time_scale_0p5`, `env_time_scale_2`, `env_curve_1`)
+> add 120 cases (1000 total) in a separate commit. `env_times` keeps the legacy product
+> order; `EnvelopeFollower` precomputes effective pole coefficients per block from the curve
+> law, so `env_curve == 0` copies the raw exponential coefficients bit-for-bit and no
+> per-sample branch or `powf` enters `process()`. A new **ENVELOPE SHAPING** accordion
+> (closed by default, between the rack and Web Mode Controls) exposes row 1 global Time
+> Scale / Slow Scale / Curve and row 2 the 12 per-band multipliers grouped Low/Mid/High
+> (Fast Atk/Fast Rel/Slow Atk/Slow Rel), closing U-4. Sliders, toggles and accordion headers
+> now take keyboard focus on pointer click as well as Tab (visible outline); sliders install
+> an arrow-key focus lock filter (`Arrow`/`Shift+Arrow`/`Home`/`End`), toggles/headers
+> activate with Space/Enter. Preview harness verified at 100 % (open/scroll, click-jump,
+> focus ring, arrows/Home/End, Space toggle). Presets write the 3 keys and old 41-key v1
+> presets restore defaults via P1 (`PRESET_VERSION` stays 1). `cargo fmt`/clippy clean;
+> `cargo test`: **95 passed / 0 failed / 3 ignored**; golden 1000 cases green; 15-case bench
+> adds `transient_shaper_process_sample_curve1` 10.71 ns vs 10.70 ns exponential. See
+> [[ADR-0014 Global Envelope Shaping]]. Bundle rebuilt `2026-12-22T04:47:27Z`
+> (7,794,688 B; CLAP and VST3 byte-identical, SHA-256 `76EC534B8C77BC26…`). Interactive FL
+> Studio pass on this build remains **UNVERIFIED** (owner).
 
 > **Hardening update - 2026-12-10 (branch `hardening`).** The editor-reopen panic was
 > refuted: nice-plug 0.3 calls `Plugin::editor()` once at construction and reuses the
@@ -182,17 +205,21 @@ Update this note whenever the implementation meaningfully changes.
   Bench (corrected methodology) puts the full stereo sample at **463 ns ≈ 2 % of a core
   at 44.1 kHz**, with the removed conversion estimated at ≈ 28 % of that path
   ([[Benchmarks]]). Tests green and bundle rebuilt after the change.
-- **51 host parameters** (`src/params.rs`): crossovers, per-band Attack/Sustain/Gain,
-  envelope base times + 12 per-band multipliers, in/out gain, mix, Web mode, Delta,
+- **54 host parameters** (`src/params.rs`): crossovers, per-band Attack/Sustain/Gain,
+  envelope base times + 12 per-band multipliers + 3 global envelope controls
+  (`env_time_scale`, `env_slow_scale`, `env_curve`), in/out gain, mix, Web mode, Delta,
   3×3 comb controls, per-band Solo/Bypass, Safety Clip, DC Blocker, and the clip curve
   (`clip_soft`, `clip_threshold`, `clip_knee`, `clip_ceiling`). See
   [[Parameter Architecture]].
 - **GUI** (`src/gui/`): custom `egui` editor with header + preset bar, three band cards
   (each with S / B audition chips), integrated spectrum/crossover analyzer with draggable
-  handles, utility rack, collapsible Web-mode and Advanced sections (Advanced row 2 holds
-  Soft Clip + Threshold/Knee/Ceiling, disabled while Safety Clip is off). Clicking the title
-  opens a **GUI-scale menu** (50–200 %, "Set N% as default"); the bottom-right **corner
-  grip** scales continuously. See [[UI Overview]] and [[ADR-0007 GUI Scale via Zoom Factor]].
+  handles, utility rack, collapsible **Envelope Shaping** (global Time/Slow/Curve + 12
+  per-band multipliers), Web-mode and Advanced sections (Advanced row 2 holds Soft Clip +
+  Threshold/Knee/Ceiling, disabled while Safety Clip is off). Clicking the title opens a
+  **GUI-scale menu** (50-200 %, "Set N% as default"); the bottom-right **corner grip**
+  scales continuously. Sliders, toggles and accordion headers support keyboard focus
+  (visible outline; Space/Enter / Arrow keys / Home/End). See [[UI Overview]] and
+  [[ADR-0007 GUI Scale via Zoom Factor]].
 - **Spectrum** (`src/spectrum.rs`): FFT-2048 Hann-windowed `realfft` analyzer fed by a
   lock-free `rtrb` ring buffer; runs on the GUI thread only. The rolling window is a
   fixed `[f32; 2048]` ring (no per-sample front removal or reallocation).
@@ -215,11 +242,12 @@ Update this note whenever the implementation meaningfully changes.
   plus integration tests `tests/dsp_recovery.rs`, `tests/dsp_web_transitions.rs`,
   `tests/dsp_crossover_sum.rs`, `tests/dsp_gain_ramp.rs`, `tests/dsp_block_invariance.rs`,
   `tests/dsp_automation.rs` (shared helpers `tests/common/mod.rs`), `tests/golden_dsp.rs`,
-  `tests/rt_alloc.rs`, `tests/robustness.rs` - **82 passing tests** (`cargo test`,
-  2026-12-21; 3 ignored generators/sweep). Criterion bench
+  `tests/rt_alloc.rs`, `tests/robustness.rs` - **95 passing tests** (`cargo test`,
+  2026-12-22; 3 ignored generators/sweep). Criterion bench
   `benches/dsp_benchmarks.rs` includes the original 7 cases plus Phase 0 corrected-path
-  cases (`mix50`, `mix0`, `delta`, `gain_muted`, `gain_ramp`, `block512_web_toggle`) and
-  `full_process_stereo_sample_soft_clip`; baseline in `docs/bench_after.md` /
+  cases (`mix50`, `mix0`, `delta`, `gain_muted`, `gain_ramp`, `block512_web_toggle`),
+  Phase 7 `full_process_stereo_sample_soft_clip` and Phase 8's
+  `transient_shaper_process_sample_curve1`; baseline in `docs/bench_after.md` /
   `docs/bench_baseline.md`. See [[Testing Overview]].
 
 ## 📦 Build artifacts observed in repo (derived)

@@ -5,10 +5,19 @@ fn db_to_gain(db: f32) -> f32 {
 pub struct EnvelopeFollower {
     attack_coeff: f32,
     release_coeff: f32,
+    /// Linear fall-back step per sample (1/N) used to derive the blended pole coefficient.
+    attack_step: f32,
+    release_step: f32,
+    /// Pole coefficient actually used in `process`. At `curve == 0.0` these equal the raw
+    /// exponential coefficients bit-for-bit; for `curve > 0` they blend toward `1 - 1/N`.
+    attack_eff: f32,
+    release_eff: f32,
     envelope: f32,
     sample_rate: f32,
     attack_time_ms: f32,
     release_time_ms: f32,
+    /// 0.0 = exponential one-pole (original, bit-identical path), 1.0 = linear slew.
+    curve: f32,
 }
 
 impl EnvelopeFollower {
@@ -17,10 +26,15 @@ impl EnvelopeFollower {
         let mut follower = Self {
             attack_coeff: 0.0,
             release_coeff: 0.0,
+            attack_step: 1.0,
+            release_step: 1.0,
+            attack_eff: 0.0,
+            release_eff: 0.0,
             envelope: 0.0,
             sample_rate,
             attack_time_ms,
             release_time_ms,
+            curve: 0.0,
         };
         follower.update_coeffs();
         follower
@@ -33,6 +47,41 @@ impl EnvelopeFollower {
 
         self.attack_coeff = (-1.0 / attack_samples).exp();
         self.release_coeff = (-1.0 / release_samples).exp();
+        // Linear-slew step per sample for the requested time constant (1/N).
+        self.attack_step = 1.0 / attack_samples;
+        self.release_step = 1.0 / release_samples;
+        self.update_effective_coeffs();
+    }
+
+    /// Derive the pole coefficients from the exponential coefficients and the curve.
+    ///
+    /// One-pole smoothing is `env' = x + coeff * (env - x)`, i.e. step `1 - coeff`. The curve
+    /// blends that step between the exponential `1 - coeff` and the linear-slew `1/N`:
+    /// `step = (1 - coeff) + curve * (1/N - (1 - coeff))`, so the equivalent pole
+    /// coefficient is `coeff + curve * ((1 - 1/N) - coeff)`. At `curve == 0.0` the raw
+    /// coefficient is kept verbatim so the default follower stays bit-identical.
+    fn update_effective_coeffs(&mut self) {
+        if self.curve == 0.0 {
+            self.attack_eff = self.attack_coeff;
+            self.release_eff = self.release_coeff;
+        } else {
+            self.attack_eff =
+                self.attack_coeff + self.curve * ((1.0 - self.attack_step) - self.attack_coeff);
+            self.release_eff =
+                self.release_coeff + self.curve * ((1.0 - self.release_step) - self.release_coeff);
+        }
+    }
+
+    pub fn set_curve(&mut self, curve: f32) {
+        let clamped = if curve.is_finite() {
+            curve.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        if clamped != self.curve {
+            self.curve = clamped;
+            self.update_effective_coeffs();
+        }
     }
 
     pub fn set_times(&mut self, attack_time_ms: f32, release_time_ms: f32) {
@@ -61,11 +110,13 @@ impl EnvelopeFollower {
         }
 
         let coeff = if input_abs > self.envelope {
-            self.attack_coeff
+            self.attack_eff
         } else {
-            self.release_coeff
+            self.release_eff
         };
 
+        // Branch-free: the exponential one-pole (curve == 0) and the curved follower share
+        // this single expression through the precomputed effective pole coefficient.
         let mut envelope = input_abs + coeff * (self.envelope - input_abs);
         if !envelope.is_finite() {
             envelope = 0.0;
@@ -137,6 +188,12 @@ impl TransientProcessor {
             .set_times(fast_attack_ms, fast_release_ms);
         self.slow_envelope
             .set_times(slow_attack_ms, slow_release_ms);
+    }
+
+    /// Set the global follower shape (0.0 = exponential, 1.0 = linear). Forwarded to both.
+    pub fn set_curve(&mut self, curve: f32) {
+        self.fast_envelope.set_curve(curve);
+        self.slow_envelope.set_curve(curve);
     }
 
     /// Legacy method for backward compatibility - scales slow envelope to 4x fast
@@ -264,5 +321,122 @@ mod tests {
         // Test attack boost
         let boosted = proc.process(1.0, 6.0, 0.0);
         assert!(boosted.abs() > 0.9); // Should be close to or above input
+    }
+
+    #[test]
+    fn follower_step_response_reaches_63_percent_for_curve_0_and_1() {
+        let sr = 48_000.0_f32;
+        let attack_ms = 10.0_f32;
+        let expected = 1.0 - (-1.0_f32).exp(); // ~0.63212055
+        let n = (attack_ms * 0.001 * sr).round() as usize;
+
+        for curve in [0.0_f32, 1.0_f32] {
+            let mut env = EnvelopeFollower::new(sr, attack_ms, 100.0);
+            env.set_curve(curve);
+            let mut last = 0.0_f32;
+            for _ in 0..n {
+                last = env.process(1.0);
+            }
+            assert!(
+                (last - expected).abs() < 0.03,
+                "curve {curve}: got {last} after {n} samples, expected ~{expected}"
+            );
+        }
+    }
+
+    #[test]
+    fn curve_zero_is_bit_identical_to_original_expression() {
+        let sr = 48_000.0_f32;
+        let mut a = EnvelopeFollower::new(sr, 5.0, 50.0);
+        let mut b = EnvelopeFollower::new(sr, 5.0, 50.0);
+        b.set_curve(0.0);
+
+        let mut state: u32 = 0x1234_5678;
+        for i in 0..1024 {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            let x = ((state >> 8) as f32 / 16_777_216.0 - 0.5) * 2.0;
+            // include a few silence/impulse cases
+            let x = if i % 200 == 0 {
+                1.0
+            } else if i % 113 == 0 {
+                0.0
+            } else {
+                x
+            };
+            let ya = a.process(x);
+            let yb = b.process(x);
+            assert_eq!(ya.to_bits(), yb.to_bits(), "mismatch at sample {i}, x={x}");
+        }
+    }
+
+    #[test]
+    fn curve_one_differs_from_exponential_and_stays_bounded() {
+        let sr = 48_000.0_f32;
+        let mut exp = EnvelopeFollower::new(sr, 5.0, 50.0);
+        let mut lin = EnvelopeFollower::new(sr, 5.0, 50.0);
+        lin.set_curve(1.0);
+
+        let mut diff_seen = false;
+        let mut state: u32 = 0xC0FF_EE01;
+        for _ in 0..2048 {
+            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+            let x = ((state >> 8) as f32 / 16_777_216.0 - 0.5) * 2.0;
+            let ye = exp.process(x);
+            let yl = lin.process(x);
+            assert!(ye.is_finite() && yl.is_finite());
+            assert!((0.0..=10.0).contains(&ye));
+            assert!((0.0..=10.0).contains(&yl));
+            if ye.to_bits() != yl.to_bits() {
+                diff_seen = true;
+            }
+        }
+        assert!(diff_seen, "curve=1.0 should produce a different trajectory");
+    }
+
+    #[test]
+    fn effective_coefficients_match_curve_law() {
+        let sr = 48_000.0_f32;
+        let mut f = EnvelopeFollower::new(sr, 5.0, 50.0);
+        // curve 0: effective coefficients are the raw exponential coefficients, bit-for-bit.
+        assert_eq!(f.attack_eff.to_bits(), f.attack_coeff.to_bits());
+        assert_eq!(f.release_eff.to_bits(), f.release_coeff.to_bits());
+
+        // curve 1: the effective pole coefficient corresponds to a linear step of 1/N.
+        f.set_curve(1.0);
+        assert!((f.attack_eff - (1.0 - f.attack_step)).abs() < 1e-6);
+        assert!((f.release_eff - (1.0 - f.release_step)).abs() < 1e-6);
+
+        // Returning to curve 0 restores the exact raw coefficients.
+        f.set_curve(0.0);
+        assert_eq!(f.attack_eff.to_bits(), f.attack_coeff.to_bits());
+        assert_eq!(f.release_eff.to_bits(), f.release_coeff.to_bits());
+
+        // Non-finite curve falls back to 0.0; out-of-range clamps to 0..1.
+        f.set_curve(f32::NAN);
+        assert_eq!(f.curve, 0.0);
+        f.set_curve(2.0);
+        assert_eq!(f.curve, 1.0);
+        f.set_curve(-1.0);
+        assert_eq!(f.curve, 0.0);
+    }
+
+    #[test]
+    fn transient_processor_set_curve_forwards() {
+        let sr = 48_000.0_f32;
+        let mut p0 = TransientProcessor::new(sr, 5.0, 50.0, 20.0, 200.0);
+        let mut p1 = TransientProcessor::new(sr, 5.0, 50.0, 20.0, 200.0);
+        p1.set_curve(1.0);
+        let mut diff = false;
+        for i in 0..512 {
+            let x = if i < 10 { 1.0 } else { 0.2 };
+            // Non-neutral gains so envelope shape affects output.
+            let a = p0.process(x, 12.0, -12.0);
+            let b = p1.process(x, 12.0, -12.0);
+            assert!(a.is_finite() && b.is_finite());
+            if a.to_bits() != b.to_bits() {
+                diff = true;
+            }
+        }
+        assert!(diff, "curve should affect shaped output");
     }
 }

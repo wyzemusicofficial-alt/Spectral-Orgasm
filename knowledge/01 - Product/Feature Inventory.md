@@ -20,7 +20,8 @@ below are `verified` unless marked otherwise.
 | Per-band transient shaping | independent Attack (−24…+24 dB) and Sustain (−24…+24 dB) per band | `src/dsp/transientshaper.rs` |
 | Per-band output gain | −24…+24 dB, applied after shaping | `src/dsp/chain.rs` |
 | Envelope timing | base Attack 0.1–100 ms (default 5), Release 10–500 ms (default 50) | `src/params.rs` |
-| Per-band envelope multipliers | 12 params, 0.1–10× (fast default 1.0, slow default 4.0) — exposed to host, not all shown in GUI | `src/params.rs`, `src/dsp/chain.rs` |
+| Per-band envelope multipliers | 12 params, 0.1–10× (fast default 1.0, slow default 4.0) — exposed in the ENVELOPE SHAPING accordion (one column per band) | `src/params.rs`, `src/dsp/chain.rs`, `src/gui/mod.rs` |
+| Global envelope shaping | `env_time_scale` (0.25–4×, default 1) scales all follower times, `env_slow_scale` (0.5–4×, default 1) scales slow attack/release only, `env_curve` (0–1, default 0) blends exponential one-pole to linear slew; block-quantised (no smoothers); defaults bit-identical | `src/params.rs`, `src/dsp/chain.rs`, `src/dsp/transientshaper.rs` |
 | Per-band solo / bypass | 6 bools; solo is non-exclusive, bypass passes the raw crossover band at unity; 15 ms click-free crossfade; all-off is bit-identical | `src/params.rs`, `src/dsp/chain.rs` |
 | Web mode comb network | per-band feedback comb (delay 0.1–50 ms, feedback ±0.95, mix 0–100 %), toggled by `web_mode`; 10 ms toggle fade and one-time buffer clear (D2) | `src/dsp/combfilter.rs`, `src/dsp/chain.rs` |
 | Delta monitoring | output = wet − ordered raw band reference (D4) | `src/dsp/chain.rs` |
@@ -44,9 +45,11 @@ below are `verified` unless marked otherwise.
 | Band cards | three cards with 3 knobs each (Attack/Sustain/Gain), live band-range subtitle, and S / B chips (solo / bypass) | `src/gui/mod.rs`, `src/gui/widgets/band_card.rs` |
 | Utility rack | Envelope times, In/Out/Mix sliders, WEB + Δ toggles | `src/gui/mod.rs` |
 | Web controls panel | collapsible; 3 columns × (Delay/Feedback/Mix) | `src/gui/mod.rs` |
+| Envelope shaping panel | collapsible; row 1 Time Scale / Slow Scale / Curve; row 2 LOW/MID/HIGH BAND columns with Fast Atk / Fast Rel / Slow Atk / Slow Rel multipliers | `src/gui/mod.rs` |
 | Advanced panel | collapsible; row 1 Safety Clip + DC Blocker; row 2 Soft Clip + Threshold/Knee/Ceiling sliders (disabled/dim while Safety Clip is off) | `src/gui/mod.rs` |
 | Preset bar | dropdown load, name+SAVE, DELETE, IMPORT (native `rfd` dialog) | `src/gui/mod.rs` (`preset_bar`) |
 | Knob interaction | drag = adjust (frame-rate independent), shift = fine, right/double-click = reset | `src/gui/widgets/knob.rs` |
+| Keyboard / focus interaction | Tab or pointer-click reaches sliders, toggles and accordion headers with a visible focus outline; sliders nudge with Arrow keys (1 % normalized, Shift 10 %), keep arrow keys on the focused slider (focus lock filter), and Home/End jump to range ends; toggles/headers activate with Space/Enter | `src/gui/widgets/` |
 | Footer hint | "DRAG TO ADJUST • DOUBLE-CLICK TO RESET • SHIFT FOR FINE TUNE" + version | `src/gui/mod.rs` |
 | ~60 fps repaint | `request_repaint_after(16 ms)` while open | `src/gui/mod.rs` |
 
@@ -54,7 +57,7 @@ below are `verified` unless marked otherwise.
 
 | Feature | Detail (verified) | Where |
 |---|---|---|
-| JSON preset format | versioned (`version: 1`), pretty-printed, all 51 params as float/bool map; apply restores defaults first then overlays typed keys (P1, D3) | `src/presets/format.rs` |
+| JSON preset format | versioned (`version: 1`), pretty-printed, all 54 params as float/bool map; apply restores defaults first then overlays typed keys (P1, D3) | `src/presets/format.rs` |
 | Storage location | `ProjectDirs::from("com", "Wyz3Music", "Spectral Orgasm")` → `data_dir()/presets` | `src/presets/manager.rs` |
 | Built-in "Clean" preset | seeded on first start; never overwritten if user replaced it | `src/presets/manager.rs`, `src/presets/format.rs` |
 | Import | copies arbitrary `.json` into the preset dir via file dialog | `src/presets/manager.rs`, `src/gui/preset_bar.rs` |
@@ -76,5 +79,6 @@ below are `verified` unless marked otherwise.
 - No oversampling, look-ahead or linked-stereo limiting; the opt-in soft-knee safety clip
   is memoryless, per-channel and sample-peak only (inter-sample overshoots remain).
 - No mid/side or sidechain input; `SysExMessage = ()`, no MIDI handling.
-- No UI for the 12 per-band envelope multipliers (host/automation only).
 - No A/B states, undo history, or dashed-value/gesture UI beyond `ParamSetter` begin/set/end.
+- The global envelope-shaping controls and per-band multipliers declared no smoothers:
+  they are read once per block (block-quantised changes).

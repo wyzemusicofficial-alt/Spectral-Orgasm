@@ -2,7 +2,7 @@
 title: Current Priorities
 role: development
 verification: derived
-verified_on: 2026-12-21
+verified_on: 2026-12-22
 sources: [PROMPT_FOR_NEXT_AGENT.md, gui_redesign2.md, target/, installer_output/, src/, benches/dsp_benchmarks.rs]
 ---
 
@@ -68,6 +68,26 @@ sources: [PROMPT_FOR_NEXT_AGENT.md, gui_redesign2.md, target/, installer_output/
 > 100 %/150 %, bundle rebuilt `2026-12-21T03:57:59Z` (7,778,816 B, SHA-256
 > `8F958AB22B4863E6…`). See [[ADR-0013 Soft Clip Limiter Stage]]; the interactive FL
 > Studio pass on this build remains **UNVERIFIED** (owner).
+>
+> **Remediation Phase 8 - 2026-12-21 (Proposal 01 + U-4 envelope shaping).** Added three
+> additive global envelope controls (`env_time_scale` 0.25-4x / `env_slow_scale` 0.5-4x /
+> `env_curve` 0-1) bringing the total to **54 (43 float + 11 bool)**. Defaults `1.0 / 1.0 /
+> 0.0` are bit-identical: existing golden hashes unchanged, 3 new golden configs add 120
+> cases (1000 total); `env_times` keeps the legacy product order and `env_curve == 0`
+> copies the raw follower pole coefficients bit-for-bit (per-sample `process` stays the
+> original branch-free expression; an in-loop blend branch cost ~60 ns in the full-chain
+> bench and was replaced by block-rate effective coefficients). A new **ENVELOPE SHAPING** accordion
+> (closed by default, between the rack and Web Mode Controls) exposes the 3 global sliders
+> and the 12 per-band multipliers grouped by band, closing U-4; sliders, toggles and
+> accordion headers take keyboard focus on pointer click as well as Tab and paint a visible
+> outline (sliders Arrow/Shift+Arrow/Home/End with an arrow-key focus lock filter, toggles
+> and headers Space/Enter). Presets write the 3 keys and old 41-key v1 presets restore
+> defaults via P1 (`PRESET_VERSION` stays 1). `cargo fmt`/clippy clean, **95 passed / 0
+> failed / 3 ignored**, preview verified at 100 % (open, click-jump, focus ring, arrow/Home/
+> End, Space toggle), golden 1000 cases green, 15-case bench (curve1 10.71 ns vs 10.70 ns),
+> bundle rebuilt `2026-12-22T04:47:27Z` (7,794,688 B, SHA-256 `76EC534B8C77BC26…`). See
+> [[ADR-0014 Global Envelope Shaping]]; the interactive FL Studio pass on this build
+> remains **UNVERIFIED** (owner).
 
 **How this list was derived:** repo evidence (pending task files, built artifacts,
 recent prompt documents, missing infrastructure). It is `derived`, not an owner-authored
@@ -96,7 +116,7 @@ the owner confirms or changes direction.
 | 3 | Add CI running `cargo test` (Windows) on push/PR | only manual macOS CLAP workflow exists | [[Testing Overview]] |
 | 4 | ✅ **DONE 2026-12-12** — editor-reopen claim refuted (A1), comb delay interpolated/glided (B1), analyzer drain fixed (A4) | small, concrete, verified-in-code observations | [[Known Bugs and Technical Debt]] |
 | 5 | ✅ **DONE 2026-12-10** - RT-safety enforcement exists as `tests/rt_alloc.rs` (counting allocator, zero allocations; expanded in Phase 0 to 2 tests). Host wrapper remains uncovered - see [[Threading and Real-Time Safety]] | test-only coverage of `SpectralProcessor`; core constraint documented | [[Threading and Real-Time Safety]] |
-| 6 | GUI: expose the 12 per-band envelope multipliers (advanced panel) or document them as host-only | currently automation-only, undiscoverable in UI | [[Parameter Architecture]] |
+| 6 | ✅ **DONE 2026-12-21** - Expose the 12 per-band envelope multipliers in the ENVELOPE SHAPING accordion (with global time/slow scale + curve controls); closes U-4 | previously automation-only, undiscoverable in UI | [[Parameter Architecture]], [[ADR-0014 Global Envelope Shaping]] |
 | 7 | Clean repo hygiene: `mod.rs.bak`, empty `Spectral_Orgasm` file, legacy target DLLs | verified leftovers | [[Known Bugs and Technical Debt]] |
 | 8 | ✅ **DONE 2026-11-10** — bench methodology fixed (`black_box` dB args) + comb/full-`process()` benches added and re-baselined | production-path cost now measurable: 463 ns/stereo sample ≈ 2 % of a core @ 44.1 kHz | [[Benchmarks]], tech-debt #13 |
 

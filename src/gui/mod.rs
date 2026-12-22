@@ -66,6 +66,8 @@ pub struct SpectralOrgasmEditor {
     gui_ctx: Option<GuiContext>,
     /// Preset strip state (manager, list, selection, import dialog).
     presets: PresetBarState,
+    /// Whether the Envelope Shaping section is expanded.
+    envelope_open: bool,
     /// Whether the Web-mode comb section is expanded.
     web_open: bool,
     /// Whether the advanced (safety clip / DC blocker) section is expanded.
@@ -89,6 +91,7 @@ impl SpectralOrgasmEditor {
             sample_rate,
             gui_ctx: None,
             presets: PresetBarState::new(None),
+            envelope_open: false,
             web_open: false,
             advanced_open: false,
             dragging_crossover: None,
@@ -179,7 +182,23 @@ impl NiceEguiApp for SpectralOrgasmEditor {
                     ui.add_space(th::SECTION_GAP);
                     rack(ui, &self.params, &setter);
 
-                    // 4. Web-mode comb controls.
+                    // 4. Envelope shaping (global scales + per-band multipliers).
+                    ui.add_space(th::SECTION_GAP);
+                    let salt = ui.id().with("acc_envelope");
+                    let header_rect = w::accordion_header(
+                        ui,
+                        salt,
+                        "ENVELOPE SHAPING",
+                        self.envelope_open,
+                        th::ACCENT,
+                        &mut self.envelope_open,
+                    );
+                    if self.envelope_open {
+                        let body_rect = envelope_body(ui, &self.params, &setter);
+                        th::seam_blend(ui.painter(), header_rect, body_rect);
+                    }
+
+                    // 5. Web-mode comb controls.
                     ui.add_space(th::SECTION_GAP);
                     let salt = ui.id().with("acc_web");
                     let header_rect = w::accordion_header(
@@ -195,7 +214,7 @@ impl NiceEguiApp for SpectralOrgasmEditor {
                         th::seam_blend(ui.painter(), header_rect, body_rect);
                     }
 
-                    // 5. Advanced.
+                    // 6. Advanced.
                     ui.add_space(6.0);
                     let salt = ui.id().with("acc_advanced");
                     let header_rect = w::accordion_header(
@@ -590,6 +609,141 @@ fn rack(ui: &mut egui::Ui, params: &SpectralOrgasmParams, setter: &ParamSetter) 
 // ═══════════════════════════════════════════════════════════════════════════════
 //  Collapsible sections
 // ═══════════════════════════════════════════════════════════════════════════════
+
+/// Global envelope shaping: time/slow scales, curve, and the 12 per-band multipliers (U-4).
+fn envelope_body(
+    ui: &mut egui::Ui,
+    params: &SpectralOrgasmParams,
+    setter: &ParamSetter,
+) -> egui::Rect {
+    th::attached_bottom()
+        .show(ui, |ui| {
+            // Row 1: global controls.
+            let global_h = w::HEADING_H + w::SLIDER_ROW_H;
+            let columns = w::three_columns(ui, global_h);
+            w::slider_column(
+                ui,
+                columns[0],
+                ui.id().with("env_global_time"),
+                Some(heading("GLOBAL")),
+                &[w::Row {
+                    label: "Time Scale",
+                    label_w: 72.0,
+                    param: &params.env_time_scale,
+                    badge_w: 62.0,
+                    gain_db: false,
+                }],
+                setter,
+                th::ACCENT,
+            );
+            w::slider_column(
+                ui,
+                columns[1],
+                ui.id().with("env_global_slow"),
+                Some(heading_colored("SLOW ENVELOPE", th::ACCENT)),
+                &[w::Row {
+                    label: "Slow Scale",
+                    label_w: 72.0,
+                    param: &params.env_slow_scale,
+                    badge_w: 62.0,
+                    gain_db: false,
+                }],
+                setter,
+                th::ACCENT,
+            );
+            w::slider_column(
+                ui,
+                columns[2],
+                ui.id().with("env_global_curve"),
+                Some(heading_colored("FOLLOWER CURVE", th::ACCENT)),
+                &[w::Row {
+                    label: "Curve",
+                    label_w: 72.0,
+                    param: &params.env_curve,
+                    badge_w: 62.0,
+                    gain_db: false,
+                }],
+                setter,
+                th::ACCENT,
+            );
+
+            ui.add_space(6.0);
+
+            // Row 2: per-band envelope multipliers (the 12 host params, now visible).
+            let mult_h = w::HEADING_H + w::ROW_PITCH * 3.0 + w::SLIDER_ROW_H;
+            let columns = w::three_columns(ui, mult_h);
+            let bands = [
+                (
+                    "LOW BAND",
+                    th::LOW_BAND.accent,
+                    &params.low_fast_attack_mult,
+                    &params.low_fast_release_mult,
+                    &params.low_slow_attack_mult,
+                    &params.low_slow_release_mult,
+                ),
+                (
+                    "MID BAND",
+                    th::MID_BAND.accent,
+                    &params.mid_fast_attack_mult,
+                    &params.mid_fast_release_mult,
+                    &params.mid_slow_attack_mult,
+                    &params.mid_slow_release_mult,
+                ),
+                (
+                    "HIGH BAND",
+                    th::HIGH_BAND.accent,
+                    &params.high_fast_attack_mult,
+                    &params.high_fast_release_mult,
+                    &params.high_slow_attack_mult,
+                    &params.high_slow_release_mult,
+                ),
+            ];
+            for (i, (title, accent, fast_a, fast_r, slow_a, slow_r)) in
+                bands.into_iter().enumerate()
+            {
+                w::slider_column(
+                    ui,
+                    columns[i],
+                    ui.id().with(("env_mult", i)),
+                    Some(heading_colored(title, accent)),
+                    &[
+                        w::Row {
+                            label: "Fast Atk",
+                            label_w: 62.0,
+                            param: fast_a,
+                            badge_w: 62.0,
+                            gain_db: false,
+                        },
+                        w::Row {
+                            label: "Fast Rel",
+                            label_w: 62.0,
+                            param: fast_r,
+                            badge_w: 62.0,
+                            gain_db: false,
+                        },
+                        w::Row {
+                            label: "Slow Atk",
+                            label_w: 62.0,
+                            param: slow_a,
+                            badge_w: 62.0,
+                            gain_db: false,
+                        },
+                        w::Row {
+                            label: "Slow Rel",
+                            label_w: 62.0,
+                            param: slow_r,
+                            badge_w: 62.0,
+                            gain_db: false,
+                        },
+                    ],
+                    setter,
+                    accent,
+                );
+            }
+        })
+        .response
+        .rect
+}
 
 fn web_body(ui: &mut egui::Ui, params: &SpectralOrgasmParams, setter: &ParamSetter) -> egui::Rect {
     th::attached_bottom()

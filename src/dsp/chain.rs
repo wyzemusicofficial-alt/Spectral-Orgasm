@@ -21,6 +21,11 @@ pub struct ProcessingValues {
     pub env_attack_ms: f32,
     pub env_release_ms: f32,
 
+    // Global envelope shaping (see ADR-0014). Defaults preserve the pre-Phase-8 behavior.
+    pub env_time_scale: f32,
+    pub env_slow_scale: f32,
+    pub env_curve: f32,
+
     // Flags
     pub web_mode: bool,
     pub delta: bool,
@@ -176,9 +181,19 @@ impl ChannelProcessor {
         bands: &[BandValues; BANDS],
         base_attack_ms: f32,
         base_release_ms: f32,
+        env_time_scale: f32,
+        env_slow_scale: f32,
+        env_curve: f32,
     ) {
         for (state, values) in self.bands.iter_mut().zip(bands) {
-            state.apply_block(values, base_attack_ms, base_release_ms);
+            state.apply_block(
+                values,
+                base_attack_ms,
+                base_release_ms,
+                env_time_scale,
+                env_slow_scale,
+                env_curve,
+            );
         }
     }
 
@@ -449,7 +464,14 @@ impl SpectralProcessor {
             .set_routing(vals.solo, vals.bypass, self.sample_rate);
 
         for ch in [&mut self.left, &mut self.right] {
-            ch.apply_block(&vals.bands, vals.env_attack_ms, vals.env_release_ms);
+            ch.apply_block(
+                &vals.bands,
+                vals.env_attack_ms,
+                vals.env_release_ms,
+                vals.env_time_scale,
+                vals.env_slow_scale,
+                vals.env_curve,
+            );
         }
     }
 
@@ -573,6 +595,30 @@ fn routing_step(sample_rate: f32) -> f32 {
     }
 }
 
+/// Compute the four envelope times for one band from the base times, per-band multipliers and
+/// the global scales. The global scales are appended last so the existing per-band products
+/// stay in the same multiplication order: at `t_scale == 1.0 && s_scale == 1.0` this is
+/// bit-identical to the previous `base * mult` products.
+#[inline]
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn env_times(
+    base_attack_ms: f32,
+    base_release_ms: f32,
+    fast_attack_mult: f32,
+    fast_release_mult: f32,
+    slow_attack_mult: f32,
+    slow_release_mult: f32,
+    env_time_scale: f32,
+    env_slow_scale: f32,
+) -> [f32; 4] {
+    [
+        (base_attack_ms * fast_attack_mult) * env_time_scale,
+        (base_release_ms * fast_release_mult) * env_time_scale,
+        ((base_attack_ms * slow_attack_mult) * env_slow_scale) * env_time_scale,
+        ((base_release_ms * slow_release_mult) * env_slow_scale) * env_time_scale,
+    ]
+}
+
 /// Move `current` towards `target` by at most `step`, snapping exactly on arrival so
 /// settled values are exactly `0.0`/`1.0`.
 #[inline]
@@ -635,6 +681,9 @@ mod tests {
             high_freq: 4000.0,
             env_attack_ms: 5.0,
             env_release_ms: 50.0,
+            env_time_scale: 1.0,
+            env_slow_scale: 1.0,
+            env_curve: 0.0,
             web_mode: false,
             delta: false,
             safety_clip: false,
@@ -801,6 +850,32 @@ mod tests {
         // Denormals below the knee pass through unchanged.
         let tiny = f32::MIN_POSITIVE * 0.5;
         assert_eq!(safety_clip_sample(tiny, &clip).to_bits(), tiny.to_bits());
+    }
+
+    #[test]
+    fn env_times_identity_matches_legacy_products() {
+        let (a, r) = (5.0_f32, 50.0_f32);
+        let (fam, frm, sam, srm) = (1.0_f32, 1.0_f32, 4.0_f32, 4.0_f32);
+        let times = env_times(a, r, fam, frm, sam, srm, 1.0, 1.0);
+        // Bit-identical to the old per-band multiplication order.
+        assert_eq!(times[0].to_bits(), (a * fam).to_bits());
+        assert_eq!(times[1].to_bits(), (r * frm).to_bits());
+        assert_eq!(times[2].to_bits(), (a * sam).to_bits());
+        assert_eq!(times[3].to_bits(), (r * srm).to_bits());
+    }
+
+    #[test]
+    fn env_times_scales_as_specified() {
+        let (a, r) = (5.0_f32, 50.0_f32);
+        let (fam, frm, sam, srm) = (1.0_f32, 2.0_f32, 4.0_f32, 8.0_f32);
+        let t2 = env_times(a, r, fam, frm, sam, srm, 2.0, 1.0);
+        assert_eq!(t2, [10.0, 200.0, 40.0, 800.0]);
+        let s2 = env_times(a, r, fam, frm, sam, srm, 1.0, 2.0);
+        // env_slow_scale touches only slow indices (2,3).
+        assert_eq!(s2[0], 5.0);
+        assert_eq!(s2[1], 100.0);
+        assert_eq!(s2[2], 40.0);
+        assert_eq!(s2[3], 800.0);
     }
 
     #[test]

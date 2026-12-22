@@ -56,12 +56,15 @@ and [[GUI Architecture]] for host integration.
                        handles + band readouts in header row
 4.  rack (116 px)    — 3 columns: ENVELOPE (Attack/Release) | OUTPUT (In/Out/Mix)
                        | MODES (WEB toggle, Δ toggle + explanatory captions)
-5.  accordion        — "WEB MODE CONTROLS" (teal): 3 columns LOW/MID/HIGH comb
-                       Delay/Feedback/Mix sliders — only when web_open
-6.  accordion        — "ADVANCED" (cyan): row 1 SAFETY CLIP + DC BLOCKER toggles; row 2
+5.  accordion        - "ENVELOPE SHAPING" (cyan): row 1 global Time Scale / Slow Scale /
+                       Curve sliders; row 2 3 columns LOW/MID/HIGH BAND with 4 multiplier
+                       sliders each (Fast Atk/Fast Rel/Slow Atk/Slow Rel) - when envelope_open
+6.  accordion        - "WEB MODE CONTROLS" (teal): 3 columns LOW/MID/HIGH comb
+                       Delay/Feedback/Mix sliders - only when web_open
+7.  accordion        - "ADVANCED" (cyan): row 1 SAFETY CLIP + DC BLOCKER toggles; row 2
                        SOFT CLIP toggle + Threshold / Knee / Ceiling sliders (disabled and
-                       dimmed while SAFETY CLIP is off) — when open
-7.  footer           — neon hairline rule + accent tick, then "DRAG TO ADJUST •
+                       dimmed while SAFETY CLIP is off) - when open
+8.  footer           - neon hairline rule + accent tick, then "DRAG TO ADJUST •
                        DOUBLE-CLICK TO RESET • SHIFT FOR FINE TUNE • DRAG CORNER TO
                        SCALE" + "v0.1.0"
 ```
@@ -89,7 +92,7 @@ painter clip cannot halve the border.
 
 ## State machine bits (verified)
 
-- Accordions: `web_open`, `advanced_open` booleans (both **closed by default**).
+- Accordions: `envelope_open`, `web_open`, `advanced_open` booleans (all **closed by default**).
 - `ScaleMenuState` (`gui/scale_menu.rs`): `open` — title/scale menu visibility;
   `default_scale` mirrors the value in `ui.json` so the menu can show "Already the
   default".
@@ -102,7 +105,12 @@ painter clip cannot halve the border.
   their parameter writes gracefully if it's gone (preset bar handles `None` manager too).
 - Every knob/slider write goes through `ParamSetter` (host-visible for automation/undo).
 - Slider rows jump to the pointer on a plain track click, follow a drag, and reset on
-  double-click; Input/Output gain badges read `-inf` at the range minimum.
+  double-click; Input/Output gain badges read `-inf` at the range minimum. Sliders are
+  focusable by Tab or pointer click (with a focus outline); while focused, Arrow keys step
+  1 % normalized (Shift 10 %), Home/End jump to the range ends, and an arrow-key focus
+  lock filter keeps those keys from moving focus to a neighbour. Toggles and accordion
+  headers take focus by Tab or click, activate with Space/Enter, and paint a focus
+  outline ([[ADR-0014 Global Envelope Shaping]]).
 
 ## Known UI constraints (verified)
 
@@ -110,8 +118,10 @@ painter clip cannot halve the border.
 - No **global** bypass button in the UI (host bypass or Mix 0 % play that role). Each
   band card has a **B** chip for per-band bypass and an **S** chip for non-exclusive
   solo ([[ADR-0010 Per-Band Solo and Bypass Routing]]).
-- The 12 per-band envelope multipliers have **no UI** (host automation only); they stay
-  host-only until the Phase 8 proposal exposes them.
+- The 12 per-band envelope multipliers and the 3 global envelope-shaping controls live in
+  the **ENVELOPE SHAPING** accordion between the rack and Web Mode Controls (Phase 8). The
+  accordion header adds 30 px when closed; existing controls above the insertion point keep
+  their positions and the ScrollArea absorbs overflow below the 820 px default height.
 - No dark/light toggle - theme constants only.
 - Painted controls have an instant pointer-down state (no animation); disabled buttons
   (e.g. DELETE with no selection) and the Advanced row-2 clip controls while SAFETY CLIP is

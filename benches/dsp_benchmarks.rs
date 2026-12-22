@@ -26,6 +26,19 @@ fn benchmark_transient_shaper(c: &mut Criterion) {
             black_box(shaper.process(input, attack_db, sustain_db))
         })
     });
+
+    // Same workload with the linear-slew envelope shape (ADR-0014).
+    let mut shaper_curve = TransientProcessor::new(44100.0, 5.0, 50.0, 20.0, 200.0);
+    shaper_curve.set_times(5.0, 50.0);
+    shaper_curve.set_curve(1.0);
+    c.bench_function("transient_shaper_process_sample_curve1", |b| {
+        b.iter(|| {
+            let input = black_box(0.5);
+            let attack_db = black_box(6.0_f32);
+            let sustain_db = black_box(-3.0_f32);
+            black_box(shaper_curve.process(input, attack_db, sustain_db))
+        })
+    });
 }
 
 /// Worst case for the gain cache: the dB values change on every call, so the cached
@@ -124,6 +137,9 @@ fn bench_values(web_mode: bool) -> ProcessingValues {
         high_freq: 4000.0,
         env_attack_ms: 5.0,
         env_release_ms: 50.0,
+        env_time_scale: 1.0,
+        env_slow_scale: 1.0,
+        env_curve: 0.0,
         web_mode,
         delta: false,
         safety_clip: false,

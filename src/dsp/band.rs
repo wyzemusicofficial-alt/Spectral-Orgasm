@@ -72,14 +72,28 @@ impl BandState {
 
     /// Push fresh envelope times and comb settings for the coming block.
     /// The multiplication order matches the legacy per-band code so output stays
-    /// bit-identical.
-    pub fn apply_block(&mut self, values: &BandValues, base_attack_ms: f32, base_release_ms: f32) {
-        self.trans.set_envelope_times(
-            base_attack_ms * values.fast_attack_mult,
-            base_release_ms * values.fast_release_mult,
-            base_attack_ms * values.slow_attack_mult,
-            base_release_ms * values.slow_release_mult,
+    /// bit-identical at the default global scales / curve.
+    pub fn apply_block(
+        &mut self,
+        values: &BandValues,
+        base_attack_ms: f32,
+        base_release_ms: f32,
+        env_time_scale: f32,
+        env_slow_scale: f32,
+        env_curve: f32,
+    ) {
+        let [fa, fr, sa, sr] = crate::dsp::chain::env_times(
+            base_attack_ms,
+            base_release_ms,
+            values.fast_attack_mult,
+            values.fast_release_mult,
+            values.slow_attack_mult,
+            values.slow_release_mult,
+            env_time_scale,
+            env_slow_scale,
         );
+        self.trans.set_envelope_times(fa, fr, sa, sr);
+        self.trans.set_curve(env_curve);
         self.comb.set_delay_ms(values.comb.delay_ms);
         self.comb.set_feedback(values.comb.feedback);
         self.comb.set_mix(values.comb.mix);

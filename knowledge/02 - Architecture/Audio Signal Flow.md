@@ -13,12 +13,13 @@ Entry point: `SpectralOrgasm::process()` in `src/lib.rs`.
 
 ## Block level (once per `process()` call)
 
-1. **Parameter snapshot** - all 51 params are read (atomics via `FloatParam::value()` /
+1. **Parameter snapshot** - all 54 params are read (atomics via `FloatParam::value()` /
    `BoolParam::value()`) and converted into one `ProcessingValues` **`Copy` struct**:
    dB values → linear gains (`10^(dB/20)`), percentages → 0..1, and each band's Attack,
    Sustain, linear gain, four envelope multipliers and comb settings are grouped into one
    `BandValues` (`src/dsp/band.rs`) in `bands: [BandValues; 3]`. Top-level fields cover
-   `input_gain`, `output_gain`, `mix`, crossover frequencies, envelope base times, mode
+   `input_gain`, `output_gain`, `mix`, crossover frequencies, envelope base times and
+   global scales/curve (`env_time_scale`, `env_slow_scale`, `env_curve`), mode
    flags, `solo`/`bypass` and `clip: ClipParams`. The gain minimum maps to exact `0.0`
    (true mute); `ClipParams::from_db` computes `t`/`k`/`c` once per block, `lo = min(t/k, c)`,
    `hard = min(t, c)` and whether the soft branch is active ([[Parameter Architecture]]).
@@ -27,10 +28,11 @@ Entry point: `SpectralOrgasm::process()` in `src/lib.rs`.
    - crossover `set_frequencies(low_freq, high_freq)` on both channels (recomputes biquad
      coefficients, including the low-band high-split all-pass for D5, only if a frequency
      moved > 0.1 Hz),
-   - `ChannelProcessor::apply_block` loops the 3 `BandState`s on each channel: per-band
-     envelope times = `base_envelope_time × {band}_*_mult` in the same f32 order as before
-     (recompute only if time changed > 0.001 ms), then comb delay/feedback/mix on all 6
-     combs **always** (so toggling Web on is instant),
+   - `ChannelProcessor::apply_block` loops the 3 `BandState`s on each channel:
+     `env_times` combines base times, per-band multipliers and the global scales with the
+     scales appended last (same f32 order, so `1.0 / 1.0` stays bit-identical); then
+     `set_curve(env_curve)` forwards the follower shape and comb delay/feedback/mix is set
+     on all 6 combs **always** (so toggling Web on is instant),
    - gain-ramp targets (10 ms linear, snap on activation/reset), and audition routing
      targets plus ramp increment on both channels.
 3. **Per-sample loop** — `buffer.iter_samples()`; stereo frames take the
@@ -114,6 +116,8 @@ operation on every sample. Safety Clip calls the private `#[inline]`
 `safety_clip_sample`: hard branch is the original `clamp(-1, 1)` at defaults; knee 0 or
 `ceiling <= lo` falls back to it bit-exactly; the soft branch is memoryless (no per-sample
 `powf`/logs/tables, allocation-free). See [[ADR-0013 Soft Clip Limiter Stage]].
+Envelope follower coefficients/times come from `env_times` and the follower curve from
+`env_curve` ([[ADR-0014 Global Envelope Shaping]]).
 Because the Mix/Delta reference is the same ordered band sum
 as the wet path ([[ADR-0011 Phase 0 DSP Correctness Hardening]]), Mix 50% matches wet
 within 0.001 dB and neutral Delta cancels; Mix 0% is the crossover all-pass (flat
@@ -125,7 +129,11 @@ Verified algorithm (source: `src/dsp/transientshaper.rs`):
 
 1. If `|input| < 1e-10` (silence): tick both envelopes with 0.0 and pass the input
    through **unshaped** — keeps envelopes decaying so the first hit after silence is caught.
-2. Otherwise compute `fast_env` and `slow_env` (independent one-pole followers).
+2. Otherwise compute `fast_env` and `slow_env` (independent one-pole followers). Each
+   follower's pole coefficient is precomputed once per block: at `env_curve == 0.0` it is
+   the raw exponential coefficient (bit-identical default), while `env_curve > 0` blends
+   it toward the linear-slew limit `1 − 1/N`, so `process` stays a branch-free one-pole
+   update (the silence path, `0..10` clamp and finite guards are unchanged).
 3. `diff = max(fast − slow, 0)`; `transient_ratio = diff / max(fast, 1e-6)` clamped 0..1;
    `sustain_ratio = 1 − transient_ratio`.
 4. `attack_gain = 10^(attack_dB/20)`, `sustain_gain = 10^(sustain_dB/20)`.
@@ -177,4 +185,5 @@ Output samples → `rtrb` → `SpectrumAnalyzer::process_fft()` (drain, Hann win
 
 [[Parameter Architecture]] (what feeds `ProcessingValues`) ·
 [[DC Blocker and Safety Clip]] · [[ADR-0013 Soft Clip Limiter Stage]] ·
+[[ADR-0014 Global Envelope Shaping]] ·
 [[Three-Band Crossover]] · [[Threading and Real-Time Safety]]

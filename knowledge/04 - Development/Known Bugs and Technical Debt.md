@@ -94,8 +94,10 @@ Branch `gui-neon`; evidence in `PROGRESS.md` and
     now ellipsized with `theme::paint_text_truncated`;
   - the floating scroll bar covered the footer version and the IMPORT edge at 200 %;
     the scroll bar is now solid and reserves its gutter whenever it is shown.
-- **12 envelope multipliers stay host-only** - unchanged and documented in
-  [[UI Overview]]; exposing them remains Phase 8 work.
+- **Phase 8 update (2026-12-21):** the 12 per-band envelope multipliers are no longer
+  host-only: the ENVELOPE SHAPING accordion exposes them with the 3 global envelope
+  controls ([[ADR-0014 Global Envelope Shaping]]). Older Phase 6 notes that said they stay
+  host-only are superseded.
 
 ## Open items
 

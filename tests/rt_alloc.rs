@@ -79,6 +79,9 @@ fn base_values() -> ProcessingValues {
         high_freq: 4000.0,
         env_attack_ms: 5.0,
         env_release_ms: 50.0,
+        env_time_scale: 1.0,
+        env_slow_scale: 1.0,
+        env_curve: 0.0,
         web_mode: false,
         delta: false,
         safety_clip: false,
@@ -157,12 +160,19 @@ fn dsp_chain_is_allocation_free_after_prepare() {
                 values.delta = false;
                 values.mix = 0.5;
                 // Sweep both gains to the true-mute minimum and back across cycles.
+                // Also mutate global envelope shaping (incl. curve 0/1) to prove no allocs.
                 if block % 16 == 7 {
                     values.input_gain = 0.0;
                     values.output_gain = 0.0;
+                    values.env_time_scale = 0.25;
+                    values.env_slow_scale = 0.5;
+                    values.env_curve = 1.0;
                 } else {
                     values.input_gain = 2.0;
                     values.output_gain = 0.5;
+                    values.env_time_scale = 4.0;
+                    values.env_slow_scale = 4.0;
+                    values.env_curve = 0.0;
                 }
             }
             _ => unreachable!(),
@@ -239,6 +249,10 @@ fn dsp_rapid_reversals_mute_sweeps_and_compensation_are_allocation_free() {
         values.solo = [(step / 17) % 2 == 0, false, (step / 19) % 2 == 0];
         values.bypass = [false, (step / 23) % 2 == 0, false];
         values.mix = if (step / 29) % 2 == 0 { 0.0 } else { 1.0 };
+        // Global envelope shaping sweep (curve 0/1 included).
+        values.env_time_scale = if (step / 43) % 2 == 0 { 0.5 } else { 2.0 };
+        values.env_slow_scale = if (step / 47) % 2 == 0 { 0.5 } else { 2.0 };
+        values.env_curve = if (step / 53) % 2 == 0 { 0.0 } else { 1.0 };
         // Compensation: move both splits across their legal range so the low-band
         // all-pass and LR4 coefficient tables refresh continuously.
         values.low_freq = if (step / 31) % 2 == 0 { 20.0 } else { 500.0 };

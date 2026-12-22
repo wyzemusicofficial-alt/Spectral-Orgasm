@@ -97,6 +97,14 @@ neon restyle.
   byte-identical, `chain.rs` 719 lines, 77 passed / 0 failed / 3 ignored, bundle rebuilt
   `2026-12-20T11:32:14Z`).
 
+**2026-12-21/22 (branch `gui-neon`, remediation Phase 8):**
+
+- `docs/proposals/01-envelope-multipliers.md` marked implemented (was "proposal, not
+  implemented"); the old counts/line references are historical proposal text.
+- [[Project Status]], [[Current Priorities]], [[Benchmarks]], [[Testing Overview]] and
+  `MANUAL_TESTS.md` updated for 54 params, 95 passing tests, 15 bench cases, 1000 golden
+  cases, pointer-click focus/keyboard widgets and bundle `2026-12-22T04:47:27Z`.
+
 ## Policy (see [[Vault Conventions]])
 
 - Never copy a claim from files 1–5, 7–11 into new docs without checking `src/` first.

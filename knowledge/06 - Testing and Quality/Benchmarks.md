@@ -2,8 +2,8 @@
 title: Benchmarks
 role: quality
 verification: verified
-verified_on: 2026-12-21
-last_run: "2026-12-21 — 14 benchmark cases (Phase 7 adds full_process_stereo_sample_soft_clip); soft clip 301.98 ns vs hard 307.89 ns on the subset"
+verified_on: 2026-12-22
+last_run: "2026-12-21 — 15 benchmark cases (Phase 8 adds transient_shaper_process_sample_curve1: 10.712 ns vs 10.700 ns exponential); full stereo 311.49 ns, full chain 125.31 ns, block512 web toggle 171.50 µs"
 daw_snapshot: "2026-11-11 — FL Studio monitor A/B: Spectral Orgasm 1.3 % / 150 µs vs kHs 0.7 % / 78 µs per block (buffer inferred 512 @ 44.1 kHz)"
 sources: [benches/dsp_benchmarks.rs, Cargo.toml, target/criterion/, src/dsp/transientshaper.rs, src/dsp/combfilter.rs, src/dsp/chain.rs]
 ---
@@ -17,9 +17,43 @@ Criterion performance suite for the DSP hot path (verified against source 2026-1
 - Harness: `benches/dsp_benchmarks.rs`, registered in `Cargo.toml`
   (`[[bench]] name = "dsp_benchmarks", harness = false`), dev-dep `criterion 0.8.2`.
 - Run with `cargo bench` (or `cargo bench --bench dsp_benchmarks`).
-- 8 bench functions → **14 measured cases** (the original 7, including full-process web-off and web-on variants, plus 6 Phase 0 corrected-path cases: `mix50`, `delta`, `mix0`, `gain_muted`, `gain_ramp`, `block512_web_toggle`, plus the Phase 7 `full_process_stereo_sample_soft_clip`). ~3 s warm-up + ~5 s sampling each; whole run ≈ 1 min after compile.
+- 7 bench functions → **15 measured cases** (the original 7, including full-process web-off
+  and web-on variants, plus 6 Phase 0 corrected-path cases: `mix50`, `delta`, `mix0`,
+  `gain_muted`, `gain_ramp`, `block512_web_toggle`, plus the Phase 7
+  `full_process_stereo_sample_soft_clip` and Phase 8's
+  `transient_shaper_process_sample_curve1`). ~3 s warm-up + ~5 s sampling each; whole run
+  ≈ 1 min after compile.
 - Bench machine: Intel Core i9-10850K @ 3.60 GHz, Windows (10.0.26300), `rustc 1.99.1`
   (x86_64-pc-windows-msvc), benches configured at 44.1 kHz.
+
+## Latest full run — 2026-12-21 (15 cases, after Phase 8)
+
+Criterion means (95 % CI) on the same machine/setup after the block-rate envelope-coefficient
+change:
+
+| Bench | Mean | vs 2026-12-18 |
+|---|---:|---:|
+| `transient_shaper_process_sample` | **10.700 ns** | +6.8 % |
+| `transient_shaper_process_sample_curve1` (new) | **10.712 ns** | — (vs curve 0: +0.1 %) |
+| `transient_shaper_process_sample_param_change` | **34.298 ns** | +8.2 % |
+| `crossover_process_sample` | **34.106 ns** | +9.6 % |
+| `comb_filter_process_sample` | **3.0198 ns** | +10.9 % |
+| `full_processing_chain` | **125.31 ns** | +2.4 % |
+| `full_process_stereo_sample` | **311.49 ns** | +4.3 % |
+| `full_process_stereo_sample_web` | **328.56 ns** | +3.5 % |
+| `full_process_stereo_sample_mix50` | **305.82 ns** | +2.6 % |
+| `full_process_stereo_sample_delta` | **302.92 ns** | +1.6 % |
+| `full_process_stereo_sample_mix0` | **308.99 ns** | +3.5 % |
+| `full_process_stereo_sample_gain_muted` | **111.36 ns** | +8.7 % |
+| `full_process_stereo_sample_soft_clip` | **318.05 ns** | vs hard in-run: +2.1 % |
+| `full_process_stereo_sample_gain_ramp` | **149.74 ns** | +9.3 % |
+| `full_process_stereo_block512_web_toggle` | **171.50 µs** | +2.7 % |
+
+All cases drifted up ~2–11 % uniformly relative to 2026-12-18, including the unchanged
+shaper/comb micro-benches, so treat the shift as machine/thermal state rather than a
+Phase 8 regression; `curve1` matches the exponential follower within noise (10.712 vs
+10.700 ns) because the effective coefficients are precomputed at block rate. A separate
+Phase 7 subset earlier on 2026-12-21 measured hard 307.89 ns vs soft 301.98 ns.
 
 ## Current baseline — 2026-12-18 (after Phase 0 DSP correctness)
 
@@ -174,7 +208,8 @@ table above**: shaper 7.35 ns / chain 167 ns were measured with folded conversio
 
 | Bench | What it measures | Input |
 |---|---|---|
-| `transient_shaper_process_sample` | one `TransientProcessor::process` | black-boxed 0.5, attack 6 dB, sustain −3 dB; envelope times 5/50/200 ms via legacy `set_times` |
+| `transient_shaper_process_sample` | one `TransientProcessor::process` | black-boxed 0.5, attack 6 dB, sustain −3 dB; envelope times 5/50 ms via legacy `set_times` (curve 0) |
+| `transient_shaper_process_sample_curve1` | same with `set_curve(1.0)` | linear-slew follower with precomputed curve-1 pole coefficients |
 | `transient_shaper_process_sample_param_change` | same, but dB alternates each call (cache miss) | attack 6/3 dB, sustain −3/−1.5 dB |
 | `crossover_process_sample` | one `ThreeBandCrossover::process` | 0.5 @ 44.1 kHz, 200/4000 Hz |
 | `comb_filter_process_sample` | one `CombFilter::process` | 0.5, 5 ms delay, fb 0.5, mix 1.0 |
@@ -183,6 +218,7 @@ table above**: shaper 7.35 ns / chain 167 ns were measured with folded conversio
 | `full_process_stereo_sample_mix50`, `._mix0`, `._delta` | same full path | Mix 50 %, Mix 0 %, or Delta |
 | `full_process_stereo_sample_gain_muted` | same full path with zero linear input/output gain | true-mute D6 path |
 | `full_process_stereo_sample_gain_ramp` | same full path, targets reversed every 441 samples | active 10 ms `GainRamp` both directions, amortized `prepare_block` |
+| `full_process_stereo_sample_soft_clip` | same full path with `safety_clip` + `clip_soft` on | soft-knee branch (threshold/knee/ceiling set in bench) |
 | `full_process_stereo_block512_web_toggle` | 512-frame block × 512 samples, Web toggles every block | 10 ms fade both directions + one-time comb clear; reports µs per block |
 
 Notes (verified):

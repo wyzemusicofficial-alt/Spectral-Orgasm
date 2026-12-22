@@ -228,6 +228,16 @@ pub struct SpectralOrgasmParams {
 
     #[id = "clip_ceiling"]
     pub clip_ceiling: FloatParam,
+
+    // Global envelope shaping (scales the per-band base times; curve shapes the follower)
+    #[id = "env_time_scale"]
+    pub env_time_scale: FloatParam,
+
+    #[id = "env_slow_scale"]
+    pub env_slow_scale: FloatParam,
+
+    #[id = "env_curve"]
+    pub env_curve: FloatParam,
 }
 
 impl Default for SpectralOrgasmParams {
@@ -342,6 +352,9 @@ impl Default for SpectralOrgasmParams {
             clip_threshold: clip_db_param("Clip Threshold", 0.0, -36.0, 0.0),
             clip_knee: clip_db_param("Clip Knee", 0.0, 0.0, 12.0),
             clip_ceiling: clip_db_param("Clip Ceiling", 0.0, -36.0, 0.0),
+            env_time_scale: env_scale_param("Env Time Scale", 1.0, 0.25, 4.0),
+            env_slow_scale: env_scale_param("Env Slow Scale", 1.0, 0.5, 4.0),
+            env_curve: env_curve_param("Env Curve", 0.0),
         }
     }
 }
@@ -449,6 +462,28 @@ fn envelope_mult_param(name: &str, default: f32) -> FloatParam {
     .with_value_to_string(value_formatter(4))
 }
 
+/// Global envelope-time scale (multiplicative). No smoother: the plugin reads `.value()` per
+/// block and never steps smoothers for these (block-quantized is intentional, see ADR-0014).
+fn env_scale_param(name: &str, default: f32, min: f32, max: f32) -> FloatParam {
+    FloatParam::new(
+        name,
+        default,
+        FloatRange::Skewed {
+            min,
+            max,
+            factor: FloatRange::skew_factor(0.5),
+        },
+    )
+    .with_unit(" x")
+    .with_value_to_string(value_formatter(4))
+}
+
+/// Global envelope-shape curve (0 = exponential follower, 1 = linear slew). No smoother.
+fn env_curve_param(name: &str, default: f32) -> FloatParam {
+    FloatParam::new(name, default, FloatRange::Linear { min: 0.0, max: 1.0 })
+        .with_value_to_string(value_formatter(2))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -460,9 +495,9 @@ mod tests {
     fn param_text_conversion_is_stable() {
         let params = SpectralOrgasmParams::default();
         let param_map = params.param_map();
-        assert_eq!(param_map.len(), 51);
+        assert_eq!(param_map.len(), 54);
 
-        for (id, ptr, _name) in param_map {
+        for (id, ptr, _name) in &param_map {
             if !matches!(ptr, ParamPtr::FloatParam(_)) {
                 continue;
             }
@@ -477,6 +512,35 @@ mod tests {
                 assert_eq!(text, round_tripped, "parameter {id} is not stable");
             }
         }
+
+        // New global envelope shaping params: check representative values / text.
+        assert_eq!(params.env_time_scale.value(), 1.0);
+        assert_eq!(params.env_slow_scale.value(), 1.0);
+        assert_eq!(params.env_curve.value(), 0.0);
+        assert_eq!(
+            params.env_time_scale.normalized_value_to_string(0.0, true),
+            "0.2500 x"
+        );
+        assert_eq!(
+            params.env_time_scale.normalized_value_to_string(1.0, true),
+            "4.0000 x"
+        );
+        assert_eq!(
+            params.env_slow_scale.normalized_value_to_string(0.0, true),
+            "0.5000 x"
+        );
+        assert_eq!(
+            params.env_slow_scale.normalized_value_to_string(1.0, true),
+            "4.0000 x"
+        );
+        assert_eq!(
+            params.env_curve.normalized_value_to_string(0.0, true),
+            "0.00"
+        );
+        assert_eq!(
+            params.env_curve.normalized_value_to_string(1.0, true),
+            "1.00"
+        );
     }
 
     #[test]
