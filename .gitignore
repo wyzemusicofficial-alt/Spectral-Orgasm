@@ -15,3 +15,7 @@ Cargo.lock.old
 
 # Obsidian per-machine state (vault content is tracked, workspace layout is not)
 knowledge/.obsidian/workspace*.json
+
+# relics/ — archived historical builds (read-only record; keep README.md tracked)
+relics/*
+!relics/README.md

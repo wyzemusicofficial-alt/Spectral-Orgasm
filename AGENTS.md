@@ -1,7 +1,7 @@
 # AGENTS.md — Instructions for AI Agents (OpenCode / Claude / etc.)
 
 **Project:** `spectral_orgasm` — "Spectral Orgasm", a 3-band transient shaper audio plugin
-(VST3 + CLAP) written in Rust. License: GPL-3.0-only. Author: Wyz3Music.
+(VST3 + CLAP) written in Rust. License: GPL-3.0-only. Author: J-HYE.
 
 **Knowledge vault:** the `knowledge/` folder at the repo root is an Obsidian-style vault of
 verified technical documentation. It is the project's source of truth for architecture,
@@ -92,3 +92,9 @@ cargo bench                                    # criterion DSP benchmarks
 
 Do not change application code, dependencies, DSP behaviour or build configuration when your
 task is documentation-only.
+
+## 6. Archived builds (`relics/`)
+
+`relics/` is a read-only historical record. Agents may read it to understand past progress, but
+must never build from, copy from, install, modify or treat anything in it as current. All work
+targets the current source tree and its latest bundle.
