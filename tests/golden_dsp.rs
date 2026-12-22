@@ -99,6 +99,26 @@ fn configs() -> Vec<Config> {
         v.clip = ClipParams::from_db(false, 0.0, 0.0, 0.0);
     });
     push("dc_blocker", &|v| v.dc_blocker = true);
+    // Phase 8 / ADR-0014: global envelope shaping (defaults stay bit-exact).
+    // Use non-neutral attack so the envelope actually shapes the signal.
+    push("env_time_scale_0p5", &|v| {
+        v.env_time_scale = 0.5;
+        v.bands[0].attack = 12.0;
+        v.bands[1].attack = 12.0;
+        v.bands[2].attack = 12.0;
+    });
+    push("env_time_scale_2", &|v| {
+        v.env_time_scale = 2.0;
+        v.bands[0].attack = 12.0;
+        v.bands[1].attack = 12.0;
+        v.bands[2].attack = 12.0;
+    });
+    push("env_curve_1", &|v| {
+        v.env_curve = 1.0;
+        v.bands[0].attack = 12.0;
+        v.bands[1].attack = 12.0;
+        v.bands[2].attack = 12.0;
+    });
 
     let mut mono = base_values();
     mono.bands[0].attack = 6.0;
