@@ -53,6 +53,8 @@ fn base_values() -> ProcessingValues {
         env_time_scale: 1.0,
         env_slow_scale: 1.0,
         env_curve: 0.0,
+        stereo_mode: 0,
+        stereo_link: 0.0,
         web_mode: false,
         delta: false,
         safety_clip: false,
@@ -118,6 +120,23 @@ fn configs() -> Vec<Config> {
         v.bands[0].attack = 12.0;
         v.bands[1].attack = 12.0;
         v.bands[2].attack = 12.0;
+    });
+
+    // Phase 9 / ADR-0015: stereo detection modes. Appended after the untouched default
+    // matrix so every pre-Phase-9 hash stays in place.
+    push("linked_100", &|v| {
+        v.stereo_mode = 1;
+        v.stereo_link = 1.0;
+        v.bands[0].attack = 12.0;
+        v.bands[1].attack = 9.0;
+        v.bands[2].attack = 6.0;
+        v.bands[1].sustain = -6.0;
+    });
+    push("mid_side", &|v| {
+        v.stereo_mode = 2;
+        v.bands[0].attack = 12.0;
+        v.bands[1].attack = 9.0;
+        v.bands[2].sustain = -6.0;
     });
 
     let mut mono = base_values();
