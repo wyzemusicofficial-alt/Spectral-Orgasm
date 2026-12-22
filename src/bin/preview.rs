@@ -102,7 +102,9 @@ fn spawn_test_signal(mut producer: rtrb::Producer<f32>) {
                     }
                 }
                 // Small LCG noise floor.
-                noise_state = noise_state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                noise_state = noise_state
+                    .wrapping_mul(1_664_525)
+                    .wrapping_add(1_013_904_223);
                 let noise = ((noise_state >> 8) as f32 / 16_777_216.0 - 0.5) * 0.05;
                 let _ = producer.push(sample + noise);
             }
@@ -118,10 +120,13 @@ fn main() {
 
     spawn_test_signal(producer);
 
+    let ui_scale = spectral_orgasm::gui::settings::UiSettings::load().scale;
+
     let editor = SpectralOrgasmEditor::new(
         params,
         SpectrumAnalyzer::new(consumer),
         sample_rate,
+        ui_scale,
     );
 
     let app = PreviewApp {
@@ -133,9 +138,11 @@ fn main() {
         EguiWindowSettings::new()
             .with_title("Spectral Orgasm - GUI Preview")
             .with_size(LogicalSize {
-                width: 1180.0,
-                height: 820.0,
-            }),
+                width: spectral_orgasm::gui::BASE_WIDTH,
+                height: spectral_orgasm::gui::BASE_HEIGHT,
+            })
+            .with_zoom_factor(ui_scale)
+            .with_resizable(true),
         app,
     )
     .expect("failed to open preview window")

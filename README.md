@@ -1,10 +1,10 @@
 # Spectral Orgasm
 
-3-band Transient Shaper with optional Web/Comb features — built with `nice-plug 0.3` + `Slint 1.16.1` (`slint-baseview 0.1`) + `plotters` spectrum (1216×220).
+3-band Transient Shaper with optional Web/Comb features — built with `nice-plug 0.3`, a native `nice-plug-egui 0.4` / `egui 0.36` editor, and an integrated `realfft` spectrum analyzer.
 
 ## Requirements
 
-- [Rust](https://rustup.rs/) (stable, 1.70+)
+- [Rust](https://rustup.rs/) (stable; CI uses the current stable toolchain)
 - Windows 10/11 (VST3/CLAP targets `x86_64-win`)
 - For installer: [Inno Setup 6](https://jrsoftware.org/isinfo.php)
 - macOS export: macOS with Xcode Command Line Tools (including `lipo`)
@@ -98,9 +98,13 @@ target/bundled/Spectral Orgasm.vst3/
 
 ## GUI
 
-- Window: `1280x1080`, spectrum canvas `1216x220` (`src/gui.rs:21,31`)
-- Slint `TouchArea` vertical drag = `egui::Sense::drag` equivalent; integrated FFT + crossover markers rendered in `src/gui.rs:283` (`render()`)
-- Palette `ui/palette.slint`: Low `#00B4D8`, Mid `#9D4EDD`, High `#FF4D6D`
+- Native egui editor; logical size `1180x820` (`BASE_WIDTH` / `BASE_HEIGHT` in `src/gui/mod.rs`).
+- Layout lives in `src/gui/mod.rs`, the FFT + crossover plot and drag handles in
+  `src/gui/analyzer.rs`, and reusable knobs/toggles in `src/gui/widgets.rs`.
+- Spectrum analysis runs on the GUI thread (`src/spectrum.rs`), fed by the lock-free
+  `rtrb` ring buffer; the audio thread never runs FFT or rendering.
+- Palette (`src/gui/theme.rs`): Low `#38BDF8`, Mid `#C084FC`, High `#F87171`.
+- `cargo run --release --bin preview` opens the editor in a standalone window without a DAW.
 
 ## DSP
 

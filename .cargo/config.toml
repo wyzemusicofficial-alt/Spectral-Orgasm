@@ -1,7 +1,6 @@
 ﻿[alias]
 xtask = "run --manifest-path xtask/Cargo.toml --"
 
-# nice-plug outputs:
-# CLAP: target/release/spectral_orgasm_clap.dll -> install as .clap
-# VST3: target/release/spectral_orgasm_vst3.dll -> install into .vst3 bundle
+# Bundling: `cargo xtask bundle spectral_orgasm --release` builds the single cdylib
+# `target/release/spectral_orgasm.dll` and writes both formats into `target/bundled/`.
 

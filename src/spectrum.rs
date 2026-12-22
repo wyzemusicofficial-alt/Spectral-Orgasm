@@ -20,8 +20,11 @@ pub struct SpectrumAnalyzer {
     consumer: Consumer<f32>,
     fft: std::sync::Arc<dyn RealToComplex<f32>>,
     window: Vec<f32>,
-    /// Rolling window of the most recent mono-mix samples.
-    sample_buffer: Vec<f32>,
+    /// Fixed ring of the most recent mono-mix samples. The oldest sample lives at
+    /// `write_pos`; nothing is ever shifted or reallocated.
+    sample_buffer: [f32; FFT_SIZE],
+    write_pos: usize,
+    filled: usize,
     input: Vec<f32>,
     output: Vec<Complex<f32>>,
     /// Latest spectrum in dB, clamped to [-80, 12].
@@ -45,7 +48,9 @@ impl SpectrumAnalyzer {
             consumer,
             fft,
             window,
-            sample_buffer: Vec::with_capacity(FFT_SIZE),
+            sample_buffer: [0.0; FFT_SIZE],
+            write_pos: 0,
+            filled: 0,
             input,
             output,
             db_bins: vec![-80.0; BIN_COUNT],
@@ -57,15 +62,21 @@ impl SpectrumAnalyzer {
     /// **Must be called from the GUI thread only** (never the audio thread).
     pub fn process_fft(&mut self) {
         while let Ok(sample) = self.consumer.pop() {
-            self.sample_buffer.push(sample);
-            if self.sample_buffer.len() > FFT_SIZE {
-                self.sample_buffer.remove(0);
-            }
+            self.sample_buffer[self.write_pos] = sample;
+            self.write_pos = (self.write_pos + 1) % FFT_SIZE;
+            self.filled = (self.filled + 1).min(FFT_SIZE);
         }
 
-        if self.sample_buffer.len() == FFT_SIZE {
-            for (i, s) in self.sample_buffer.iter().enumerate() {
-                self.input[i] = *s * self.window[i];
+        if self.filled == FFT_SIZE {
+            // Read in chronological order, starting from the oldest sample. The index is
+            // advanced by hand so the `% FFT_SIZE` division is not paid per sample.
+            let mut index = self.write_pos;
+            for i in 0..FFT_SIZE {
+                self.input[i] = self.sample_buffer[index] * self.window[i];
+                index += 1;
+                if index == FFT_SIZE {
+                    index = 0;
+                }
             }
 
             if self.fft.process(&mut self.input, &mut self.output).is_ok() {
@@ -75,5 +86,51 @@ impl SpectrumAnalyzer {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rtrb::RingBuffer;
+
+    #[test]
+    fn rolling_buffer_keeps_the_most_recent_samples_in_order() {
+        let (mut producer, consumer) = RingBuffer::new(FFT_SIZE + 8);
+        let mut analyzer = SpectrumAnalyzer::new(consumer);
+
+        // Push more than one full window so the ring has wrapped at least once.
+        let total = FFT_SIZE + 5;
+        for i in 0..total {
+            producer.push(i as f32).expect("ring buffer has room");
+        }
+
+        analyzer.process_fft();
+
+        // Reading from `write_pos` must yield the last FFT_SIZE samples in chronological
+        // order. (`realfft` reuses `input` as scratch, so inspect the ring directly.)
+        let first = total - FFT_SIZE;
+        for i in 0..FFT_SIZE {
+            let index = (analyzer.write_pos + i) % FFT_SIZE;
+            let expected = (first + i) as f32;
+            assert_eq!(
+                analyzer.sample_buffer[index], expected,
+                "ring sample {i} out of order after wrap"
+            );
+        }
+    }
+
+    #[test]
+    fn buffer_does_not_produce_a_spectrum_until_full() {
+        let (mut producer, consumer) = RingBuffer::new(FFT_SIZE + 8);
+        let mut analyzer = SpectrumAnalyzer::new(consumer);
+
+        for i in 0..FFT_SIZE - 1 {
+            producer.push(i as f32).expect("ring buffer has room");
+        }
+
+        analyzer.process_fft();
+
+        assert!(analyzer.db_bins.iter().all(|&db| db == -80.0));
     }
 }

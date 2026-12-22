@@ -11,13 +11,18 @@ description = "a plugin that makes you feel orgasm from any sound by using this 
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-nice-plug = "0.3"
+nice-plug = { version = "0.3", features = ["unsafe_flush_denormals"] }
 nice-plug-egui = "0.4"
 egui = { version = "0.36", features = ["default_fonts"] }
 realfft = "3.5"
 atomic_float = "1.1"
 rtrb = "0.3.3"
 num-complex = "0.4"
+directories = "5.0"
+rfd = "0.14"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+anyhow = "1.0"
 
 [profile.release]
 lto = "thin"
@@ -27,3 +32,16 @@ strip = "symbols"
 inherits = "release"
 debug = true
 strip = "none"
+
+[[bench]]
+name = "dsp_benchmarks"
+harness = false
+
+[dev-dependencies]
+criterion = "0.8.2"
+
+# Patched copy of nice-plug 0.3.0 (ISC). Two CLAP wrapper fixes that cannot be reached from the
+# plugin side: a corrupt state length prefix could abort the host, and `state.load()` did not ask
+# the host to rescan parameter values. See vendor/nice-plug-0.3.0/PATCHES.md.
+[patch.crates-io]
+nice-plug = { path = "vendor/nice-plug-0.3.0" }

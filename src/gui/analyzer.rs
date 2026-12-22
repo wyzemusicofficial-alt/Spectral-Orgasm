@@ -7,10 +7,12 @@
 // can never drift away from its interaction areas.
 
 use egui::{Color32, CornerRadius, Id, Pos2, Rect, Shape, Ui, Vec2};
+use num_complex::Complex32;
 
+use super::theme as th;
+use crate::dsp::biquad::BiquadCoeffs;
 use nice_plug::context::gui::ParamSetter;
 use nice_plug::prelude::FloatParam;
-use super::theme as th;
 
 // ── Metrics ───────────────────────────────────────────────────────────────────
 
@@ -83,22 +85,18 @@ impl Axis {
 
 // ── Panel ─────────────────────────────────────────────────────────────────────
 
-pub fn show(
-    ui: &mut Ui,
-    id: Id,
-    dragging: &mut Option<CrossoverHandle>,
-    input: AnalyzerInput<'_>,
-) {
+pub fn show(ui: &mut Ui, id: Id, dragging: &mut Option<CrossoverHandle>, input: AnalyzerInput<'_>) {
     let width = ui.available_width();
     let (panel, _) = ui.allocate_exact_size(Vec2::new(width, PANEL_H), egui::Sense::hover());
 
     let painter = ui.painter_at(panel);
-    painter.rect_filled(panel, CornerRadius::same(th::RADIUS), th::BG_PANEL);
-    painter.rect_stroke(
+    painter.rect_filled(panel, CornerRadius::same(th::HUD_RADIUS), th::BG_PANEL);
+    th::hud_surface(
+        &painter,
         panel,
-        CornerRadius::same(th::RADIUS),
-        egui::Stroke::new(1.0, th::BORDER),
-        egui::StrokeKind::Middle,
+        th::NEON_BORDER,
+        th::ACCENT,
+        th::ACCENT.linear_multiply(0.4),
     );
 
     draw_header(ui, &painter, panel, &input);
@@ -108,11 +106,11 @@ pub fn show(
         Pos2::new(panel.left() + 10.0, panel.top() + 30.0),
         Pos2::new(panel.right() - 10.0, panel.bottom() - 10.0),
     );
-    painter.rect_filled(graph, 6.0, th::BG_GRAPH);
+    painter.rect_filled(graph, CornerRadius::same(th::HUD_RADIUS), th::BG_GRAPH);
     painter.rect_stroke(
         graph,
-        6.0,
-        egui::Stroke::new(1.0, th::BORDER),
+        CornerRadius::same(th::HUD_RADIUS),
+        egui::Stroke::new(1.0, th::NEON_BORDER),
         egui::StrokeKind::Middle,
     );
 
@@ -123,9 +121,15 @@ pub fn show(
     );
     let axis = Axis::new(plot);
 
-    draw_grid(&painter, graph, plot, &axis);
+    draw_grid(ui, &painter, graph, plot, &axis);
     draw_spectrum(&painter, plot, &axis, input.db_bins, input.sample_rate);
-    draw_crossover_curves(&painter, &axis, input.low_freq, input.high_freq);
+    draw_crossover_curves(
+        &painter,
+        &axis,
+        input.sample_rate,
+        input.low_freq,
+        input.high_freq,
+    );
     draw_handles(ui, id, dragging, &painter, graph, plot, &axis, &input);
 }
 
@@ -139,8 +143,7 @@ fn draw_header(ui: &Ui, painter: &egui::Painter, panel: Rect, input: &AnalyzerIn
         painter,
         Pos2::new(panel.left() + 12.0, y),
         egui::Align2::LEFT_CENTER,
-        egui::RichText::new("SPECTRUM & CROSSOVER")
-            .size(10.0)
+        th::caps("SPECTRUM & CROSSOVER", th::FONT_BODY)
             .strong()
             .color(th::TEXT_MUTED),
     );
@@ -161,16 +164,21 @@ fn draw_header(ui: &Ui, painter: &egui::Painter, panel: Rect, input: &AnalyzerIn
         ),
     ];
 
-    let font = egui::FontId::proportional(9.5);
+    let font = egui::FontId::proportional(th::FONT_LABEL);
     let mut x = panel.right() - 12.0;
     for (text, color) in readouts.iter().rev() {
-        let w = painter.layout_no_wrap(text.clone(), font.clone(), *color).size().x;
-        painter.text(
+        let w = painter
+            .layout_no_wrap(text.clone(), font.clone(), *color)
+            .size()
+            .x;
+        th::paint_text(
+            ui,
+            painter,
             Pos2::new(x - w, y),
             egui::Align2::LEFT_CENTER,
-            text,
-            font.clone(),
-            *color,
+            egui::RichText::new(text.as_str())
+                .size(th::FONT_LABEL)
+                .color(*color),
         );
         x -= w + 18.0;
     }
@@ -178,8 +186,8 @@ fn draw_header(ui: &Ui, painter: &egui::Painter, panel: Rect, input: &AnalyzerIn
 
 // ── Grid ──────────────────────────────────────────────────────────────────────
 
-fn draw_grid(painter: &egui::Painter, graph: Rect, plot: Rect, axis: &Axis) {
-    let grid = egui::Stroke::new(0.4, Color32::from_rgba_premultiplied(0x18, 0x1F, 0x30, 0x60));
+fn draw_grid(ui: &Ui, painter: &egui::Painter, graph: Rect, plot: Rect, axis: &Axis) {
+    let grid = egui::Stroke::new(0.4, th::PLOT_GRID);
 
     for db in [6.0, 0.0, -12.0, -24.0, -36.0, -48.0, -60.0] {
         let y = axis.y_of(db);
@@ -187,7 +195,7 @@ fn draw_grid(painter: &egui::Painter, graph: Rect, plot: Rect, axis: &Axis) {
         painter.line_segment(
             [Pos2::new(plot.left(), y), Pos2::new(plot.right(), y)],
             if zero {
-                egui::Stroke::new(0.8, Color32::from_rgba_premultiplied(0x2A, 0x60, 0x80, 0x90))
+                egui::Stroke::new(0.8, th::PLOT_ZERO)
             } else {
                 grid
             },
@@ -198,20 +206,20 @@ fn draw_grid(painter: &egui::Painter, graph: Rect, plot: Rect, axis: &Axis) {
         } else {
             format!("{db:.0}")
         };
-        painter.text(
+        th::paint_text(
+            ui,
+            painter,
             Pos2::new(graph.right() - 30.0, y),
             egui::Align2::LEFT_CENTER,
-            label,
-            egui::FontId::proportional(8.5),
-            if zero {
-                th::TEXT_PRIMARY
-            } else {
-                th::TEXT_DIM
-            },
+            egui::RichText::new(label)
+                .size(th::FONT_MICRO)
+                .color(if zero { th::TEXT_PRIMARY } else { th::TEXT_DIM }),
         );
     }
 
-    for freq in [50.0, 100.0, 200.0, 500.0, 1_000.0, 2_000.0, 5_000.0, 10_000.0] {
+    for freq in [
+        50.0, 100.0, 200.0, 500.0, 1_000.0, 2_000.0, 5_000.0, 10_000.0,
+    ] {
         let x = axis.x_of(freq);
         painter.line_segment(
             [Pos2::new(x, plot.top()), Pos2::new(x, plot.bottom())],
@@ -219,13 +227,20 @@ fn draw_grid(painter: &egui::Painter, graph: Rect, plot: Rect, axis: &Axis) {
         );
     }
 
-    for (freq, label) in [(20.0, "20"), (100.0, "100"), (1_000.0, "1k"), (10_000.0, "10k")] {
-        painter.text(
+    for (freq, label) in [
+        (20.0, "20"),
+        (100.0, "100"),
+        (1_000.0, "1k"),
+        (10_000.0, "10k"),
+    ] {
+        th::paint_text(
+            ui,
+            painter,
             Pos2::new(axis.x_of(freq), graph.bottom() - 4.0),
             egui::Align2::CENTER_BOTTOM,
-            label,
-            egui::FontId::proportional(8.5),
-            th::TEXT_DIM,
+            egui::RichText::new(label)
+                .size(th::FONT_MICRO)
+                .color(th::TEXT_DIM),
         );
     }
 }
@@ -262,51 +277,70 @@ fn draw_spectrum(
         return;
     }
 
-    // Closed, concave fill. `convex_polygon` cannot represent this shape and renders it
-    // as a solid blob; a closed `PathShape` is tessellated correctly.
-    let mut fill = points.clone();
-    fill.push(Pos2::new(points.last().unwrap().x, plot.bottom()));
-    fill.push(Pos2::new(points.first().unwrap().x, plot.bottom()));
-
-    painter.add(path(
-        fill,
-        true,
-        Color32::from_rgba_unmultiplied(0x38, 0xBD, 0xF8, 0x16),
-        egui::Stroke::NONE,
-    ));
-    painter.add(path(
-        points,
-        false,
-        Color32::TRANSPARENT,
-        egui::Stroke::new(1.2, th::ACCENT.linear_multiply(0.5)),
-    ));
-}
-
-/// Build a stroked/filled path shape.
-fn path(points: Vec<Pos2>, closed: bool, fill: Color32, stroke: egui::Stroke) -> Shape {
-    Shape::Path(egui::epaint::PathShape {
-        points,
-        closed,
-        fill,
-        stroke: stroke.into(),
-    })
+    // Convex quad strips. egui tessellates a filled PathShape as a triangle fan from the
+    // first point, which turns this concave skyline into fan-shaped wedges anchored at the
+    // left edge. One strip per segment is exact, orientation-independent and cheap.
+    let color = th::SPECTRUM_FILL;
+    let mut mesh = egui::Mesh::default();
+    for w in points.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let i = mesh.vertices.len() as u32;
+        mesh.colored_vertex(a, color);
+        mesh.colored_vertex(b, color);
+        mesh.colored_vertex(Pos2::new(b.x, plot.bottom()), color);
+        mesh.colored_vertex(Pos2::new(a.x, plot.bottom()), color);
+        mesh.add_triangle(i, i + 1, i + 2);
+        mesh.add_triangle(i, i + 2, i + 3);
+    }
+    painter.add(Shape::mesh(mesh));
+    th::glow_stroke(painter, &points, th::ACCENT.linear_multiply(0.5), 1.2);
 }
 
 // ── Crossover response curves ─────────────────────────────────────────────────
 
-/// Fourth-order Linkwitz-Riley magnitude response, in dB.
-fn lr4_db(freq: f32, cutoff: f32, high_pass: bool) -> f32 {
-    let r = freq / cutoff.max(1.0);
-    let mag = if high_pass {
-        (r * r) / (1.0 + r * r)
-    } else {
-        1.0 / (1.0 + r * r)
-    };
-    20.0 * mag.max(1e-4).log10()
+/// Butterworth Q used by the DSP's Linkwitz-Riley stages.
+const LR_Q: f32 = std::f32::consts::FRAC_1_SQRT_2;
+
+/// Complex response of one biquad at `freq`, evaluated from the same coefficients the
+/// audio path uses.
+fn biquad_response(coeffs: &BiquadCoeffs, freq: f32, sample_rate: f32) -> Complex32 {
+    let omega = std::f32::consts::TAU * freq / sample_rate.max(1.0);
+    let z1 = Complex32::from_polar(1.0, -omega);
+    let z2 = z1 * z1;
+
+    let numerator = Complex32::new(coeffs.b0, 0.0) + z1 * coeffs.b1 + z2 * coeffs.b2;
+    let denominator = Complex32::new(1.0, 0.0) + z1 * coeffs.a1 + z2 * coeffs.a2;
+
+    numerator / denominator
 }
 
-fn draw_crossover_curves(painter: &egui::Painter, axis: &Axis, low: f32, high: f32) {
+/// Magnitude of one biquad in dB.
+fn biquad_db(coeffs: &BiquadCoeffs, freq: f32, sample_rate: f32) -> f32 {
+    let magnitude = biquad_response(coeffs, freq, sample_rate).norm();
+    20.0 * magnitude.max(1e-4).log10()
+}
+
+/// Fourth-order Linkwitz-Riley response from two cascaded identical biquads, in dB.
+fn lr4_db(coeffs: &BiquadCoeffs, freq: f32, sample_rate: f32) -> f32 {
+    2.0 * biquad_db(coeffs, freq, sample_rate)
+}
+
+fn draw_crossover_curves(
+    painter: &egui::Painter,
+    axis: &Axis,
+    sample_rate: f32,
+    low: f32,
+    high: f32,
+) {
     const STEPS: usize = 160;
+
+    // Derive the plot from the exact coefficient formulas used by `LinkwitzRileyFilter`
+    // instead of a hand-written magnitude approximation, so display and DSP cannot drift.
+    let sr = sample_rate.max(1.0);
+    let low_lp = BiquadCoeffs::lowpass(sr, low, LR_Q);
+    let low_hp = BiquadCoeffs::highpass(sr, low, LR_Q);
+    let high_lp = BiquadCoeffs::lowpass(sr, high, LR_Q);
+    let high_hp = BiquadCoeffs::highpass(sr, high, LR_Q);
 
     let mut curves = [
         (Vec::with_capacity(STEPS + 1), th::LOW_BAND.accent),
@@ -319,28 +353,19 @@ fn draw_crossover_curves(painter: &egui::Painter, axis: &Axis, low: f32, high: f
         let freq = 10.0_f32.powf(axis.l_min + t * (axis.l_max - axis.l_min));
         let x = axis.x_of(freq);
 
-        let db_low = lr4_db(freq, low, false);
-        let db_high = lr4_db(freq, high, true);
-        let db_mid = lr4_db(freq, low, true) + lr4_db(freq, high, false);
+        let db_low = lr4_db(&low_lp, freq, sr);
+        let db_high = lr4_db(&high_hp, freq, sr);
+        let db_mid = lr4_db(&low_hp, freq, sr) + lr4_db(&high_lp, freq, sr);
 
         curves[0].0.push(Pos2::new(x, axis.y_of(db_low)));
-        curves[1].0.push(Pos2::new(x, axis.y_of(db_mid.clamp(DB_MIN, DB_MAX))));
+        curves[1]
+            .0
+            .push(Pos2::new(x, axis.y_of(db_mid.clamp(DB_MIN, DB_MAX))));
         curves[2].0.push(Pos2::new(x, axis.y_of(db_high)));
     }
 
     for (points, color) in curves {
-        painter.add(path(
-            points.clone(),
-            false,
-            Color32::TRANSPARENT,
-            egui::Stroke::new(5.0, color.linear_multiply(0.10)),
-        ));
-        painter.add(path(
-            points,
-            false,
-            Color32::TRANSPARENT,
-            egui::Stroke::new(1.8, color),
-        ));
+        th::glow_stroke(painter, &points, color, 1.8);
     }
 }
 
@@ -365,10 +390,7 @@ fn draw_handles(
     let label_y = plot.top() + 11.0;
 
     // Guide lines.
-    for (x, color) in [
-        (x_low, th::LOW_BAND.accent),
-        (x_high, th::HIGH_BAND.accent),
-    ] {
+    for (x, color) in [(x_low, th::LOW_BAND.accent), (x_high, th::HIGH_BAND.accent)] {
         painter.line_segment(
             [Pos2::new(x, plot.top()), Pos2::new(x, plot.bottom())],
             egui::Stroke::new(0.8, color.linear_multiply(0.25)),
@@ -391,19 +413,28 @@ fn draw_handles(
             th::HIGH_BAND.accent,
         ),
     ] {
-        painter.text(
+        th::paint_text(
+            ui,
+            painter,
             Pos2::new(x, plot.top() + 40.0),
             egui::Align2::CENTER_CENTER,
-            text,
-            egui::FontId::proportional(10.0),
-            color.linear_multiply(0.45),
+            egui::RichText::new(text)
+                .size(th::FONT_BODY)
+                .color(color.linear_multiply(0.45)),
         );
     }
 
-    // Handles.
+    // Handles. The two wide halo discs are clipped to the plot area so a handle at the
+    // extreme frequencies cannot paint over the graph border or the axis gutters.
+    let bloom_painter = painter.with_clip_rect(plot);
     for (x, color) in [(x_low, th::LOW_BAND.accent), (x_high, th::HIGH_BAND.accent)] {
         let center = Pos2::new(x, y_cross);
-        painter.circle_filled(center, 12.0, color.linear_multiply(0.06));
+        bloom_painter.circle_filled(
+            center,
+            th::HANDLE_BLOOM_R,
+            color.linear_multiply(th::HANDLE_BLOOM_ALPHA),
+        );
+        bloom_painter.circle_filled(center, 12.0, color.linear_multiply(0.06));
         painter.circle_filled(center, 8.0, th::BG_GRAPH);
         painter.circle_stroke(center, 8.0, egui::Stroke::new(2.5, color));
         painter.circle_filled(center, 2.0, color.linear_multiply(0.6));
@@ -415,7 +446,12 @@ fn draw_handles(
         (x_mid, mid_freq, th::MID_BAND.accent),
         (x_high, input.high_freq, th::HIGH_BAND.accent),
     ] {
-        draw_freq_label(painter, Pos2::new(x, label_y), &format!("{freq:.0} Hz"), color);
+        draw_freq_label(
+            painter,
+            Pos2::new(x, label_y),
+            &format!("{freq:.0} Hz"),
+            color,
+        );
     }
 
     // ── Interaction ──
@@ -453,7 +489,9 @@ fn draw_handles(
                 }
                 CrossoverHandle::High => {
                     let min = (input.low_freq + 100.0).min(15_000.0);
-                    input.setter.set_parameter(input.high, freq.clamp(min, 16_000.0));
+                    input
+                        .setter
+                        .set_parameter(input.high, freq.clamp(min, 16_000.0));
                 }
             }
         }
@@ -470,11 +508,80 @@ fn draw_handles(
 
 /// Small rounded label with a translucent backing, used for the crossover readouts.
 fn draw_freq_label(painter: &egui::Painter, center: Pos2, text: &str, color: Color32) {
-    let font = egui::FontId::proportional(9.0);
+    let font = egui::FontId::proportional(th::FONT_SMALL);
     let galley = painter.layout_no_wrap(text.to_string(), font.clone(), color);
     let size = Vec2::new(galley.size().x + 8.0, galley.size().y + 4.0);
 
     let rect = Rect::from_center_size(center, size);
-    painter.rect_filled(rect, 3.0, Color32::from_rgba_unmultiplied(0x08, 0x0B, 0x14, 0xCC));
+    painter.rect_filled(rect, 3.0, th::FREQ_LABEL_BG);
     painter.galley(rect.left_top() + Vec2::new(4.0, 2.0), galley, color);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lr4_response(coeffs: &BiquadCoeffs, freq: f32, sample_rate: f32) -> Complex32 {
+        let single = biquad_response(coeffs, freq, sample_rate);
+        single * single
+    }
+
+    fn db(response: Complex32) -> f32 {
+        20.0 * response.norm().max(1e-12).log10()
+    }
+
+    #[test]
+    fn lr4_curve_matches_cutoff_slope_and_flat_sum() {
+        let sample_rate = 48_000.0;
+        let low = 200.0;
+        let high = 4_000.0;
+
+        let low_lp = BiquadCoeffs::lowpass(sample_rate, low, LR_Q);
+        let low_hp = BiquadCoeffs::highpass(sample_rate, low, LR_Q);
+        let high_lp = BiquadCoeffs::lowpass(sample_rate, high, LR_Q);
+        let high_hp = BiquadCoeffs::highpass(sample_rate, high, LR_Q);
+
+        // Both LR4 sides are -6.02 dB at their crossover.
+        let low_at_cutoff = db(lr4_response(&low_lp, low, sample_rate));
+        let low_hp_at_cutoff = db(lr4_response(&low_hp, low, sample_rate));
+        let high_at_cutoff = db(lr4_response(&high_hp, high, sample_rate));
+        for (label, value) in [
+            ("low lowpass", low_at_cutoff),
+            ("low highpass", low_hp_at_cutoff),
+            ("high highpass", high_at_cutoff),
+        ] {
+            assert!(
+                (value - (-6.0206)).abs() < 0.05,
+                "{label} at cutoff was {value} dB, expected -6.02 dB"
+            );
+        }
+
+        // LR4 low-pass slope is ~24 dB/octave in the stopband.
+        let at_8x = db(lr4_response(&low_lp, 8.0 * low, sample_rate));
+        let at_16x = db(lr4_response(&low_lp, 16.0 * low, sample_rate));
+        let slope_per_octave = at_8x - at_16x;
+        assert!(
+            (slope_per_octave - 24.0).abs() < 1.0,
+            "LR4 slope was {slope_per_octave} dB/oct, expected ~24"
+        );
+
+        // The three band responses must sum to roughly unity. This 3-way LR4 topology is
+        // not a mathematically exact allpass (the two crossovers interact), so the
+        // analogue sum dips by ~0.3 % near the lower crossover; anything larger would
+        // mean the displayed curves no longer match the filters.
+        for freq in [
+            20.0, 50.0, 100.0, 200.0, 500.0, 1_000.0, 4_000.0, 10_000.0, 20_000.0,
+        ] {
+            let low_band = lr4_response(&low_lp, freq, sample_rate);
+            let mid_band = lr4_response(&low_hp, freq, sample_rate)
+                * lr4_response(&high_lp, freq, sample_rate);
+            let high_band = lr4_response(&high_hp, freq, sample_rate);
+            let sum = low_band + mid_band + high_band;
+            assert!(
+                (sum.norm() - 1.0).abs() < 0.01,
+                "band sum at {freq} Hz had magnitude {}, expected ~1.0",
+                sum.norm()
+            );
+        }
+    }
 }
