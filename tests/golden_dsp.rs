@@ -140,6 +140,20 @@ fn configs() -> Vec<Config> {
         v.bands[2].sustain = -6.0;
     });
 
+    // Phase 10: optional oversampling (off default stays byte-identical above).
+    push("oversample_2x", &|v| {
+        v.oversample = 1;
+        v.bands[0].attack = 12.0;
+        v.bands[1].sustain = -6.0;
+        v.safety_clip = true;
+    });
+    push("oversample_4x", &|v| {
+        v.oversample = 2;
+        v.bands[1].attack = 9.0;
+        v.bands[2].attack = 6.0;
+        v.web_mode = true;
+    });
+
     let mut mono = base_values();
     mono.bands[0].attack = 6.0;
     mono.bands[1].sustain = -3.0;
