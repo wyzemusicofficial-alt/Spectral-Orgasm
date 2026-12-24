@@ -182,16 +182,16 @@ fn load_cases() -> [(&'static str, String); 3] {
     let ours = |name: &str| load(fixtures().join("preset_mapping").join(name));
     [
         (
-            "load_all_changed.log",
+            "load_all_changed.txt",
             load_log(&ours("all_changed.json"), &SpectralOrgasmParams::default()),
         ),
         (
-            "load_legacy.log",
+            "load_legacy.txt",
             load_log(&load(fixtures().join("clean-v1.json")), &all_changed()),
         ),
         (
             // Wrong types, a whole-number float and an unknown key.
-            "load_odd.log",
+            "load_odd.txt",
             load_log(&ours("odd.json"), &all_changed()),
         ),
     ]
