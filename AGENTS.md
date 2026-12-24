@@ -27,6 +27,10 @@ Read these first (small files, load only what you need):
 | Presets                 | `knowledge/05 - UI and Design/Preset System.md`                         |
 | Anything architectural  | `knowledge/08 - Decisions/ADR Index.md`                                 |
 
+**Git history:** recent work may be on unmerged, unpushed branches, so `main` can be behind.
+Check `git branch -v` and `git log --oneline -20` for the current branch, and
+`git log --oneline --graph --all` for everything. `git show <commit>` shows one change.
+
 ## 2. While working
 
 - **Verify before trusting.** Vault docs are checked against source, but source always wins.
