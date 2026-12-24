@@ -11,6 +11,11 @@ sources: [Cargo.toml, src/lib.rs, src/params.rs, src/dsp/, src/dsp/band.rs, src/
 Snapshot of what exists in the repository, verified against source on **2026-12-22**.
 Update this note whenever the implementation meaningfully changes.
 
+> **Preset mapping from the parameter map - 2026-12-24 (branch `arch/deepening`, not
+> pushed).** Save/load walk `param_map()` ([[ADR-0019 Preset Mapping From The Parameter Map]]).
+> `cargo test`: 133 passed / 0 failed / 6 ignored. FL Studio check of this build
+> **UNVERIFIED**.
+
 > **Block snapshot module - 2026-12-24 (branch `arch/deepening`, not pushed).** The
 > parameter-to-DSP translation moved from `process()` to `src/snapshot.rs`
 > ([[ADR-0018 Block Snapshot Module]]); no behaviour change in the pinned renders.

@@ -107,4 +107,14 @@ Plan-specific checks: none yet.
   would move ahead of `safety_clip`, `dc_blocker`, `clip_soft`.
 - **Owner decisions:** (1) accept the three-pass gesture order; (2) walk `param_map()` with
   `unsafe` kept in one private function.
-- **Plan:** `docs/architecture/PLAN-preset-mapping.md` - **stopped**, waiting for approval.
+- **Plan:** `docs/architecture/PLAN-preset-mapping.md` - approved by the owner.
+
+| Step | Commit | Result |
+|---|---|---|
+| 1 characterisation tests | `714332c`, `1003cdb`, `b63652c` | 133 / 0 / 6 |
+| 2 save by walking | `e2206f0` | 133 / 0 / 6, saved bytes unchanged |
+| 3 load by walking | `4eefc42` | 133 / 0 / 6, only the agreed switch order edited |
+| 4 documentation | follows | see the session handoff |
+
+`714332c` alone lacks the three load records (git-ignored `*.log`); `b63652c` adds them.
+In step 3 one gate run failed with `LNK1104` (a locked test program); the rerun passed.

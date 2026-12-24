@@ -221,7 +221,7 @@ snapshot once per block ([[ADR-0013 Soft Clip Limiter Stage]]).
 
 ## Preset serialization
 
-Every one of the 57 IDs is written into JSON presets (`Preset::from_params`) and applied
+Preset code walks the parameter list, so every one of the 57 IDs is written into JSON presets (`Preset::from_params`) and applied
 back by ID (`Preset::apply`). `stereo_mode` and `oversample` are stored as JSON integers
 (`ParamValue::Int`) and `stereo_link` as a float (integer-coded floats are also accepted).
 Under P1 (2026-12-18), `apply` first restores every declared factory default and then

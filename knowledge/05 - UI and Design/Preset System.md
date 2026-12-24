@@ -31,11 +31,14 @@ from host/session state saving.
   renaming a param ID silently orphans it from existing presets. `stereo_mode` and
   `oversample` are written as JSON integers (`0`/`1`/`2`); `stereo_link` is a float (0–100 %).
 - Pretty-printed (`to_string_pretty`) — human-editable and diffable.
+- Since 2026-12-24 both directions walk `param_map()` (`typed_params` in `format.rs`), so a
+  new float/bool/int parameter needs no preset code. Loading sends floats, then bools, then
+  ints, in declaration order ([[ADR-0019 Preset Mapping From The Parameter Map]]).
 - `Preset::from_params` snapshots all 57 params; `Preset::apply` (P1, 2026-12-18) emits one
   balanced `begin_set_parameter` / `set_parameter` / `end_set_parameter` for **all 57**
   parameters: the declared factory default when a key is absent or has the wrong value type,
-  otherwise the preset value. `apply_float` also accepts a `ParamValue::Int` (whole-number
-  floats from hand-edited/older JSON cast to `f32`); `apply_int` reads `ParamValue::Int` only.
+  otherwise the preset value. A float also accepts a `ParamValue::Int` (whole-number
+  floats from hand-edited/older JSON cast to `f32`); an int reads `ParamValue::Int` only.
   This makes recall deterministic regardless of the host's prior parameter state
   ([[ADR-0011 Phase 0 DSP Correctness Hardening]]).
 - The legacy `tests/fixtures/clean-v1.json` fixture has 41 keys and is unchanged; loading it
@@ -124,6 +127,9 @@ solo/bypass flag persistence, clip settings JSON round-trip, env-shaping JSON ro
 legacy reset, stereo-mode/link JSON round-trip, oversample JSON round-trip + legacy Off
 reset, deterministic P1 recall of the legacy fixture (57 balanced gestures, including clip,
 env, stereo and oversample defaults), and partial-preset overlay/reset of omitted keys.
+
+`tests/preset_mapping.rs` pins saved bytes, per-parameter save and load wiring, and the full
+load gesture sequence.
 
 ## Related
 

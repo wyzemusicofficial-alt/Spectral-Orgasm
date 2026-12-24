@@ -21,6 +21,9 @@ sources: [src/dsp/, src/presets/, src/gui/, src/params.rs, tests/, benches/, .gi
 > - `rt_alloc.rs`: real `process()` allocates nothing from the first call after `activate`.
 > - `dsp_oversampling.rs`: latency is reported only when it changes.
 > - `src/snapshot.rs`: 3 tests (default snapshot, parameter wiring, unit conversions).
+> - Later the same day (ADR-0019), `preset_mapping.rs`: 5 tests (+1 ignored generator) for
+>   saved bytes, save/load wiring and load gesture order. Now **133 passed, 0 failed,
+>   6 ignored**.
 
 What test coverage exists, what it proves, and what it doesn't. Verified against source
 **2026-12-22**. `cargo test` on this machine: **114 passed, 0 failed, 4 ignored** (the

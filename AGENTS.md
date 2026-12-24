@@ -108,8 +108,9 @@ targets the current source tree and its latest bundle.
 | `src/params.rs` | parameter declarations |
 | `src/dsp/` | DSP; imports neither `nice_plug` nor `params` |
 | `src/gui/` | editor |
-| `src/presets/` | preset format and files |
+| `src/presets/` | preset format and files; save/load walk the parameter list, so no per-parameter code |
 | `src/spectrum.rs` | analyzer FFT on the GUI thread |
 
 A new parameter that affects audio goes into `params.rs`, `snapshot::read` and the wiring
-table in `snapshot.rs` tests. Full map: `knowledge/02 - Architecture/Codebase Architecture.md`.
+table in `snapshot.rs` tests. Its reference files under `tests/` then need regenerating on
+purpose. Full map: `knowledge/02 - Architecture/Codebase Architecture.md`.
