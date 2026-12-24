@@ -199,71 +199,85 @@ impl PresetBarState {
             self.dropdown_open = false;
         }
 
-        // Dropdown list (painted on a popup layer so it renders above later sections).
+        // Dropdown list, in a foreground `Area` so its rows win hit-testing against the
+        // controls drawn after the header. Painting on a foreground layer alone is not enough.
         if self.dropdown_open && manager.is_some() {
-            let layer_id = egui::LayerId::new(
-                egui::Order::Foreground,
-                ui.id().with("preset_dropdown_list"),
-            );
-            let list_painter = ui.ctx().layer_painter(layer_id);
-            list_painter.rect_filled(list_rect, CornerRadius::same(th::HUD_RADIUS), th::BG_PANEL);
+            egui::Area::new(ui.id().with("preset_dropdown_list"))
+                .order(egui::Order::Foreground)
+                .movable(false)
+                .constrain(false)
+                .fade_in(false)
+                .fixed_pos(list_rect.min)
+                .show(ui.ctx(), |ui| {
+                    ui.allocate_exact_size(list_rect.size(), Sense::hover());
+                    let list_painter = ui.painter().clone();
+                    list_painter.rect_filled(
+                        list_rect,
+                        CornerRadius::same(th::HUD_RADIUS),
+                        th::BG_PANEL,
+                    );
 
-            // Rows are opaque, so the border is painted *after* them (and the first/last
-            // row keep the rounded corners) instead of being covered by square fills.
-            let visible_rows = ((list_rect.height() / item_h).floor() as usize).max(1);
-            let last_row = visible_rows.min(self.list.len()).saturating_sub(1);
-            for (i, info) in self.list.iter().enumerate() {
-                if i >= visible_rows {
-                    break; // no full row left for this entry
-                }
-                let item_rect = Rect::from_min_size(
-                    Pos2::new(list_rect.left(), list_rect.top() + i as f32 * item_h),
-                    Vec2::new(dropdown_w, item_h),
-                );
-                let item_resp =
-                    ui.interact(item_rect, ui.id().with(("preset_item", i)), Sense::click());
-                let item_bg = if item_resp.hovered() {
-                    th::ACCENT.linear_multiply(0.15)
-                } else {
-                    th::BG_INSET
-                };
-                let item_radius = CornerRadius {
-                    nw: if i == 0 { th::HUD_RADIUS } else { 0 },
-                    ne: if i == 0 { th::HUD_RADIUS } else { 0 },
-                    sw: if i == last_row { th::HUD_RADIUS } else { 0 },
-                    se: if i == last_row { th::HUD_RADIUS } else { 0 },
-                };
-                list_painter.rect_filled(item_rect, item_radius, item_bg);
-                if item_resp.clicked() {
-                    if let Some(m) = self.manager.as_ref() {
-                        let _ = m.load_preset(&info.filename).map(|preset| {
-                            if let Some(gui) = gui_ctx {
-                                let setter = gui.param_setter();
-                                preset.apply(params, &setter);
+                    // Rows are opaque, so the border is painted *after* them (and the
+                    // first/last row keep the rounded corners) instead of being covered by
+                    // square fills.
+                    let visible_rows = ((list_rect.height() / item_h).floor() as usize).max(1);
+                    let last_row = visible_rows.min(self.list.len()).saturating_sub(1);
+                    for (i, info) in self.list.iter().enumerate() {
+                        if i >= visible_rows {
+                            break; // no full row left for this entry
+                        }
+                        let item_rect = Rect::from_min_size(
+                            Pos2::new(list_rect.left(), list_rect.top() + i as f32 * item_h),
+                            Vec2::new(dropdown_w, item_h),
+                        );
+                        let item_resp = ui.interact(
+                            item_rect,
+                            ui.id().with(("preset_item", i)),
+                            Sense::click(),
+                        );
+                        let item_bg = if item_resp.hovered() {
+                            th::ACCENT.linear_multiply(0.15)
+                        } else {
+                            th::BG_INSET
+                        };
+                        let item_radius = CornerRadius {
+                            nw: if i == 0 { th::HUD_RADIUS } else { 0 },
+                            ne: if i == 0 { th::HUD_RADIUS } else { 0 },
+                            sw: if i == last_row { th::HUD_RADIUS } else { 0 },
+                            se: if i == last_row { th::HUD_RADIUS } else { 0 },
+                        };
+                        list_painter.rect_filled(item_rect, item_radius, item_bg);
+                        if item_resp.clicked() {
+                            if let Some(m) = self.manager.as_ref() {
+                                let _ = m.load_preset(&info.filename).map(|preset| {
+                                    if let Some(gui) = gui_ctx {
+                                        let setter = gui.param_setter();
+                                        preset.apply(params, &setter);
+                                    }
+                                });
+                                self.selected = Some(info.filename.clone());
+                                self.dropdown_open = false;
                             }
-                        });
-                        self.selected = Some(info.filename.clone());
-                        self.dropdown_open = false;
+                        }
+                        th::paint_text_truncated(
+                            ui,
+                            &list_painter,
+                            Pos2::new(item_rect.left() + 6.0, item_rect.center().y),
+                            egui::Align2::LEFT_CENTER,
+                            dropdown_w - 12.0,
+                            egui::RichText::new(&info.name)
+                                .size(th::FONT_LABEL)
+                                .color(th::TEXT_PRIMARY),
+                        );
                     }
-                }
-                th::paint_text_truncated(
-                    ui,
-                    &list_painter,
-                    Pos2::new(item_rect.left() + 6.0, item_rect.center().y),
-                    egui::Align2::LEFT_CENTER,
-                    dropdown_w - 12.0,
-                    egui::RichText::new(&info.name)
-                        .size(th::FONT_LABEL)
-                        .color(th::TEXT_PRIMARY),
-                );
-            }
 
-            list_painter.rect_stroke(
-                list_rect,
-                CornerRadius::same(th::HUD_RADIUS),
-                egui::Stroke::new(1.0, th::ACCENT.linear_multiply(0.45)),
-                egui::StrokeKind::Inside,
-            );
+                    list_painter.rect_stroke(
+                        list_rect,
+                        CornerRadius::same(th::HUD_RADIUS),
+                        egui::Stroke::new(1.0, th::ACCENT.linear_multiply(0.45)),
+                        egui::StrokeKind::Inside,
+                    );
+                });
         }
 
         // ── Save: name input + SAVE button ───────────────────────────────────────
@@ -558,4 +572,59 @@ fn open_folder(dir: &Path) {
     };
     // Not waited on: the editor must not block on another program.
     let _ = Command::new(program).arg(dir).spawn();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The open list hangs over the band cards, which are drawn after the header.
+    #[test]
+    fn a_list_row_wins_over_the_controls_beneath_it() {
+        let ctx = egui::Context::default();
+        let params = SpectralOrgasmParams::default();
+        let mut bar = PresetBarState::new(None);
+        bar.dropdown_open = true;
+        let row = 5;
+        let expected = bar.list[row].filename.clone();
+
+        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(900.0, 600.0));
+        let bar_rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(900.0, 36.0));
+        // Rows are 20 px tall and start at y = 32.
+        let pos = Pos2::new(40.0, 32.0 + row as f32 * 20.0 + 10.0);
+        let button = |pressed| egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed,
+            modifiers: egui::Modifiers::default(),
+        };
+
+        let mut clicked_beneath = false;
+        for event in [
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerMoved(pos),
+            button(true),
+            button(false),
+        ] {
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events: vec![event],
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                bar.show(ui, bar_rect, &params, None);
+                let beneath = screen.with_min_y(40.0);
+                let id = ui.id().with("beneath");
+                clicked_beneath |= ui.interact(beneath, id, Sense::click_and_drag()).clicked();
+            });
+            // Nothing is rendered; egui requires the textures to be dealt with.
+            output.textures_delta.clear();
+        }
+
+        assert!(
+            !clicked_beneath,
+            "the control under the list took the click"
+        );
+        assert_eq!(bar.selected, Some(expected));
+    }
 }

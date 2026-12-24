@@ -95,8 +95,8 @@ Layout L→R: **dropdown (170 px)** → name field (140 px) → **SAVE (52)** �
 - FOLDER (2026-12-24, owner request): opens the preset directory in the file manager
   (`explorer` / `open` / `xdg-open`, not waited on); disabled without a manager.
 
-- Dropdown: click toggles; list paints on an egui **Foreground layer** so it overlays
-  later sections; height trimmed to remaining viewport (`clip_rect` logic) so long lists
+- Dropdown: click toggles; the list is a foreground `egui::Area`, so it overlays later
+  sections for both painting and clicks (a foreground painter alone does not win clicks); height trimmed to remaining viewport (`clip_rect` logic) so long lists
   can't run off-screen; outside-press or bar-click closes it; clicking an entry loads it
   via `Preset::apply` and sets `PresetBarState::selected` (filename).
 - Save: button click **or Enter in the focused field** → `Preset::from_params` → save →

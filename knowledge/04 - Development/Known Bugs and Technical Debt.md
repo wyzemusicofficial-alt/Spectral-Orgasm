@@ -269,6 +269,14 @@ and none was reproduced. Left unfixed on purpose.*
 ### 🟦 22. Crossover curves are drawn at the host rate when oversampling is on
 - The DSP designs its filters at the internal rate, so the curves can differ near Nyquist.
 
+### 🟦 23. Presets past the bottom of the window cannot be reached
+- The preset list does not scroll; rows that do not fit are not drawn (about 37 fit).
+
+### ✅ 24. Preset list rows lost clicks to the controls beneath - **fixed 2026-12-25**
+- Rows were painted on a foreground layer but hit-tested on the page layer, so controls drawn
+  later won (owner report). The list is now a foreground `egui::Area`; regression test in
+  `src/gui/preset_bar.rs`.
+
 ## Candidate/unverified hypotheses (need reproduction before filing)
 
 - Reautomation zipper on crossover sweeps (coefficients update instantly per block, no
@@ -278,9 +286,6 @@ and none was reproduced. Left unfixed on purpose.*
   opt-in soft-knee clip is also sample-peak only (no true-peak oversampling) and its
   harmonic/aliasing trade-off has not been auditioned in a host on the Phase 7 build
   (interactive owner pass UNVERIFIED).
-- Preset dropdown rows are painted on a foreground layer but registered for input before the
-  band cards, so a click on a row over a knob may go to the knob (`src/gui/preset_bar.rs`;
-  found by reading code, unverified).
 - Mono instances leave the right `ChannelProcessor` allocated-but-idle — wasteful only;
   no functional issue found.
 - **Stereo mode changes are block-quantised** (no smoothers, no crossfade between modes or
