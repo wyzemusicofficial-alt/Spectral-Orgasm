@@ -105,12 +105,13 @@ targets the current source tree and its latest bundle.
 |---|---|
 | `src/lib.rs` | plugin shell: lifecycle, latency report, sample loop, analyzer feed |
 | `src/snapshot.rs` (private) | block snapshot: the only mapping from parameters to DSP settings |
-| `src/params.rs` | parameter declarations |
+| `src/params.rs` | parameter declarations; `bands()` groups each band's parameters (low, mid, high) for the snapshot and editor |
 | `src/dsp/` | DSP; imports neither `nice_plug` nor `params` |
 | `src/gui/` | editor; `preset_bar.rs` only draws the preset strip, `desktop.rs` holds the OS file window |
 | `src/presets/` | preset format, factory presets and the preset library (folder, list, selection); save/load walk the parameter list, so no per-parameter code |
 | `src/spectrum.rs` | analyzer FFT on the GUI thread |
 
+A new per-band parameter also goes into `BandParams` / `bands()` in `params.rs`.
 A new parameter that affects audio goes into `params.rs`, `snapshot::read` and the wiring
 table in `snapshot.rs` tests. Its reference files under `tests/` then need regenerating on
 purpose. Full map: `knowledge/02 - Architecture/Codebase Architecture.md`.

@@ -11,6 +11,10 @@ sources: [Cargo.toml, src/lib.rs, src/params.rs, src/dsp/, src/dsp/band.rs, src/
 Snapshot of what exists in the repository, verified against source on **2026-12-22**.
 Update this note whenever the implementation meaningfully changes.
 
+> **Band parameter view - 2026-12-25 (branch `arch/band-view`, not pushed).**
+> `params.bands()` groups the per-band parameters ([[ADR-0021 Band Parameter View]]). FL Studio
+> check of this build **UNVERIFIED**.
+
 > **Preset library module and list scrolling - 2026-12-25 (branch `arch/preset-library`, not
 > pushed).** `PresetLibrary` replaces the preset manager and its lock
 > ([[ADR-0020 Preset Library Module]]); the preset list scrolls. FL Studio check of this build

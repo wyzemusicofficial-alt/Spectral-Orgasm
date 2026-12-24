@@ -33,6 +33,7 @@ using [[Architecture Decision Record]] (next number = 0020).
 | [[ADR-0018 Block Snapshot Module]] | Parameter-to-DSP translation moves out of `process()` into private `src/snapshot.rs` (`snapshot::read`); plugin-level golden and allocation tests | accepted | 2026-12-24 |
 | [[ADR-0019 Preset Mapping From The Parameter Map]] | Preset save/load walk `param_map()` instead of hand lists; floats, bools, ints gesture order | accepted | 2026-12-24 |
 | [[ADR-0020 Preset Library Module]] | One `PresetLibrary` owns the folder, list and selection; no lock | accepted | 2026-12-25 |
+| [[ADR-0021 Band Parameter View]] | `params.bands()` groups the flat per-band parameters for the snapshot and editor | accepted | 2026-12-25 |
 
 > [!note] Provenance
 > These ADRs were written **retroactively** during the 2026-11-10 vault establishment,

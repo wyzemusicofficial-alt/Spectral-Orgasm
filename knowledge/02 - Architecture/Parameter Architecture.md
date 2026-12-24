@@ -219,6 +219,13 @@ snapshot once per block ([[ADR-0013 Soft Clip Limiter Stage]]).
   `ParamSetter::begin_set_parameter` / `set_parameter` / `end_set_parameter`
   (host stays in the loop for automation/undo) — see [[Theme and Widgets]].
 
+## Per-band grouping
+
+The declarations stay flat. `SpectralOrgasmParams::bands()` returns borrowed `BandParams` for
+low, mid and high; `snapshot::read`, the band cards, ENVELOPE SHAPING and WEB MODE CONTROLS all
+use it, so a new per-band parameter is added to that one list
+([[ADR-0021 Band Parameter View]]).
+
 ## Preset serialization
 
 Preset code walks the parameter list, so every one of the 57 IDs is written into JSON presets (`Preset::from_params`) and applied

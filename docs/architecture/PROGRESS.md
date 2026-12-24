@@ -7,6 +7,19 @@
 - **Branch:** `arch/deepening`, from `7565ba9` (not pushed).
 - **Next step:** none until the owner asks for the next candidate. Owner report, 2026-12-24: tried the new build, "working perfectly fine" (individual checklist items not specified).
 
+## Candidate 7: per-band parameter view (done 2026-12-25)
+
+- **Phase:** 5, stopped. Branch `arch/band-view`, from `arch/preset-library` (`867ca5f`), not
+  pushed. The owner asked for it to run without stops.
+- **Plan:** `docs/architecture/PLAN-band-view.md`; decision ADR-0021. Code commit `de6f3cd`.
+- Gates: 150 passed / 0 failed / 6 ignored; fmt, clippy, bench build and bundle pass;
+  clap-validator 44 run, 33 passed, 0 failed, 0 warnings, 11 skipped.
+- Screenshots before and after: sections view identical; knob cards identical (only the live
+  analyzer differs).
+- Bundles (identical), SHA-256
+  `7627909D7EAA756F1DE5319A89F300DDB1BCD6731DFBCAB672EDA01333657AE1`. FL Studio check not done.
+- **Next step:** none until the owner asks. Start from `arch/band-view`. Left: 4, 5, 6, 8.
+
 ## Candidate 2: preset library module (done 2026-12-25)
 
 - **Phase:** 5, stopped. Branch `arch/preset-library`, from `feature/open-preset-folder`
