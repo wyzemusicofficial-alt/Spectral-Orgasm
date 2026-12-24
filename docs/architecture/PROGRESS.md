@@ -97,3 +97,14 @@ The bundle this replaced (2026-12-22 21:54, same size) had SHA-256 `A0CD9210…0
 changes the hash, so hashes identify a particular build and do not show that the source differs.
 
 Plan-specific checks: none yet.
+
+## Candidate 3: preset save/load driven by the parameter map
+
+- **Phase:** 2 (design questions), started at the owner's request 2026-12-24.
+- **Facts (checked with a throwaway test, since deleted):** preset keys equal the 57 parameter
+  IDs. `param_map()` follows declaration order. Walking it in three passes (float, bool, int)
+  keeps today's gesture order for floats and ints; among bools only, the six solo/bypass flags
+  would move ahead of `safety_clip`, `dc_blocker`, `clip_soft`.
+- **Owner decisions:** (1) accept the three-pass gesture order; (2) walk `param_map()` with
+  `unsafe` kept in one private function.
+- **Plan:** `docs/architecture/PLAN-preset-mapping.md` - **stopped**, waiting for approval.
