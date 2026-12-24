@@ -29,7 +29,7 @@ verification: verified
 
 ## 3. Current working state
 
-- Stopped after Phase 5. FL Studio check of this build is **not done**.
+- Stopped after Phase 5. Owner report, 2026-12-24: tried the new build, "working perfectly fine" (individual checklist items not specified).
 - Bundles (CLAP and VST3 identical), 7,835,648 bytes, SHA-256
   `A01283BA2536B7CA5697E2482EB79301A5CB8AB7B8CF3B443B548E36EBB055E0`. A rebuild changes the hash.
 

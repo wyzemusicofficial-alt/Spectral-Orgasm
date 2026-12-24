@@ -5,7 +5,7 @@
 - **Phase:** 5 (verify and hand off), then **stop**; next candidate only when the owner asks.
 - **Chosen candidate:** 1, block snapshot out of `process()` (owner, 2026-12-24).
 - **Branch:** `arch/deepening`, from `7565ba9` (not pushed).
-- **Next step:** owner runs the FL Studio checklist in the session handoff.
+- **Next step:** none until the owner asks for the next candidate. Owner report, 2026-12-24: tried the new build, "working perfectly fine" (individual checklist items not specified).
 
 ## Design decisions (owner)
 

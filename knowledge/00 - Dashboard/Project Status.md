@@ -14,8 +14,7 @@ Update this note whenever the implementation meaningfully changes.
 > **Block snapshot module - 2026-12-24 (branch `arch/deepening`, not pushed).** The
 > parameter-to-DSP translation moved from `process()` to `src/snapshot.rs`
 > ([[ADR-0018 Block Snapshot Module]]); no behaviour change in the pinned renders.
-> `cargo test`: 128 passed / 0 failed / 5 ignored. FL Studio check of this build
-> **UNVERIFIED**.
+> `cargo test`: 128 passed / 0 failed / 5 ignored. Owner report, 2026-12-24: tried the new build, "working perfectly fine" (individual checklist items not specified).
 
 > **Drag-to-resize smoothing - 2026-12-22 (commit `7565ba9` on `gui-neon`).** New
 > `src/gui/resize.rs`: window size drives the zoom, fixed-size page, corner grip rewritten
