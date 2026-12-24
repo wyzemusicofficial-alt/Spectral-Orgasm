@@ -7,6 +7,13 @@
 - **Branch:** `arch/deepening`, from `7565ba9` (not pushed).
 - **Next step:** none until the owner asks for the next candidate. Owner report, 2026-12-24: tried the new build, "working perfectly fine" (individual checklist items not specified).
 
+## Since the last candidate (feature work, outside this pass)
+
+- Branch `feature/open-preset-folder`, from `arch/deepening`, not pushed: preset FOLDER button,
+  import dialog starts in the preset folder, imports never overwrite, factory presets, preset
+  list click fix. Start the next candidate from this branch, not from `arch/deepening`.
+- Owner, 2026-12-25: the whole preset list is clickable in VST3 and CLAP.
+
 ## Design decisions (owner)
 
 1. Only the parameters-to-DSP translation moves. Latency reporting, the sample loop and the

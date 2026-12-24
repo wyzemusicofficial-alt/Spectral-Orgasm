@@ -350,4 +350,4 @@ FL Studio, VST3 and CLAP, each **UNVERIFIED**:
 - [ ] IMPORT opens its file window in the preset folder.
 - [ ] The preset list shows the nine factory presets; each one sounds usable on a drum loop.
 - [ ] Importing a different preset with an existing name adds `Name 2` and keeps the original.
-- [ ] Every preset row highlights and loads on click, including rows over knobs and the analyzer, without moving the control beneath.
+- [x] Every preset row highlights and loads on click, including rows over knobs and the analyzer, without moving the control beneath. (Owner, 2026-12-25, VST3 and CLAP: clicked through the whole list.)

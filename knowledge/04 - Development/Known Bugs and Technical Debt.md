@@ -275,7 +275,7 @@ and none was reproduced. Left unfixed on purpose.*
 ### ✅ 24. Preset list rows lost clicks to the controls beneath - **fixed 2026-12-25**
 - Rows were painted on a foreground layer but hit-tested on the page layer, so controls drawn
   later won (owner report). The list is now a foreground `egui::Area`; regression test in
-  `src/gui/preset_bar.rs`.
+  `src/gui/preset_bar.rs`. Owner confirmed in VST3 and CLAP, 2026-12-25.
 
 ## Candidate/unverified hypotheses (need reproduction before filing)
 
