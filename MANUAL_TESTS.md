@@ -347,3 +347,4 @@ FL Studio, VST3 and CLAP, each **UNVERIFIED**:
 - [ ] FOLDER sits left of IMPORT and does not overlap other controls at 50 %, 100 % and 200 %.
 - [ ] Clicking it opens the preset folder in Explorer, showing `Clean.json` and saved presets.
 - [ ] The DAW and the plugin window stay responsive.
+- [ ] IMPORT opens its file window in the preset folder.

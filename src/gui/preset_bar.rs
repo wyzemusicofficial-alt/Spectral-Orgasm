@@ -527,6 +527,7 @@ impl PresetBarState {
             self.import_pending = Some(rx);
             let parent = self.window_handle.clone();
             let egui_ctx = ui.ctx().clone();
+            let start_dir = self.manager.as_ref().map(|m| m.preset_dir());
             std::thread::spawn(move || {
                 // Run the native dialog off the editor/UI thread. Opening it inside the
                 // egui frame deadlocks (the baseview message loop re-enters ui() while
@@ -534,6 +535,9 @@ impl PresetBarState {
                 let mut dialog = rfd::FileDialog::new().add_filter("JSON preset", &["json"]);
                 if let Some(parent) = parent.as_ref() {
                     dialog = dialog.set_parent(parent);
+                }
+                if let Some(dir) = start_dir {
+                    dialog = dialog.set_directory(dir);
                 }
                 let result = dialog.pick_file();
                 let _ = tx.send(result);

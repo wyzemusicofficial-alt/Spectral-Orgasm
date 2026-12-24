@@ -98,7 +98,7 @@ Layout L→R: **dropdown (170 px)** → name field (140 px) → **SAVE (52)** �
 - Save: button click **or Enter in the focused field** → `Preset::from_params` → save →
   clears field + selection, refreshes list.
 - DELETE: enabled only when a preset is selected **and** manager exists; refreshes list.
-- IMPORT: click spawns a background thread that opens an `rfd::FileDialog` (filter
+- IMPORT: click spawns a background thread that opens an `rfd::FileDialog` (starting in the preset directory; filter
   `*.json`, parented to the editor window when available). The frame polls a channel for
   the result (`try_recv`, non-blocking), then runs `import_preset` (validate + copy into
   the preset dir) and refreshes the list. While a dialog is pending the button shows `...`
