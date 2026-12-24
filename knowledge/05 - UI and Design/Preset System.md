@@ -90,7 +90,7 @@ import, but nice-plug-egui never calls it (known bug 16).
 Layout L→R: **dropdown (170 px)** → name field (140 px) → **SAVE (52)** → **DELETE (56)**
 → … **FOLDER (64)** → **IMPORT (64, right-aligned)**.
 
-- FOLDER (2026-12-24, owner request): opens the preset directory in the file manager
+- FOLDER (2026-12-24, owner request; a folder icon with a tooltip since 2026-12-25): opens the preset directory in the file manager
   (`explorer` / `open` / `xdg-open`, not waited on); disabled without a library.
 
 - Dropdown: click toggles; the list is a foreground `egui::Area`, so it overlays later

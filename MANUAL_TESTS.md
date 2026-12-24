@@ -353,3 +353,4 @@ FL Studio, VST3 and CLAP, each **UNVERIFIED**:
 - [x] Every preset row highlights and loads on click, including rows over knobs and the analyzer, without moving the control beneath. (Owner, 2026-12-25, VST3 and CLAP: clicked through the whole list.)
 - [ ] With more presets than fit, the wheel and the scrollbar reach the last one; pressing the scrollbar keeps the list open.
 - [ ] Preset bar buttons (SAVE, DELETE, FOLDER, IMPORT) look and behave as before.
+- [ ] The folder icon is sharp at 50 %, 100 % and 200 %, shows "Open preset folder" on hover, and opens the folder.

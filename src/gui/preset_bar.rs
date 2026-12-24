@@ -111,7 +111,7 @@ impl PresetBarState {
             &painter,
             delete_rect,
             "preset_delete",
-            "DELETE",
+            Face::Text("DELETE"),
             ButtonState::enabled_if(can_delete),
             th::NEON_BORDER,
         ) {
@@ -130,7 +130,7 @@ impl PresetBarState {
             &painter,
             folder_rect,
             "preset_folder",
-            "FOLDER",
+            Face::Folder,
             ButtonState::enabled_if(ready),
             th::NEON_BORDER,
         ) {
@@ -139,17 +139,17 @@ impl PresetBarState {
             }
         }
 
-        let (label, state) = if self.import.is_open() {
-            ("...", ButtonState::Busy)
+        let (face, state) = if self.import.is_open() {
+            (Face::Text("..."), ButtonState::Busy)
         } else {
-            ("IMPORT", ButtonState::enabled_if(ready))
+            (Face::Text("IMPORT"), ButtonState::enabled_if(ready))
         };
         if button(
             ui,
             &painter,
             import_rect,
             "preset_import",
-            label,
+            face,
             state,
             th::NEON_BORDER,
         ) && ui.rect_contains_pointer(import_rect)
@@ -290,7 +290,7 @@ impl PresetBarState {
             painter,
             save_rect,
             "preset_save",
-            "SAVE",
+            Face::Text("SAVE"),
             ButtonState::enabled_if(self.library.is_some()),
             th::ACCENT,
         );
@@ -325,6 +325,13 @@ impl ButtonState {
     }
 }
 
+/// What a strip button shows.
+enum Face {
+    Text(&'static str),
+    /// A folder icon, explained by a tooltip.
+    Folder,
+}
+
 /// Draw one strip button and report a click on it while it is ready. `edge` is the
 /// outline colour of a button that is not disabled.
 fn button(
@@ -332,7 +339,7 @@ fn button(
     painter: &egui::Painter,
     rect: Rect,
     id: &str,
-    label: &str,
+    face: Face,
     state: ButtonState,
     edge: Color32,
 ) -> bool {
@@ -355,17 +362,57 @@ fn button(
         egui::Stroke::new(1.0, border),
         egui::StrokeKind::Middle,
     );
-    th::paint_text(
-        ui,
-        painter,
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        egui::RichText::new(label)
-            .size(th::FONT_BODY)
-            .strong()
-            .color(text),
-    );
-    state == ButtonState::Ready && response.clicked()
+    let clicked = state == ButtonState::Ready && response.clicked();
+    match face {
+        Face::Text(label) => {
+            th::paint_text(
+                ui,
+                painter,
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                egui::RichText::new(label)
+                    .size(th::FONT_BODY)
+                    .strong()
+                    .color(text),
+            );
+        }
+        Face::Folder => {
+            folder_icon(painter, rect.center(), text);
+            response.on_hover_text("Open preset folder");
+        }
+    }
+    clicked
+}
+
+/// A folder outline, 15 x 13 px: Lucide's "folder" shape (ISC licence) on its 24 px grid.
+fn folder_icon(painter: &egui::Painter, center: Pos2, color: Color32) {
+    const OUTLINE: [(f32, f32); 16] = [
+        (4.0, 20.0),
+        (2.6, 19.4),
+        (2.0, 18.0),
+        (2.0, 5.0),
+        (2.6, 3.6),
+        (4.0, 3.0),
+        (7.9, 3.0),
+        (9.6, 3.9),
+        (10.4, 5.1),
+        (12.1, 6.0),
+        (20.0, 6.0),
+        (21.4, 6.6),
+        (22.0, 8.0),
+        (22.0, 18.0),
+        (21.4, 19.4),
+        (20.0, 20.0),
+    ];
+    const SCALE: f32 = 0.75;
+    let points = OUTLINE
+        .iter()
+        .map(|&(x, y)| center + Vec2::new(x - 12.0, y - 11.5) * SCALE)
+        .collect();
+    painter.add(egui::Shape::closed_line(
+        points,
+        egui::Stroke::new(1.5, color),
+    ));
 }
 
 /// The open preset list. Returns the clicked row.
