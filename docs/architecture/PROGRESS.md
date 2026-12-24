@@ -18,6 +18,8 @@
   analyzer differs).
 - Bundles (identical), SHA-256
   `7627909D7EAA756F1DE5319A89F300DDB1BCD6731DFBCAB672EDA01333657AE1`. FL Studio check not done.
+- Owner, 2026-12-25 (FL Studio): the band controls, automation, reopening the window and a
+  44.1 to 48 kHz change all work. An older saved project was not mentioned.
 - **Next step:** none until the owner asks. Start from `arch/band-view`. Left: 4, 5, 6, 8.
 
 ## Candidate 2: preset library module (done 2026-12-25)
