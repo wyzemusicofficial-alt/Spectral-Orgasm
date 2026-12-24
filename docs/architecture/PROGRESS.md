@@ -2,10 +2,32 @@
 
 ## State
 
-- **Phase:** 1 (survey) done — **stopped**, waiting for the owner to pick a candidate.
-- **Chosen candidate:** none yet.
+- **Phase:** 2 (design questions, then plan).
+- **Chosen candidate:** 1, block snapshot out of `process()` (owner, 2026-12-24).
 - **Branch:** `arch/deepening`, from `7565ba9` (not pushed).
-- **Next step:** grill the chosen candidate (Phase 2).
+- **Next step:** after approval, plan step 1 (characterisation tests).
+
+## Design decisions (owner)
+
+1. Only the parameters-to-DSP translation moves. Latency reporting, the sample loop and the
+   analyzer feed stay in `process()`.
+2. It lives in its own private module; `src/dsp/` and `src/params.rs` gain no new dependency.
+3. Name: `src/snapshot.rs`, `snapshot::read(&SpectralOrgasmParams) -> ProcessingValues`; the
+   idea is the "block snapshot" (`GLOSSARY.md`). `ProcessingValues` is not renamed.
+4. Testing: characterisation through the real `process()` first, then field-level tests beside
+   `snapshot::read`. Existing tests stay untouched.
+
+**Plan:** `docs/architecture/PLAN-block-snapshot.md` — **stopped**, waiting for approval. No
+source or test files changed.
+
+## Facts established in Phase 2
+
+- A test in `tests/` can drive the real `SpectralOrgasm::process()` with no production edits
+  (throwaway probe, run and deleted): default parameters gave bit-identical output to
+  `SpectralProcessor` driven directly (0 of 4096 frames differ, 44.1 kHz stereo), and changing
+  `mid_attack` changed the output.
+- `SpectralOrgasm::default()` builds the preset bar, which creates the user preset folder and
+  seeds `Clean.json` if missing. Plugin-level tests therefore touch that real folder.
 - **Report:** `%TEMP%\opencode\architecture-review-2026-12-24_18-59-27.html` (outside the repo).
 
 ## Survey candidates
