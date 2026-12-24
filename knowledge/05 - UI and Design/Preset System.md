@@ -86,7 +86,10 @@ and `editor_closed()` calls `on_editor_closed()` (clears handle + pending import
 ## UI: `PresetBarState::show` (`src/gui/preset_bar.rs`, rect supplied by the 48 px header row)
 
 Layout L→R: **dropdown (170 px)** → name field (140 px) → **SAVE (52)** → **DELETE (56)**
-→ … **IMPORT (64, right-aligned)**.
+→ … **FOLDER (64)** → **IMPORT (64, right-aligned)**.
+
+- FOLDER (2026-12-24, owner request): opens the preset directory in the file manager
+  (`explorer` / `open` / `xdg-open`, not waited on); disabled without a manager.
 
 - Dropdown: click toggles; list paints on an egui **Foreground layer** so it overlays
   later sections; height trimmed to remaining viewport (`clip_rect` logic) so long lists

@@ -2,7 +2,8 @@
 //
 // Preset save/load/delete/import strip and the state it owns.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::mpsc;
 
 use egui::{CornerRadius, Pos2, Rect, Sense, Vec2};
@@ -72,7 +73,7 @@ impl PresetBarState {
 
     /// Preset save/load/delete/import strip drawn into the panel reserved by `header`.
     ///
-    /// Layout (left to right): preset dropdown → save name input → SAVE → DELETE → IMPORT.
+    /// Layout (left to right): preset dropdown → save name input → SAVE → DELETE, then FOLDER and IMPORT on the right.
     /// The dropdown list is painted on an egui popup layer so it renders above the band
     /// cards and analyzer that follow later in the UI pass.
     pub(super) fn show(
@@ -430,6 +431,53 @@ impl PresetBarState {
             Pos2::new(rect.right() - margin - import_w, inner_top),
             Vec2::new(import_w, 24.0),
         );
+
+        // ── FOLDER button: show the preset directory in the file manager ─────────
+        let folder_w = 64.0;
+        let folder_rect = Rect::from_min_size(
+            Pos2::new(import_rect.left() - margin - folder_w, inner_top),
+            Vec2::new(folder_w, 24.0),
+        );
+        let folder_enabled = manager.is_some();
+        let folder_resp = ui.interact(folder_rect, ui.id().with("preset_folder"), Sense::click());
+        let folder_bg = if folder_resp.hovered() && folder_enabled {
+            th::ACCENT.linear_multiply(0.25)
+        } else if folder_enabled {
+            th::ACCENT.linear_multiply(0.1)
+        } else {
+            th::BG_INSET
+        };
+        let folder_border = if folder_enabled {
+            th::NEON_BORDER
+        } else {
+            th::TEXT_DIM
+        };
+        painter.rect_filled(folder_rect, CornerRadius::same(th::HUD_RADIUS), folder_bg);
+        painter.rect_stroke(
+            folder_rect,
+            CornerRadius::same(th::HUD_RADIUS),
+            egui::Stroke::new(1.0, folder_border),
+            egui::StrokeKind::Middle,
+        );
+        th::paint_text(
+            ui,
+            &painter,
+            folder_rect.center(),
+            egui::Align2::CENTER_CENTER,
+            egui::RichText::new("FOLDER")
+                .size(th::FONT_BODY)
+                .strong()
+                .color(if folder_enabled {
+                    th::TEXT_PRIMARY
+                } else {
+                    th::TEXT_DIM
+                }),
+        );
+        if folder_resp.clicked() {
+            if let Some(m) = self.manager.as_ref() {
+                open_folder(&m.preset_dir());
+            }
+        }
         let import_busy = self.import_pending.is_some();
         let import_enabled = manager.is_some() && !import_busy;
         let import_resp = ui.interact(import_rect, ui.id().with("preset_import"), Sense::click());
@@ -493,4 +541,17 @@ impl PresetBarState {
             });
         }
     }
+}
+
+/// Show `dir` in the platform's file manager. Best effort: a failure does nothing.
+fn open_folder(dir: &Path) {
+    let program = if cfg!(target_os = "windows") {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    // Not waited on: the editor must not block on another program.
+    let _ = Command::new(program).arg(dir).spawn();
 }

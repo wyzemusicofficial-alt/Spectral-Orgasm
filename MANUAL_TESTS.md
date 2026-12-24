@@ -341,3 +341,9 @@ FL Studio, VST3 and CLAP, each **UNVERIFIED**:
 - [ ] Release both drags: the window does not snap or creep afterwards.
 - [ ] Pick 50 % and 200 % from the title menu, then drag again.
 - [ ] Close and reopen the editor: the scale is kept.
+
+## Preset FOLDER button (2026-12-24)
+
+- [ ] FOLDER sits left of IMPORT and does not overlap other controls at 50 %, 100 % and 200 %.
+- [ ] Clicking it opens the preset folder in Explorer, showing `Clean.json` and saved presets.
+- [ ] The DAW and the plugin window stay responsive.
