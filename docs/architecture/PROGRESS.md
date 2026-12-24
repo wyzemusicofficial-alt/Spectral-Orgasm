@@ -2,10 +2,10 @@
 
 ## State
 
-- **Phase:** 2 (design questions, then plan).
+- **Phase:** 5 (verify and hand off), then **stop**; next candidate only when the owner asks.
 - **Chosen candidate:** 1, block snapshot out of `process()` (owner, 2026-12-24).
 - **Branch:** `arch/deepening`, from `7565ba9` (not pushed).
-- **Next step:** after approval, plan step 1 (characterisation tests).
+- **Next step:** owner runs the FL Studio checklist in the session handoff.
 
 ## Design decisions (owner)
 
@@ -17,8 +17,21 @@
 4. Testing: characterisation through the real `process()` first, then field-level tests beside
    `snapshot::read`. Existing tests stay untouched.
 
-**Plan:** `docs/architecture/PLAN-block-snapshot.md` — **stopped**, waiting for approval. No
-source or test files changed.
+**Plan:** `docs/architecture/PLAN-block-snapshot.md` — approved by the owner 2026-12-24.
+
+## Results
+
+| Step | Commit | Gates |
+|---|---|---|
+| 1 characterisation tests | `4a1cb8a` | pass, 125 passed / 0 failed / 5 ignored |
+| 2 move the translation | `d2ab4c9` | pass, 125 / 0 / 5, every hash unchanged |
+| 3 field-level tests | `ea2b0b2` | pass, 128 / 0 / 5 |
+| 4 documentation | follows | see the session handoff |
+
+clap-validator after each code step: 44 run, 33 passed, 0 failed, 0 warnings, 11 skipped.
+New tests were seen to fail against temporary breakage (swapped mid/high parameters, an
+allocation and an unconditional latency report in `process()`, a changed clip sample, a
+swapped comb delay), all reverted.
 
 ## Facts established in Phase 2
 

@@ -34,6 +34,7 @@ spectral_orgasm/
 | Module | File(s) | Responsibility |
 |---|---|---|
 | crate root | `lib.rs` | `SpectralOrgasm` plugin impl: plugin metadata, I/O layouts, editor lifecycle, `process()` block loop, CLAP/VST3 export macros |
+| `snapshot` (private) | `snapshot.rs` | `read(&SpectralOrgasmParams) -> ProcessingValues`: the block snapshot, the only place that maps parameters to DSP settings ([[ADR-0018 Block Snapshot Module]]) |
 | `params` | `params.rs` | `SpectralOrgasmParams` (`#[derive(Params)]`) - all 57 host parameters (44 `FloatParam` + 11 `BoolParam` + 2 `IntParam`) + range/smoother/text-format helpers |
 | `dsp` | `dsp/mod.rs` | declares the seven DSP modules below | |
 | `dsp::band` | `dsp/band.rs` | `BANDS`/`LOW`/`MID`/`HIGH`, `CombParams`, `BandValues` (per-band block snapshot), `BandState` (per-channel transient shaper + comb) |

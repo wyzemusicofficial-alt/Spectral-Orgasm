@@ -98,3 +98,18 @@ task is documentation-only.
 `relics/` is a read-only historical record. Agents may read it to understand past progress, but
 must never build from, copy from, install, modify or treat anything in it as current. All work
 targets the current source tree and its latest bundle.
+
+## 7. Module map
+
+| Module | What it does |
+|---|---|
+| `src/lib.rs` | plugin shell: lifecycle, latency report, sample loop, analyzer feed |
+| `src/snapshot.rs` (private) | block snapshot: the only mapping from parameters to DSP settings |
+| `src/params.rs` | parameter declarations |
+| `src/dsp/` | DSP; imports neither `nice_plug` nor `params` |
+| `src/gui/` | editor |
+| `src/presets/` | preset format and files |
+| `src/spectrum.rs` | analyzer FFT on the GUI thread |
+
+A new parameter that affects audio goes into `params.rs`, `snapshot::read` and the wiring
+table in `snapshot.rs` tests. Full map: `knowledge/02 - Architecture/Codebase Architecture.md`.

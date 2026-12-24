@@ -11,7 +11,13 @@ sources: [Cargo.toml, src/lib.rs, src/params.rs, src/dsp/, src/dsp/band.rs, src/
 Snapshot of what exists in the repository, verified against source on **2026-12-22**.
 Update this note whenever the implementation meaningfully changes.
 
-> **Drag-to-resize smoothing - 2026-12-22 (branch `gui-neon`, uncommitted).** New
+> **Block snapshot module - 2026-12-24 (branch `arch/deepening`, not pushed).** The
+> parameter-to-DSP translation moved from `process()` to `src/snapshot.rs`
+> ([[ADR-0018 Block Snapshot Module]]); no behaviour change in the pinned renders.
+> `cargo test`: 128 passed / 0 failed / 5 ignored. FL Studio check of this build
+> **UNVERIFIED**.
+
+> **Drag-to-resize smoothing - 2026-12-22 (commit `7565ba9` on `gui-neon`).** New
 > `src/gui/resize.rs`: window size drives the zoom, fixed-size page, corner grip rewritten
 > ([[ADR-0017 Window-Derived GUI Scale]]). `cargo test`: 121 passed / 0 failed / 4 ignored;
 > bundle rebuilt. FL Studio check **UNVERIFIED** (`MANUAL_TESTS.md`).

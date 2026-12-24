@@ -54,7 +54,7 @@ Conventions (verified):
 
 Multiply the base times per band (`ChannelProcessor::apply_block` →
 `BandState::apply_block` in `src/dsp/band.rs`; the last input per band is grouped into
-`BandValues` in `src/lib.rs`).
+`BandValues` in `src/snapshot.rs`).
 Defaults: `*_fast_attack_mult` 1.0, `*_fast_release_mult` 1.0,
 `*_slow_attack_mult` 4.0, `*_slow_release_mult` 4.0 for each of
 `low_`, `mid_`, `high_`.
@@ -97,7 +97,7 @@ large products.
 (shared mid detection, audio stays L/R) or mid/side (M/S encode into the two channel
 processors, decode before the finalizer). `stereo_link` blends own and mid envelopes in
 linked mode only (`env = (1 - link) * own + link * mid`); it has no effect in independent or
-mid/side. Both are snapshotted once per block; `src/lib.rs` clamps the mode to `0..=2`
+mid/side. Both are snapshotted once per block; `src/snapshot.rs` clamps the mode to `0..=2`
 before converting to the `u8` DSP contract and divides `stereo_link` by 100 into `0..=1`
 (the DSP also sanitizes unknown modes to 0 and non-finite/out-of-range links). Exposed in
 the **ADVANCED** accordion row 3 as a `STEREO DETECTION` segmented selector plus a `Link`
@@ -186,12 +186,12 @@ as **S / B chips** in each band-card header (`src/gui/widgets/toggles.rs::mini_t
 
 The three dB fields use `clip_db_param` (`value_formatter(1)`), matching host text
 round-trip. With `clip_soft` off, or `clip_knee == 0`, the stage is the original hard
-`clamp(-1, 1)` at defaults. `src/lib.rs` converts the dB values to a `ClipParams`
+`clamp(-1, 1)` at defaults. `src/snapshot.rs` converts the dB values to a `ClipParams`
 snapshot once per block ([[ADR-0013 Soft Clip Limiter Stage]]).
 
-## Consumption rules (verified in `src/lib.rs` / `src/dsp/chain.rs`)
+## Consumption rules (verified in `src/snapshot.rs` / `src/dsp/chain.rs`)
 
-- `process()` rebuilds the whole `ProcessingValues` snapshot **every block** from atomic
+- `process()` calls `snapshot::read`, which rebuilds the whole `ProcessingValues` snapshot **every block** from atomic
   reads — no parameter is read per-sample from the atomics. The per-band parameters
   (attack/sustain/gain, four envelope multipliers, comb delay/feedback/mix) are grouped
   into `bands: [BandValues; 3]` (`src/dsp/band.rs`).

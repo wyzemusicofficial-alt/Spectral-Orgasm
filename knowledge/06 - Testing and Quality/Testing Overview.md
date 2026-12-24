@@ -10,6 +10,18 @@ sources: [src/dsp/, src/presets/, src/gui/, src/params.rs, tests/, benches/, .gi
 
 # Testing Overview
 
+> [!note] 2026-12-24 - block snapshot module (ADR-0018)
+> `cargo test`: **128 passed, 0 failed, 5 ignored**. The counts further down are from
+> 2026-12-22. Added:
+> - `golden_dsp.rs`: 2 tests through the real `process()` (stand-in host in
+>   `tests/common/plugin_host.rs`): each of the 57 parameters changed once, and 1080 scenario
+>   renders (12 settings x 3 rates x 6 signals x 5 block sizes). Reference:
+>   `tests/golden/plugin_hashes.golden`; regenerate only deliberately with
+>   `cargo test --test golden_dsp -- --ignored regenerate_plugin_golden`.
+> - `rt_alloc.rs`: real `process()` allocates nothing from the first call after `activate`.
+> - `dsp_oversampling.rs`: latency is reported only when it changes.
+> - `src/snapshot.rs`: 3 tests (default snapshot, parameter wiring, unit conversions).
+
 What test coverage exists, what it proves, and what it doesn't. Verified against source
 **2026-12-22**. `cargo test` on this machine: **114 passed, 0 failed, 4 ignored** (the
 ignored tests are the golden/fixture generators, the expensive release `full_sweep` and

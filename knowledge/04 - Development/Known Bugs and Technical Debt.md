@@ -150,9 +150,10 @@ Branch `gui-neon`; evidence in `PROGRESS.md` and
 
 ### 🟦 5. RT-safety enforcement is test-only
 - **Confidence:** verified. `assert_no_alloc` is not a dependency. `tests/rt_alloc.rs`
-  (thread-local counting allocator, 4 tests) proves the DSP chain is allocation-free after
-  warm-up, but it does not cover `SpectralOrgasm::process()` end-to-end and is not run in
-  release. See [[Threading and Real-Time Safety]] (proposal section).
+  (thread-local counting allocator, 5 tests) proves the DSP chain is allocation-free after
+  warm-up and, since 2026-12-24, that `SpectralOrgasm::process()` is allocation-free from
+  the first call after `activate` (stand-in host, not the CLAP/VST3 wrappers). It is not run
+  in release. See [[Threading and Real-Time Safety]] (proposal section).
 
 ### ✅ 6. No CI for tests — **fixed**
 - `.github/workflows/ci.yml` (Windows) runs `cargo build`, `cargo test`,
