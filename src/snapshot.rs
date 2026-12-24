@@ -20,6 +20,7 @@ pub(crate) fn read(params: &SpectralOrgasmParams) -> ProcessingValues {
             attack: band.attack.value(),
             sustain: band.sustain.value(),
             gain: 10.0_f32.powf(band.gain.value() / 20.0),
+            pump: band.pump.value() / 100.0,
             fast_attack_mult: band.fast_attack_mult.value(),
             fast_release_mult: band.fast_release_mult.value(),
             slow_attack_mult: band.slow_attack_mult.value(),
@@ -72,7 +73,7 @@ mod tests {
     ];
 
     /// For every parameter: a value different from `BASE`, and the fields it must change.
-    const WIRING: [(&str, f32, &[&str]); 57] = [
+    const WIRING: [(&str, f32, &[&str]); 60] = [
         ("input_gain", -6.0, &["input_gain"]),
         ("output_gain", -6.0, &["output_gain"]),
         ("mix", 25.0, &["mix"]),
@@ -130,6 +131,9 @@ mod tests {
         ("low_bypass", 1.0, &["low.bypass"]),
         ("mid_bypass", 1.0, &["mid.bypass"]),
         ("high_bypass", 1.0, &["high.bypass"]),
+        ("low_pump", 50.0, &["low.pump"]),
+        ("mid_pump", 50.0, &["mid.pump"]),
+        ("high_pump", 50.0, &["high.pump"]),
     ];
 
     fn set(params: &SpectralOrgasmParams, id: &str, plain: f32) {
@@ -212,6 +216,7 @@ mod tests {
                 attack,
                 sustain,
                 gain,
+                pump,
                 fast_attack_mult,
                 fast_release_mult,
                 slow_attack_mult,
@@ -227,6 +232,7 @@ mod tests {
                 ("attack", attack),
                 ("sustain", sustain),
                 ("gain", gain),
+                ("pump", pump),
                 ("fast_attack_mult", fast_attack_mult),
                 ("fast_release_mult", fast_release_mult),
                 ("slow_attack_mult", slow_attack_mult),
@@ -253,6 +259,7 @@ mod tests {
             fast_release_mult: 1.0,
             slow_attack_mult: 4.0,
             slow_release_mult: 4.0,
+            pump: 0.0,
             comb: CombParams {
                 delay_ms,
                 feedback: 0.5,

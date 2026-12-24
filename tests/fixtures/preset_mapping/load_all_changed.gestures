@@ -130,6 +130,15 @@ end env_curve
 begin stereo_link
 set stereo_link 0.16960396
 end stereo_link
+begin low_pump
+set low_pump 0.8583168
+end low_pump
+begin mid_pump
+set mid_pump 0.26267326
+end mid_pump
+begin high_pump
+set high_pump 0.6070297
+end high_pump
 begin web_mode
 set web_mode 1.0
 end web_mode

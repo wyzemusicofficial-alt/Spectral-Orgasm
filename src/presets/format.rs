@@ -485,7 +485,7 @@ mod tests {
         let defaults = SpectralOrgasmParams::default();
         let actual = params.param_map();
         let expected = defaults.param_map();
-        assert_eq!(actual.len(), 57);
+        assert_eq!(actual.len(), 60);
         for ((id, ptr, _), (default_id, default_ptr, _)) in actual.iter().zip(&expected) {
             assert_eq!(id, default_id);
             // SAFETY: the parameter structs outlive their pointers here.
@@ -530,7 +530,7 @@ mod tests {
             let (begins, sets, ends) = apply_preset(&fixture, &params);
             assert_eq!(
                 (begins, sets, ends),
-                (57, 57, 57),
+                (60, 60, 60),
                 "every parameter must get one balanced set gesture"
             );
             assert!(!get_flag(&params, id), "`{id}` survived the old preset");

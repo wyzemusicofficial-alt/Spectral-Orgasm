@@ -122,6 +122,7 @@ fn bench_values(web_mode: bool) -> ProcessingValues {
         fast_release_mult: 1.0,
         slow_attack_mult: 4.0,
         slow_release_mult: 4.0,
+        pump: 0.0,
         comb: CombParams {
             delay_ms,
             feedback: 0.5,

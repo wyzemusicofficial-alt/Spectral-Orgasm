@@ -588,8 +588,8 @@ fn envelope_body(
 
             ui.add_space(6.0);
 
-            // Row 2: per-band envelope multipliers (the 12 host params, now visible).
-            let mult_h = w::HEADING_H + w::ROW_PITCH * 3.0 + w::SLIDER_ROW_H;
+            // Row 2: per-band envelope multipliers and band gain.
+            let mult_h = w::HEADING_H + w::ROW_PITCH * 4.0 + w::SLIDER_ROW_H;
             let columns = w::three_columns(ui, mult_h);
             let titles = [
                 ("LOW BAND", th::LOW_BAND.accent),
@@ -628,6 +628,13 @@ fn envelope_body(
                             label: "Slow Rel",
                             label_w: 62.0,
                             param: band.slow_release_mult,
+                            badge_w: 62.0,
+                            gain_db: false,
+                        },
+                        w::Row {
+                            label: "Gain",
+                            label_w: 62.0,
+                            param: band.gain,
                             badge_w: 62.0,
                             gain_db: false,
                         },

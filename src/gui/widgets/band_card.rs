@@ -110,7 +110,7 @@ pub fn band_card(
     let knobs = [
         ("Attack", band.attack),
         ("Sustain", band.sustain),
-        ("Gain", band.gain),
+        ("Pump", band.pump),
     ];
     for (i, (label, param)) in knobs.into_iter().enumerate() {
         let col_cx = rect.left() + margin + col_w * (i as f32 + 0.5);

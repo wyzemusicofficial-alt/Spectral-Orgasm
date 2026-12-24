@@ -27,6 +27,8 @@ pub struct BandValues {
     pub attack: f32,
     pub sustain: f32,
     pub gain: f32,
+    /// Dip just after a transient, 0.0 (off) to 1.0.
+    pub pump: f32,
     pub fast_attack_mult: f32,
     pub fast_release_mult: f32,
     pub slow_attack_mult: f32,
@@ -100,6 +102,7 @@ impl BandState {
         );
         self.trans.set_envelope_times(fa, fr, sa, sr);
         self.trans.set_curve(env_curve);
+        self.trans.set_pump(values.pump);
         self.comb.set_delay_ms(values.comb.delay_ms);
         self.comb.set_feedback(values.comb.feedback);
         self.comb.set_mix(values.comb.mix);

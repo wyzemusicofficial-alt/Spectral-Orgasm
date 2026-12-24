@@ -250,6 +250,16 @@ pub struct SpectralOrgasmParams {
     // Non-automatable: a factor change alters reported latency and needs a host restart.
     #[id = "oversample"]
     pub oversample: IntParam,
+
+    // Per-band dip just after a transient (0 % = off, unchanged output)
+    #[id = "low_pump"]
+    pub low_pump: FloatParam,
+
+    #[id = "mid_pump"]
+    pub mid_pump: FloatParam,
+
+    #[id = "high_pump"]
+    pub high_pump: FloatParam,
 }
 
 impl Default for SpectralOrgasmParams {
@@ -370,6 +380,9 @@ impl Default for SpectralOrgasmParams {
             stereo_mode: stereo_mode_param(),
             stereo_link: stereo_link_param("Stereo Link", 0.0),
             oversample: oversample_param(),
+            low_pump: mix_percent_param("Low Pump", 0.0),
+            mid_pump: mix_percent_param("Mid Pump", 0.0),
+            high_pump: mix_percent_param("High Pump", 0.0),
         }
     }
 }
@@ -382,6 +395,7 @@ pub(crate) struct BandParams<'a> {
     pub(crate) attack: &'a FloatParam,
     pub(crate) sustain: &'a FloatParam,
     pub(crate) gain: &'a FloatParam,
+    pub(crate) pump: &'a FloatParam,
     pub(crate) solo: &'a BoolParam,
     pub(crate) bypass: &'a BoolParam,
     pub(crate) fast_attack_mult: &'a FloatParam,
@@ -401,6 +415,7 @@ impl SpectralOrgasmParams {
                 attack: &self.low_attack,
                 sustain: &self.low_sustain,
                 gain: &self.low_gain,
+                pump: &self.low_pump,
                 solo: &self.low_solo,
                 bypass: &self.low_bypass,
                 fast_attack_mult: &self.low_fast_attack_mult,
@@ -415,6 +430,7 @@ impl SpectralOrgasmParams {
                 attack: &self.mid_attack,
                 sustain: &self.mid_sustain,
                 gain: &self.mid_gain,
+                pump: &self.mid_pump,
                 solo: &self.mid_solo,
                 bypass: &self.mid_bypass,
                 fast_attack_mult: &self.mid_fast_attack_mult,
@@ -429,6 +445,7 @@ impl SpectralOrgasmParams {
                 attack: &self.high_attack,
                 sustain: &self.high_sustain,
                 gain: &self.high_gain,
+                pump: &self.high_pump,
                 solo: &self.high_solo,
                 bypass: &self.high_bypass,
                 fast_attack_mult: &self.high_fast_attack_mult,
@@ -637,7 +654,7 @@ mod tests {
     fn param_text_conversion_is_stable() {
         let params = SpectralOrgasmParams::default();
         let param_map = params.param_map();
-        assert_eq!(param_map.len(), 57);
+        assert_eq!(param_map.len(), 60);
 
         for (id, ptr, _name) in &param_map {
             if !matches!(ptr, ParamPtr::FloatParam(_)) {
@@ -761,6 +778,7 @@ mod tests {
                 (band.attack, format!("{name} Attack")),
                 (band.sustain, format!("{name} Sustain")),
                 (band.gain, format!("{name} Gain")),
+                (band.pump, format!("{name} Pump")),
                 (band.fast_attack_mult, format!("{name} Fast Attack Mult")),
                 (band.fast_release_mult, format!("{name} Fast Release Mult")),
                 (band.slow_attack_mult, format!("{name} Slow Attack Mult")),

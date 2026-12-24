@@ -44,6 +44,7 @@ fn base_values() -> ProcessingValues {
         fast_release_mult: 1.0,
         slow_attack_mult: 4.0,
         slow_release_mult: 4.0,
+        pump: 0.0,
         comb: CombParams {
             delay_ms,
             feedback: 0.5,
@@ -488,6 +489,17 @@ fn scenarios() -> Vec<Scenario> {
             for id in p.param_ids() {
                 p.set_normalized(&id, 1.0);
             }
+            // Pump came later: held off so this case keeps its original reference.
+            for id in ["low_pump", "mid_pump", "high_pump"] {
+                p.set(id, 0.0);
+            }
+        }),
+        stereo("pump", |p| {
+            audible_base(p);
+            p.set("web_mode", 0.0);
+            for id in ["low_pump", "mid_pump", "high_pump"] {
+                p.set(id, 100.0);
+            }
         }),
         stereo("linked_web", audible_base),
         stereo("independent", |p| {
@@ -617,7 +629,7 @@ fn single_param_hashes(map: &mut BTreeMap<String, u64>) {
     let base = render(None);
     map.insert("param_base".to_owned(), base);
     let ids = HostedPlugin::new(48_000.0, 2).param_ids();
-    assert_eq!(ids.len(), 57);
+    assert_eq!(ids.len(), 60);
     for id in ids {
         let hash = render(Some(&id));
         assert_ne!(hash, base, "changing {id} had no audible effect");
