@@ -328,3 +328,16 @@ robustness and zero allocations.
       before this one) while toggling modes. This step was not included in the FL Studio
       run record; automated Rust coverage exists in `tests/robustness.rs` and
       `tests/rt_alloc.rs`.
+
+## Drag-to-resize checks - ADR-0017 (2026-12-22)
+
+Automated: `cargo test --lib gui::resize` (7 tests, simulated window). Preview harness: window
+resized programmatically; page scaled and stayed centred. Mouse dragging was not exercised.
+
+FL Studio, VST3 and CLAP, each **UNVERIFIED**:
+
+- [ ] Drag the corner grip slowly and quickly: the corner follows the pointer, no jumping.
+- [ ] Drag the host window edge: the interface scales; other shapes show background, no clipping.
+- [ ] Release both drags: the window does not snap or creep afterwards.
+- [ ] Pick 50 % and 200 % from the title menu, then drag again.
+- [ ] Close and reopen the editor: the scale is kept.

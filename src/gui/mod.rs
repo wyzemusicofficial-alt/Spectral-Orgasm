@@ -11,6 +11,7 @@
 // Section state modules:
 //   preset_bar.rs  preset strip (manager, list, selection, import dialog)
 //   scale_menu.rs  GUI-scale menu (open flag, persisted default scale)
+//   resize.rs      keeps GUI scale and window size in step
 //
 // Sections allocate fixed rectangles and paint into them rather than relying on nested
 // auto-layout. That is deliberate: the previous implementation fought egui's auto-layout
@@ -19,6 +20,7 @@
 
 mod analyzer;
 mod preset_bar;
+mod resize;
 mod scale_menu;
 pub mod settings;
 mod theme;
@@ -41,8 +43,8 @@ use nice_plug_egui::{Frame, NiceEguiApp};
 
 use self::analyzer::CrossoverHandle;
 use self::preset_bar::PresetBarState;
+use self::resize::ResizeState;
 use self::scale_menu::ScaleMenuState;
-use self::settings::UiSettings;
 use self::theme as th;
 use self::widgets as w;
 use crate::params::SpectralOrgasmParams;
@@ -76,6 +78,8 @@ pub struct SpectralOrgasmEditor {
     dragging_crossover: Option<CrossoverHandle>,
     /// Title's GUI-scale menu state (open flag + persisted default scale).
     scale_menu: ScaleMenuState,
+    /// Window size / GUI scale synchronisation and the corner-grip drag.
+    resize: ResizeState,
 }
 
 impl SpectralOrgasmEditor {
@@ -96,6 +100,7 @@ impl SpectralOrgasmEditor {
             advanced_open: false,
             dragging_crossover: None,
             scale_menu: ScaleMenuState::new(ui_scale),
+            resize: ResizeState::default(),
         }
     }
 }
@@ -109,6 +114,8 @@ impl NiceEguiApp for SpectralOrgasmEditor {
     ) -> Result<(), HandlerError> {
         // Stock egui widgets (text field, scroll bar, tooltips) use the same palette.
         th::apply_visuals(&egui_ctx);
+        // Here, not in `editor_closed`: nice-plug-egui 0.4 never calls that.
+        self.resize = ResizeState::default();
         self.gui_ctx = Some(gui_ctx);
         // Keep the editor window handle so native dialogs can be owned by the plugin window.
         self.presets
@@ -123,13 +130,21 @@ impl NiceEguiApp for SpectralOrgasmEditor {
         self.gui_ctx = None;
     }
 
-    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut Frame) {
         // Drain the ring buffer and recompute the spectrum (GUI thread only).
         self.analyzer.process_fft();
 
-        th::vertical_gradient(ui.painter(), ui.max_rect(), th::BG_TOP, th::BG_BOTTOM);
+        // The real window size: egui's screen rect is a pass behind while the zoom changes.
+        let size = frame.baseview_window().size();
+        let physical = Vec2::new(size.physical.width as f32, size.physical.height as f32);
+        let window = self
+            .resize
+            .begin_pass(ui.ctx(), physical / size.scale_factor as f32);
+        ui.set_clip_rect(window);
+
+        th::vertical_gradient(ui.painter(), window, th::BG_TOP, th::BG_BOTTOM);
         // Very faint chassis texture. Panels paint over it, so it only shows in the gutters.
-        th::scanlines(ui.painter(), ui.max_rect());
+        th::scanlines(ui.painter(), window);
 
         // ~60 Hz updates keep the analyzer smooth without free-running the CPU.
         ui.ctx().request_repaint_after(Duration::from_millis(16));
@@ -144,9 +159,11 @@ impl NiceEguiApp for SpectralOrgasmEditor {
         // individual fields freely.
         let gui = self.gui_ctx.clone();
 
+        // Fixed-size page: a window of another shape gets background around it, not reflow.
+        let mut page = ui.new_child(egui::UiBuilder::new().max_rect(resize::page_rect(window)));
         egui::Frame::new()
             .inner_margin(egui::Margin::same(th::ROOT_MARGIN))
-            .show(ui, |ui| {
+            .show(&mut page, |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     header(ui, self);
 
@@ -241,7 +258,7 @@ impl NiceEguiApp for SpectralOrgasmEditor {
             });
 
         // The grip lives outside the scroll area so it stays pinned to the window corner.
-        ui_scale_grip(ui);
+        self.resize.grip(ui, window);
     }
 }
 
@@ -313,68 +330,6 @@ fn header(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor) {
 
     if editor.scale_menu.is_open() {
         editor.scale_menu.show(ui, &title_rect);
-    }
-}
-
-/// Serum-style corner grip: drag it to change the GUI scale.
-///
-/// Deliberately *not* a window resize. The page is built from fixed rectangles, so a
-/// taller/wider window only adds canvas — changing the zoom factor scales the whole
-/// layout, which is what Serum's corner drag does. `BASE_WIDTH` is the logical width the
-/// window keeps at every scale, so `drag_delta / BASE_WIDTH` is the exact physical
-/// growth ratio.
-fn ui_scale_grip(ui: &mut egui::Ui) {
-    const SIZE: f32 = 20.0;
-
-    let rect = Rect::from_min_size(
-        ui.max_rect().right_bottom() - Vec2::splat(SIZE + 2.0),
-        Vec2::splat(SIZE),
-    );
-    let resp = ui.interact(rect, ui.id().with("ui_scale_grip"), Sense::drag());
-
-    if resp.hovered() || resp.dragged() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeNwSe);
-    }
-
-    if resp.dragged() {
-        let current = ui.ctx().zoom_factor();
-        let target = UiSettings::clamp_scale(current * (1.0 + resp.drag_delta().x / BASE_WIDTH));
-        // 1 % steps keep the value stable against pointer jitter.
-        let target = (target * 100.0).round() / 100.0;
-        if (target - current).abs() > 0.004 {
-            ui.ctx().set_zoom_factor(target);
-        }
-        ui.ctx().request_repaint();
-    }
-
-    let hot = resp.hovered() || resp.dragged();
-    let color = if hot { th::ACCENT } else { th::TEXT_MUTED };
-    let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same(th::HUD_RADIUS), th::BG_INSET);
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same(th::HUD_RADIUS),
-        egui::Stroke::new(
-            1.0,
-            if hot {
-                th::ACCENT.linear_multiply(0.6)
-            } else {
-                th::NEON_BORDER
-            },
-        ),
-        egui::StrokeKind::Inside,
-    );
-    let corner = rect.right_bottom() - Vec2::splat(3.0);
-    let mut w = 4.0;
-    while w <= SIZE - 4.0 {
-        painter.line_segment(
-            [
-                Pos2::new(corner.x - w, corner.y),
-                Pos2::new(corner.x, corner.y - w),
-            ],
-            egui::Stroke::new(1.2, color),
-        );
-        w += 4.0;
     }
 }
 
