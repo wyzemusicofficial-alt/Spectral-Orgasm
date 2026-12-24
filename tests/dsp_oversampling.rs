@@ -8,6 +8,31 @@ use spectral_orgasm::dsp::chain::{
     BandValues, ClipParams, CombParams, ProcessingValues, SpectralProcessor,
 };
 
+#[path = "common/plugin_host.rs"]
+mod plugin_host;
+
+use plugin_host::HostedPlugin;
+
+/// `process()` tells the host the latency when it changes, and only then.
+#[test]
+fn plugin_reports_latency_only_on_change() {
+    let mut plugin = HostedPlugin::new(48_000.0, 2);
+    let mut left = [0.1_f32; 64];
+    let mut right = [0.1_f32; 64];
+    let mut run_twice = |plugin: &mut HostedPlugin, oversample: f32| {
+        plugin.set("oversample", oversample);
+        for _ in 0..2 {
+            plugin.process(&mut [&mut left[..], &mut right[..]]);
+        }
+        plugin.latency_reports()
+    };
+
+    assert_eq!(run_twice(&mut plugin, 0.0), Vec::<u32>::new());
+    assert_eq!(run_twice(&mut plugin, 1.0), [32]);
+    assert_eq!(run_twice(&mut plugin, 2.0), [32, 40]);
+    assert_eq!(run_twice(&mut plugin, 0.0), [32, 40, 0]);
+}
+
 fn neutral_band(delay_ms: f32) -> BandValues {
     BandValues {
         attack: 0.0,

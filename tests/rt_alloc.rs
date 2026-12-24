@@ -5,10 +5,10 @@
 //! processing while mutating parameters and toggling modes. Any allocation on the test
 //! thread during that window is a failure.
 //!
-//! Coverage limit: this exercises `SpectralProcessor` directly. It does not construct a
-//! host `Buffer` or `ProcessContext`, so it does not cover the wrapper code in
-//! `SpectralOrgasm::process()` (sample iteration, buffer mutation, rtrb push). Those are
-//! documented in `MANUAL_TESTS.md` / the final report.
+//! Most tests here exercise `SpectralProcessor` directly.
+//! `plugin_process_is_allocation_free` also covers the wrapper code in
+//! `SpectralOrgasm::process()` (parameter reads, latency report, sample iteration, rtrb
+//! push), using a stand-in host; it does not cover the CLAP/VST3 wrappers themselves.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -16,6 +16,11 @@ use std::cell::Cell;
 use spectral_orgasm::dsp::chain::{
     BandValues, ClipParams, CombParams, ProcessingValues, SpectralProcessor,
 };
+
+#[path = "common/plugin_host.rs"]
+mod plugin_host;
+
+use plugin_host::HostedPlugin;
 
 struct TrackingAllocator;
 
@@ -424,5 +429,44 @@ fn stereo_mode_and_link_sweep_is_allocation_free() {
     assert_eq!(
         allocations, 0,
         "stereo mode/link sweep allocated {allocations} time(s)"
+    );
+}
+
+#[test]
+fn plugin_process_is_allocation_free() {
+    // No warm-up: everything from the first `process()` call after `activate` is counted.
+    let mut plugin = HostedPlugin::new(48_000.0, 2);
+    plugin.set("web_mode", 1.0);
+    plugin.set("low_attack", 9.0);
+    let mut left = [0.0_f32; 64];
+    let mut right = [0.0_f32; 64];
+
+    ALLOCS.with(|count| count.set(0));
+    for block in 0..256usize {
+        // Changes happen between calls, outside the counted window.
+        if block % 16 == 0 {
+            let phase = (block / 16) as f32;
+            plugin.set("oversample", phase % 3.0);
+            plugin.set("stereo_mode", phase % 3.0);
+            plugin.set("web_mode", phase % 2.0);
+            plugin.set("safety_clip", (phase / 2.0).floor() % 2.0);
+            plugin.set("mid_solo", (phase / 4.0).floor() % 2.0);
+            plugin.set("low_freq", 120.0 + 20.0 * phase);
+        }
+        for i in 0..64 {
+            left[i] = ((block * 64 + i) as f32 * 0.03).sin() * 0.4;
+            right[i] = left[i] * 0.6;
+        }
+        plugin.process_bracketed(
+            &mut [&mut left[..], &mut right[..]],
+            || TRACKING.with(|tracking| tracking.set(true)),
+            || TRACKING.with(|tracking| tracking.set(false)),
+        );
+    }
+
+    let allocations = ALLOCS.with(Cell::get);
+    assert_eq!(
+        allocations, 0,
+        "SpectralOrgasm::process() allocated {allocations} time(s)"
     );
 }
