@@ -20,8 +20,7 @@ and [[GUI Architecture]] for host integration.
   (`ResizeHint::resizable().with_min_logical_size(MIN_WINDOW_SIZE)`), tiled
   title "Spectral Orgasm".
 - The page is always 1180 × 820 points inside a **vertical `ScrollArea`**. Window size changes
-  the scale, not the layout. Open accordions scroll; at the default size the closed page
-  already overflows slightly (tech-debt #15).
+  the scale, not the layout. Open accordions scroll; the closed page fits the default size.
 - Repaint throttled to 16 ms (≈60 Hz) while open; background is a `BG_TOP`→`BG_BOTTOM`
   vertical gradient plus faint procedural `scanlines`.
 
@@ -56,7 +55,7 @@ and [[GUI Architecture]] for host integration.
 2.  band_cards       - LOW | MID | HIGH cards, 3 knobs each (Attack / Sustain / Gain)
                        + live crossover-range subtitle ("20 - 200 Hz" etc.)
                        + compact S / B chips in the card header (solo / bypass)
-3.  analyzer         — 330 px panel: live spectrum + LR4 curves + draggable crossover
+3.  analyzer         — 296 px panel: live spectrum + LR4 curves + draggable crossover
                        handles + band readouts in header row
 4.  rack (116 px)    — 3 columns: ENVELOPE (Attack/Release) | OUTPUT (In/Out/Mix)
                        | MODES (WEB toggle, Δ toggle + explanatory captions)

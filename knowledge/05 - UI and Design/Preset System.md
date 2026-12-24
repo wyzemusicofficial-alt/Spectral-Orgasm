@@ -99,7 +99,7 @@ Layout L→R: **dropdown (170 px)** → name field (140 px) → **SAVE (52)** �
   floating scrollbar, edge fade off). Outside-press or bar-click closes it; clicking an entry
   selects it and applies it with `Preset::apply`.
 - Save: button click → `Preset::from_params` → save → clears the name and the selection,
-  refreshes the list. Enter in the field was meant to save too but never does (known bug 25).
+  refreshes the list. Enter in the field saves too.
 - DELETE: enabled only when a preset is selected **and** the library exists; refreshes list.
 - IMPORT: click spawns a background thread (`ImportDialog`) that opens an `rfd::FileDialog` (starting in the preset directory; filter
   `*.json`, parented to the editor window when available). The frame polls a channel for

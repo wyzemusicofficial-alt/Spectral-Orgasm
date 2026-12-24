@@ -1005,7 +1005,8 @@ fn footer(ui: &mut egui::Ui) {
     th::paint_text(
         ui,
         &painter,
-        Pos2::new(rect.right(), rect.center().y),
+        // Inset to clear the window's resize grip.
+        Pos2::new(rect.right() - 12.0, rect.center().y),
         egui::Align2::RIGHT_CENTER,
         egui::RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
             .size(th::FONT_SMALL)

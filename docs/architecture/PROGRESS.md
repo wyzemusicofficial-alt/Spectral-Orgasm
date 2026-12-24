@@ -20,7 +20,8 @@
 - The three `manager.rs` tests moved to `library.rs` with the same checks.
 - Bundles (identical), SHA-256
   `884D109216BC8FC542C5ACF3863723DD60F02588C1373BF492D6637512001188`. FL Studio check not done.
-- Logged, not fixed: bug 25 (Enter in the name field does not save).
+- Bug 25 (Enter in the name field) and bug 15 (hidden footer) were fixed afterwards, on the
+  owner's request, along with the folder icon.
 - **Next step:** none until the owner asks. Start from `arch/preset-library`.
 ## Since the last candidate (feature work, outside this pass)
 

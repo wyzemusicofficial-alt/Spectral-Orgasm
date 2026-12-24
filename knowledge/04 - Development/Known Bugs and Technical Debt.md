@@ -230,7 +230,9 @@ Branch `gui-neon`; evidence in `PROGRESS.md` and
   state is recoverable. A real fix would compare the achieved logical size against the
   requested one and revert the zoom. See [[ADR-0007 GUI Scale via Zoom Factor]].
 
-### 🟦 15. Closed page overflows the default window
+### ✅ 15. Closed page overflowed the default window - **fixed 2026-12-25**
+- Fix: the analyzer panel went from 330 to 296 px (the page was 34 px too tall) and the version
+  text is inset from the resize grip. Checked in preview screenshots. Original report:
 - **Confidence:** verified in the preview harness, 2026-12-22, both before and after the
   ADR-0017 resize change. At 1180×820 with all accordions closed a vertical scroll bar shows
   and the footer (hint line and version) is below the fold.
@@ -277,9 +279,8 @@ and none was reproduced. Left unfixed on purpose.*
   later won (owner report). The list is now a foreground `egui::Area`; regression test in
   `src/gui/preset_bar.rs`. Owner confirmed in VST3 and CLAP, 2026-12-25.
 
-### 🟦 25. Enter in the preset name field does not save
-- The field gives up focus on Enter before `preset_bar.rs` checks `has_focus()`. Pinned by
-  `enter_in_the_name_field_does_not_save`, which changes when this is fixed.
+### ✅ 25. Enter in the preset name field did not save - **fixed 2026-12-25**
+- The check now uses `lost_focus()`; test `enter_in_the_name_field_saves`.
 
 ## Candidate/unverified hypotheses (need reproduction before filing)
 

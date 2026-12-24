@@ -294,8 +294,8 @@ impl PresetBarState {
             ButtonState::enabled_if(self.library.is_some()),
             th::ACCENT,
         );
-        // Known bug 25: the field has given up focus by the time Enter is seen here.
-        let entered = input.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        // A single-line field gives up focus on Enter, so test for the loss, not the focus.
+        let entered = input.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         let name = self.save_name.trim();
         if (clicked || entered) && !name.is_empty() {
             if let Some(library) = self.library.as_mut() {
@@ -708,15 +708,15 @@ mod tests {
         assert_eq!(h.bar.save_name, "   ");
     }
 
-    /// Known bug 25: the field gives up focus on Enter before the strip looks for it.
     #[test]
-    fn enter_in_the_name_field_does_not_save() {
+    fn enter_in_the_name_field_saves() {
         let mut h = Harness::new("bar_enter", &[]);
         h.click(NAME_FIELD);
         h.frame(vec![egui::Event::Text("Typed".to_string())]);
         assert_eq!(h.bar.save_name, "Typed", "the field has the focus");
         h.press_enter();
-        assert!(h.files().is_empty());
+        assert_eq!(h.files(), ["Typed.json"]);
+        assert_eq!(h.bar.save_name, "");
     }
 
     #[test]

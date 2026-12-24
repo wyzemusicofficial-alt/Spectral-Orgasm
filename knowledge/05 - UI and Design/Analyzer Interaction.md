@@ -14,7 +14,7 @@ curve-formula caveat: [[Three-Band Crossover]].
 
 ## Panel geometry (verified constants)
 
-- `PANEL_H = 330` (header row + graph), full available width.
+- `PANEL_H = 296` (header row + graph), full available width.
 - Graph canvas inset: +10 left/right, top at `panel.top + 30`, bottom −10.
 - Reserved gutters inside the graph: **right 36 px** (dB labels), **bottom 16 px**
   (frequency labels); plot area further padded 8/6 px.

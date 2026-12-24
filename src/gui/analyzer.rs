@@ -17,7 +17,7 @@ use nice_plug::prelude::FloatParam;
 // ── Metrics ───────────────────────────────────────────────────────────────────
 
 /// Total height of the analyzer panel, header row included.
-pub const PANEL_H: f32 = 330.0;
+pub const PANEL_H: f32 = 296.0;
 
 const F_MIN: f32 = 20.0;
 const F_MAX: f32 = 20_000.0;
