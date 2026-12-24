@@ -7,6 +7,8 @@ use std::fs;
 use std::path::Path;
 
 use nice_plug::context::gui::ParamSetter;
+use nice_plug::params::internals::ParamPtr;
+use nice_plug::prelude::{BoolParam, FloatParam, IntParam, Params};
 use serde::{Deserialize, Serialize};
 
 use crate::params::SpectralOrgasmParams;
@@ -39,94 +41,49 @@ pub enum ParamValue {
     Bool(bool),
 }
 
+/// A declared parameter with its concrete type.
+enum TypedParam<'a> {
+    Float(&'a FloatParam),
+    Bool(&'a BoolParam),
+    Int(&'a IntParam),
+}
+
+/// Every declared parameter, typed, in declaration order. A parameter kind with no
+/// [`ParamValue`] is left out. Allocates, so editor code only.
+fn typed_params(params: &SpectralOrgasmParams) -> Vec<(String, TypedParam<'_>)> {
+    params
+        .param_map()
+        .into_iter()
+        .filter_map(|(id, ptr, _group)| {
+            // SAFETY: `param_map()` returns pointers to parameters owned by `params`, which
+            // stays borrowed for as long as the returned references live.
+            let param = unsafe {
+                match ptr {
+                    ParamPtr::FloatParam(param) => TypedParam::Float(&*param),
+                    ParamPtr::BoolParam(param) => TypedParam::Bool(&*param),
+                    ParamPtr::IntParam(param) => TypedParam::Int(&*param),
+                    _ => return None,
+                }
+            };
+            Some((id, param))
+        })
+        .collect()
+}
+
 impl Preset {
     /// Create a new preset from current parameter values.
     pub fn from_params(name: String, params: &SpectralOrgasmParams) -> Self {
-        let mut map = BTreeMap::new();
-
-        // Float parameters
-        macro_rules! add_float {
-            ($id:expr, $field:expr) => {
-                map.insert($id.to_string(), ParamValue::Float($field.value()));
-            };
-        }
-
-        // Bool parameters
-        macro_rules! add_bool {
-            ($id:expr, $field:expr) => {
-                map.insert($id.to_string(), ParamValue::Bool($field.value()));
-            };
-        }
-
-        // Int parameters
-        macro_rules! add_int {
-            ($id:expr, $field:expr) => {
-                map.insert($id.to_string(), ParamValue::Int($field.value()));
-            };
-        }
-
-        // All float params
-        add_float!("low_freq", params.low_freq);
-        add_float!("high_freq", params.high_freq);
-        add_float!("low_attack", params.low_attack);
-        add_float!("low_sustain", params.low_sustain);
-        add_float!("mid_attack", params.mid_attack);
-        add_float!("mid_sustain", params.mid_sustain);
-        add_float!("high_attack", params.high_attack);
-        add_float!("high_sustain", params.high_sustain);
-        add_float!("low_gain", params.low_gain);
-        add_float!("mid_gain", params.mid_gain);
-        add_float!("high_gain", params.high_gain);
-        add_float!("attack_time", params.attack_time);
-        add_float!("release_time", params.release_time);
-        add_float!("low_fast_attack_mult", params.low_fast_attack_mult);
-        add_float!("low_fast_release_mult", params.low_fast_release_mult);
-        add_float!("low_slow_attack_mult", params.low_slow_attack_mult);
-        add_float!("low_slow_release_mult", params.low_slow_release_mult);
-        add_float!("mid_fast_attack_mult", params.mid_fast_attack_mult);
-        add_float!("mid_fast_release_mult", params.mid_fast_release_mult);
-        add_float!("mid_slow_attack_mult", params.mid_slow_attack_mult);
-        add_float!("mid_slow_release_mult", params.mid_slow_release_mult);
-        add_float!("high_fast_attack_mult", params.high_fast_attack_mult);
-        add_float!("high_fast_release_mult", params.high_fast_release_mult);
-        add_float!("high_slow_attack_mult", params.high_slow_attack_mult);
-        add_float!("high_slow_release_mult", params.high_slow_release_mult);
-        add_float!("input_gain", params.input_gain);
-        add_float!("output_gain", params.output_gain);
-        add_float!("mix", params.mix);
-        add_float!("web_low_delay", params.web_low_delay);
-        add_float!("web_low_feedback", params.web_low_feedback);
-        add_float!("web_low_mix", params.web_low_mix);
-        add_float!("web_mid_delay", params.web_mid_delay);
-        add_float!("web_mid_feedback", params.web_mid_feedback);
-        add_float!("web_mid_mix", params.web_mid_mix);
-        add_float!("web_high_delay", params.web_high_delay);
-        add_float!("web_high_feedback", params.web_high_feedback);
-        add_float!("web_high_mix", params.web_high_mix);
-        add_float!("clip_threshold", params.clip_threshold);
-        add_float!("clip_knee", params.clip_knee);
-        add_float!("clip_ceiling", params.clip_ceiling);
-        add_float!("env_time_scale", params.env_time_scale);
-        add_float!("env_slow_scale", params.env_slow_scale);
-        add_float!("env_curve", params.env_curve);
-        add_float!("stereo_link", params.stereo_link);
-
-        // All bool params
-        add_bool!("web_mode", params.web_mode);
-        add_bool!("delta", params.delta);
-        add_bool!("safety_clip", params.safety_clip);
-        add_bool!("dc_blocker", params.dc_blocker);
-        add_bool!("clip_soft", params.clip_soft);
-        add_bool!("low_solo", params.low_solo);
-        add_bool!("mid_solo", params.mid_solo);
-        add_bool!("high_solo", params.high_solo);
-        add_bool!("low_bypass", params.low_bypass);
-        add_bool!("mid_bypass", params.mid_bypass);
-        add_bool!("high_bypass", params.high_bypass);
-
-        // Int params
-        add_int!("stereo_mode", params.stereo_mode);
-        add_int!("oversample", params.oversample);
+        let map = typed_params(params)
+            .into_iter()
+            .map(|(id, param)| {
+                let value = match param {
+                    TypedParam::Float(param) => ParamValue::Float(param.value()),
+                    TypedParam::Bool(param) => ParamValue::Bool(param.value()),
+                    TypedParam::Int(param) => ParamValue::Int(param.value()),
+                };
+                (id, value)
+            })
+            .collect();
 
         Self {
             version: PRESET_VERSION,
