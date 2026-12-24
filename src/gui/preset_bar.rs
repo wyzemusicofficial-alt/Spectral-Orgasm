@@ -576,55 +576,248 @@ fn open_folder(dir: &Path) {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::sync::{Arc, Mutex};
+
     use super::*;
+    use crate::presets::{scratch_dir, PresetManager};
 
-    /// The open list hangs over the band cards, which are drawn after the header.
-    #[test]
-    fn a_list_row_wins_over_the_controls_beneath_it() {
-        let ctx = egui::Context::default();
-        let params = SpectralOrgasmParams::default();
-        let mut bar = PresetBarState::new(None);
-        bar.dropdown_open = true;
-        let row = 5;
-        let expected = bar.list[row].filename.clone();
+    const SAVE: Pos2 = Pos2::new(360.0, 18.0);
+    const DELETE: Pos2 = Pos2::new(422.0, 18.0);
+    const NAME_FIELD: Pos2 = Pos2::new(256.0, 18.0);
+    const DROPDOWN: Pos2 = Pos2::new(90.0, 18.0);
+    const BAR_BACKGROUND: Pos2 = Pos2::new(600.0, 18.0);
+    const OUTSIDE: Pos2 = Pos2::new(600.0, 500.0);
 
-        let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(900.0, 600.0));
-        let bar_rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(900.0, 36.0));
-        // Rows are 20 px tall and start at y = 32.
-        let pos = Pos2::new(40.0, 32.0 + row as f32 * 20.0 + 10.0);
-        let button = |pressed| egui::Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::default(),
-        };
+    /// Rows are 20 px tall and start at y = 32.
+    fn row(index: usize) -> Pos2 {
+        Pos2::new(40.0, 42.0 + index as f32 * 20.0)
+    }
 
-        let mut clicked_beneath = false;
-        for event in [
-            egui::Event::PointerMoved(pos),
-            egui::Event::PointerMoved(pos),
-            button(true),
-            button(false),
-        ] {
+    /// The preset bar in a headless egui window, over a scratch preset directory.
+    struct Harness {
+        ctx: egui::Context,
+        params: SpectralOrgasmParams,
+        bar: PresetBarState,
+        dir: PathBuf,
+        clicked_beneath: bool,
+    }
+
+    impl Harness {
+        fn new(tag: &str, names: &[&str]) -> Self {
+            let dir = scratch_dir(tag);
+            for name in names {
+                Preset::from_params(name.to_string(), &SpectralOrgasmParams::default())
+                    .save_to_file(&dir.join(format!("{name}.json")))
+                    .unwrap();
+            }
+            let manager = SharedPresetManager(Arc::new(Mutex::new(PresetManager::at(dir.clone()))));
+            let list = manager.list_presets().unwrap();
+            Self {
+                ctx: egui::Context::default(),
+                params: SpectralOrgasmParams::default(),
+                bar: PresetBarState {
+                    manager: Some(manager),
+                    list,
+                    dropdown_open: false,
+                    selected: None,
+                    save_name: String::new(),
+                    window_handle: None,
+                    import_pending: None,
+                },
+                dir,
+                clicked_beneath: false,
+            }
+        }
+
+        fn selected(&self) -> Option<&str> {
+            self.bar.selected.as_deref()
+        }
+
+        fn listed(&self) -> Vec<&str> {
+            self.bar.list.iter().map(|p| p.name.as_str()).collect()
+        }
+
+        fn files(&self) -> Vec<String> {
+            let mut files: Vec<String> = fs::read_dir(&self.dir)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+                .collect();
+            files.sort();
+            files
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) {
+            let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(900.0, 600.0));
+            let bar_rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(900.0, 36.0));
             let input = egui::RawInput {
                 screen_rect: Some(screen),
-                events: vec![event],
+                events,
                 ..Default::default()
             };
-            let mut output = ctx.run_ui(input, |ui| {
-                bar.show(ui, bar_rect, &params, None);
-                let beneath = screen.with_min_y(40.0);
+            let mut output = self.ctx.run_ui(input, |ui| {
+                self.bar.show(ui, bar_rect, &self.params, None);
+                // Stands in for the controls drawn after the header.
                 let id = ui.id().with("beneath");
-                clicked_beneath |= ui.interact(beneath, id, Sense::click_and_drag()).clicked();
+                self.clicked_beneath |= ui
+                    .interact(screen.with_min_y(40.0), id, Sense::click_and_drag())
+                    .clicked();
             });
             // Nothing is rendered; egui requires the textures to be dealt with.
             output.textures_delta.clear();
         }
 
+        fn click(&mut self, pos: Pos2) {
+            let button = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::default(),
+            };
+            self.frame(vec![egui::Event::PointerMoved(pos)]);
+            self.frame(vec![egui::Event::PointerMoved(pos)]);
+            self.frame(vec![button(true)]);
+            self.frame(vec![button(false)]);
+            self.frame(Vec::new());
+        }
+
+        fn press_enter(&mut self) {
+            self.frame(vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::default(),
+            }]);
+        }
+    }
+
+    impl Drop for Harness {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    /// The open list hangs over the band cards, which are drawn after the header.
+    #[test]
+    fn a_list_row_wins_over_the_controls_beneath_it() {
+        let mut h = Harness::new("bar_rows", &["A", "B", "C"]);
+        h.click(DROPDOWN);
+        h.click(row(2));
         assert!(
-            !clicked_beneath,
+            !h.clicked_beneath,
             "the control under the list took the click"
         );
-        assert_eq!(bar.selected, Some(expected));
+        assert_eq!(h.selected(), Some("C.json"));
+        assert!(!h.bar.dropdown_open);
+    }
+
+    #[test]
+    fn a_failed_load_still_selects_the_row() {
+        let mut h = Harness::new("bar_failed_load", &["A", "B"]);
+        fs::remove_file(h.dir.join("B.json")).unwrap();
+        h.click(DROPDOWN);
+        h.click(row(1));
+        assert_eq!(h.selected(), Some("B.json"));
+        assert!(!h.bar.dropdown_open);
+    }
+
+    #[test]
+    fn save_writes_the_trimmed_name_and_resets_the_strip() {
+        let mut h = Harness::new("bar_save", &["A"]);
+        h.click(DROPDOWN);
+        h.click(row(0));
+        h.bar.save_name = "  Mine  ".to_string();
+        h.click(SAVE);
+        assert_eq!(h.files(), ["A.json", "Mine.json"]);
+        assert_eq!(h.listed(), ["A", "Mine"]);
+        assert_eq!(h.bar.save_name, "");
+        assert_eq!(h.selected(), None);
+    }
+
+    #[test]
+    fn a_blank_name_saves_nothing() {
+        let mut h = Harness::new("bar_blank", &["A"]);
+        h.bar.save_name = "   ".to_string();
+        h.click(SAVE);
+        assert_eq!(h.files(), ["A.json"]);
+        assert_eq!(h.bar.save_name, "   ");
+    }
+
+    /// Known bug 25: the field gives up focus on Enter before the strip looks for it.
+    #[test]
+    fn enter_in_the_name_field_does_not_save() {
+        let mut h = Harness::new("bar_enter", &[]);
+        h.click(NAME_FIELD);
+        h.bar.save_name = "Typed".to_string();
+        h.press_enter();
+        assert!(h.files().is_empty());
+    }
+
+    #[test]
+    fn delete_removes_only_the_selected_preset() {
+        let mut h = Harness::new("bar_delete", &["A", "B"]);
+        h.click(DELETE);
+        assert_eq!(h.files(), ["A.json", "B.json"], "nothing is selected yet");
+        h.click(DROPDOWN);
+        h.click(row(0));
+        h.click(DELETE);
+        assert_eq!(h.files(), ["B.json"]);
+        assert_eq!(h.listed(), ["B"]);
+        assert_eq!(h.selected(), None);
+    }
+
+    #[test]
+    fn an_import_result_is_applied_once_it_arrives() {
+        let mut h = Harness::new("bar_import", &["A"]);
+        let downloads = scratch_dir("bar_downloads");
+        let source = downloads.join("B.json");
+        Preset::from_params("B".to_string(), &h.params)
+            .save_to_file(&source)
+            .unwrap();
+
+        let (tx, rx) = mpsc::channel();
+        h.bar.import_pending = Some(rx);
+        h.frame(Vec::new());
+        assert!(h.bar.import_pending.is_some(), "no result yet");
+        tx.send(Some(source)).unwrap();
+        h.frame(Vec::new());
+        assert!(h.bar.import_pending.is_none());
+        assert_eq!(h.listed(), ["A", "B"]);
+        assert_eq!(h.selected(), None, "importing does not load");
+        let _ = fs::remove_dir_all(&downloads);
+    }
+
+    #[test]
+    fn a_cancelled_or_lost_import_is_forgotten() {
+        let mut h = Harness::new("bar_cancel", &["A"]);
+        let (tx, rx) = mpsc::channel();
+        h.bar.import_pending = Some(rx);
+        tx.send(None).unwrap();
+        h.frame(Vec::new());
+        assert!(h.bar.import_pending.is_none());
+
+        let (tx, rx) = mpsc::channel::<Option<PathBuf>>();
+        h.bar.import_pending = Some(rx);
+        drop(tx);
+        h.frame(Vec::new());
+        assert!(h.bar.import_pending.is_none());
+
+        let (_tx, rx) = mpsc::channel();
+        h.bar.import_pending = Some(rx);
+        h.bar.on_editor_closed();
+        assert!(h.bar.import_pending.is_none());
+        assert_eq!(h.files(), ["A.json"]);
+    }
+
+    #[test]
+    fn a_press_elsewhere_closes_the_list() {
+        let mut h = Harness::new("bar_close", &["A"]);
+        for elsewhere in [OUTSIDE, BAR_BACKGROUND, DROPDOWN] {
+            h.click(DROPDOWN);
+            assert!(h.bar.dropdown_open);
+            h.click(elsewhere);
+            assert!(!h.bar.dropdown_open, "{elsewhere:?}");
+        }
     }
 }

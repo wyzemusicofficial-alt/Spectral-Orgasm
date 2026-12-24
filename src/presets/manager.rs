@@ -69,6 +69,12 @@ impl PresetManager {
         Ok(Self { preset_dir })
     }
 
+    /// A manager over any directory, without seeding it.
+    #[cfg(test)]
+    pub(crate) fn at(preset_dir: PathBuf) -> Self {
+        Self { preset_dir }
+    }
+
     /// Get the preset directory path.
     pub fn preset_dir(&self) -> &Path {
         &self.preset_dir
