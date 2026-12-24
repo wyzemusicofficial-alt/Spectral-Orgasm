@@ -1,10 +1,9 @@
-// src/presets/manager.rs
+// src/presets/library.rs
 //
-// On-disk preset directory management and the thread-safe wrapper used by the editor.
+// The preset folder: seeding, listing, loading, saving, deleting and importing.
 
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use directories::ProjectDirs;
 
@@ -22,7 +21,7 @@ fn clean_preset_path(preset_dir: &Path) -> PathBuf {
 
 /// Seed the built-in "Clean" preset when it is missing.
 ///
-/// Called every time a preset manager starts up, so a freshly installed plugin always
+/// Called every time the library is opened, so a freshly installed plugin always
 /// ships a preset that brings the whole plugin back to its default state. A file that
 /// already exists is never overwritten: if the user replaced `Clean.json`, theirs wins.
 fn ensure_clean_preset(preset_dir: &Path) {
@@ -50,91 +49,149 @@ fn ensure_factory_presets(preset_dir: &Path) {
     }
 }
 
-/// Preset manager handles the preset directory and file operations.
-pub struct PresetManager {
-    preset_dir: PathBuf,
+/// A row of the preset list.
+pub(crate) struct PresetEntry {
+    pub(crate) name: String,
+    pub(crate) filename: String,
 }
 
-impl PresetManager {
-    /// Create a new preset manager using the platform-appropriate user data directory.
-    pub fn new() -> anyhow::Result<Self> {
+impl PresetEntry {
+    fn new(name: String, path: &Path) -> Self {
+        let filename = path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_default();
+        Self { name, filename }
+    }
+}
+
+/// The preset folder as the preset strip sees it: a sorted list and a selection.
+///
+/// Every change made through it refreshes the list. GUI thread only: it does file I/O.
+pub(crate) struct PresetLibrary {
+    dir: PathBuf,
+    entries: Vec<PresetEntry>,
+    /// Filename of the selected preset. It can name a file that no longer loads.
+    selected: Option<String>,
+}
+
+impl PresetLibrary {
+    /// The library in the user's data directory, seeded with the shipped presets.
+    pub(crate) fn open() -> anyhow::Result<Self> {
         let proj_dirs = ProjectDirs::from("com", "Wyz3Music", "Spectral Orgasm")
             .ok_or_else(|| anyhow::anyhow!("Could not determine user data directory"))?;
 
-        let preset_dir = proj_dirs.data_dir().join("presets");
-        fs::create_dir_all(&preset_dir)?;
-        ensure_clean_preset(&preset_dir);
-        ensure_factory_presets(&preset_dir);
+        let dir = proj_dirs.data_dir().join("presets");
+        fs::create_dir_all(&dir)?;
+        ensure_clean_preset(&dir);
+        ensure_factory_presets(&dir);
 
-        Ok(Self { preset_dir })
+        Ok(Self::at(dir))
     }
 
-    /// A manager over any directory, without seeding it.
-    #[cfg(test)]
-    pub(crate) fn at(preset_dir: PathBuf) -> Self {
-        Self { preset_dir }
+    /// The library over any directory, without seeding it.
+    pub(crate) fn at(dir: PathBuf) -> Self {
+        let mut library = Self {
+            dir,
+            entries: Vec::new(),
+            selected: None,
+        };
+        library.refresh();
+        library
     }
 
-    /// Get the preset directory path.
-    pub fn preset_dir(&self) -> &Path {
-        &self.preset_dir
+    pub(crate) fn dir(&self) -> &Path {
+        &self.dir
     }
 
-    /// List all available presets (sorted by name).
-    pub fn list_presets(&self) -> anyhow::Result<Vec<PresetInfo>> {
-        let mut presets = Vec::new();
+    /// Presets sorted by name, ignoring case.
+    pub(crate) fn entries(&self) -> &[PresetEntry] {
+        &self.entries
+    }
 
-        for entry in fs::read_dir(&self.preset_dir)? {
-            let entry = entry?;
-            let path = entry.path();
+    /// Filename of the selected preset.
+    pub(crate) fn selected(&self) -> Option<&str> {
+        self.selected.as_deref()
+    }
+
+    /// Name of the selected preset, if it is still listed.
+    pub(crate) fn selected_name(&self) -> Option<&str> {
+        let selected = self.selected()?;
+        self.entries
+            .iter()
+            .find(|entry| entry.filename == selected)
+            .map(|entry| entry.name.as_str())
+    }
+
+    /// Select the entry at `index` and read it. It stays selected if reading fails.
+    pub(crate) fn load(&mut self, index: usize) -> Option<Preset> {
+        let filename = self.entries.get(index)?.filename.clone();
+        let preset = Preset::load_from_file(&self.dir.join(&filename)).ok();
+        self.selected = Some(filename);
+        preset
+    }
+
+    /// Write `preset` under its name, replacing a file of that name, and clear the
+    /// selection. Returns whether it was written.
+    pub(crate) fn save(&mut self, preset: &Preset) -> bool {
+        let saved = self.write(preset).is_ok();
+        if saved {
+            self.selected = None;
+            self.refresh();
+        }
+        saved
+    }
+
+    /// Permanently delete the selected preset's file.
+    pub(crate) fn delete_selected(&mut self) {
+        let Some(filename) = self.selected.as_ref() else {
+            return;
+        };
+        let path = self.dir.join(filename);
+        if !path.exists() || fs::remove_file(path).is_ok() {
+            self.selected = None;
+            self.refresh();
+        }
+    }
+
+    /// Copy a preset file into the library. The selection does not change.
+    pub(crate) fn import(&mut self, source: &Path) {
+        if self.import_file(source).is_ok() {
+            self.refresh();
+        }
+    }
+
+    /// Re-read the directory, keeping the old list if it cannot be read.
+    fn refresh(&mut self) {
+        if let Ok(entries) = self.scan() {
+            self.entries = entries;
+        }
+    }
+
+    fn scan(&self) -> anyhow::Result<Vec<PresetEntry>> {
+        let mut entries = Vec::new();
+
+        for entry in fs::read_dir(&self.dir)? {
+            let path = entry?.path();
 
             if path.extension().and_then(|s| s.to_str()) == Some(PRESET_EXT) {
                 if let Ok(preset) = Preset::load_from_file(&path) {
-                    presets.push(PresetInfo {
-                        name: preset.name.clone(),
-                        filename: path.file_name().unwrap().to_string_lossy().to_string(),
-                        description: preset.description,
-                        path: path.clone(),
-                    });
+                    entries.push(PresetEntry::new(preset.name, &path));
                 }
             }
         }
 
-        presets.sort_by_key(|a| a.name.to_lowercase());
-        Ok(presets)
+        entries.sort_by_key(|entry| entry.name.to_lowercase());
+        Ok(entries)
     }
 
-    /// Save a preset to the preset directory.
-    pub fn save_preset(&self, preset: &Preset) -> anyhow::Result<PathBuf> {
-        let path = self.path_for(&preset.name);
-        preset.save_to_file(&path)?;
-        Ok(path)
-    }
-
-    /// Delete a preset by filename.
-    pub fn delete_preset(&self, filename: &str) -> anyhow::Result<()> {
-        let path = self.preset_dir.join(filename);
-        if path.exists() {
-            fs::remove_file(path)?;
-        }
-        Ok(())
-    }
-
-    /// Load a preset by filename.
-    pub fn load_preset(&self, filename: &str) -> anyhow::Result<Preset> {
-        let path = self.preset_dir.join(filename);
-        Preset::load_from_file(&path)
-    }
-
-    /// Import a preset from an arbitrary file path (copies to preset dir).
-    ///
     /// An import never replaces a different preset: a taken name gets a number
-    /// (`Punchy 2`). A file already in the preset dir, or identical to the preset of
-    /// that name, is not copied again.
-    pub fn import_preset(&self, source_path: &Path) -> anyhow::Result<PresetInfo> {
-        let mut preset = Preset::load_from_file(source_path)?;
-        if self.is_listed_file(source_path) {
-            return Ok(preset_info(preset, source_path.to_path_buf()));
+    /// (`Punchy 2`). A file already in the library, or identical to the preset of that
+    /// name, is not copied again.
+    fn import_file(&self, source: &Path) -> anyhow::Result<PresetEntry> {
+        let mut preset = Preset::load_from_file(source)?;
+        if self.is_listed_file(source) {
+            return Ok(PresetEntry::new(preset.name, source));
         }
 
         let original = preset.name.clone();
@@ -148,84 +205,35 @@ impl PresetManager {
                 existing.params == preset.params && existing.description == preset.description
             });
             if same {
-                return Ok(preset_info(preset, path));
+                return Ok(PresetEntry::new(preset.name, &path));
             }
             number += 1;
             preset.name = format!("{original} {number}");
         }
 
-        let saved_path = self.save_preset(&preset)?;
-        Ok(preset_info(preset, saved_path))
+        let path = self.write(&preset)?;
+        Ok(PresetEntry::new(preset.name, &path))
+    }
+
+    fn write(&self, preset: &Preset) -> anyhow::Result<PathBuf> {
+        let path = self.path_for(&preset.name);
+        preset.save_to_file(&path)?;
+        Ok(path)
     }
 
     fn path_for(&self, name: &str) -> PathBuf {
         let filename = format!("{}.{}", Preset::sanitize_filename(name), PRESET_EXT);
-        self.preset_dir.join(filename)
+        self.dir.join(filename)
     }
 
-    /// Whether `path` is already one of the files `list_presets` reads.
+    /// Whether `path` is already one of the files the list reads.
     fn is_listed_file(&self, path: &Path) -> bool {
         let parent = path.parent().and_then(|dir| dir.canonicalize().ok());
         path.extension().and_then(|s| s.to_str()) == Some(PRESET_EXT)
             && parent.is_some()
-            && parent == self.preset_dir.canonicalize().ok()
+            && parent == self.dir.canonicalize().ok()
     }
 }
-
-fn preset_info(preset: Preset, path: PathBuf) -> PresetInfo {
-    PresetInfo {
-        name: preset.name,
-        filename: path
-            .file_name()
-            .map(|name| name.to_string_lossy().to_string())
-            .unwrap_or_default(),
-        description: preset.description,
-        path,
-    }
-}
-/// Lightweight preset info for UI display.
-#[derive(Debug, Clone)]
-pub struct PresetInfo {
-    pub name: String,
-    pub filename: String,
-    pub description: Option<String>,
-    pub path: PathBuf,
-}
-
-/// Thread-safe wrapper for use in the editor.
-#[derive(Clone)]
-pub struct SharedPresetManager(pub Arc<std::sync::Mutex<PresetManager>>);
-
-impl SharedPresetManager {
-    pub fn new() -> anyhow::Result<Self> {
-        Ok(Self(Arc::new(std::sync::Mutex::new(PresetManager::new()?))))
-    }
-
-    pub fn list_presets(&self) -> anyhow::Result<Vec<PresetInfo>> {
-        self.0.lock().unwrap().list_presets()
-    }
-
-    pub fn save_preset(&self, preset: &Preset) -> anyhow::Result<PathBuf> {
-        self.0.lock().unwrap().save_preset(preset)
-    }
-
-    pub fn delete_preset(&self, filename: &str) -> anyhow::Result<()> {
-        self.0.lock().unwrap().delete_preset(filename)
-    }
-
-    pub fn load_preset(&self, filename: &str) -> anyhow::Result<Preset> {
-        self.0.lock().unwrap().load_preset(filename)
-    }
-
-    pub fn import_preset(&self, source_path: &Path) -> anyhow::Result<PresetInfo> {
-        self.0.lock().unwrap().import_preset(source_path)
-    }
-
-    pub fn preset_dir(&self) -> PathBuf {
-        self.0.lock().unwrap().preset_dir().to_path_buf()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -274,11 +282,9 @@ mod tests {
     #[test]
     fn factory_presets_are_seeded_and_never_overwritten() {
         let dir = scratch_dir("factory");
-        let manager = PresetManager {
-            preset_dir: dir.clone(),
-        };
+        let manager = PresetLibrary::at(dir.clone());
         ensure_factory_presets(&dir);
-        assert_eq!(manager.list_presets().unwrap().len(), FACTORY_PRESETS.len());
+        assert_eq!(manager.scan().unwrap().len(), FACTORY_PRESETS.len());
 
         let mine = dir.join(format!("Drum Punch.{PRESET_EXT}"));
         fs::write(&mine, "mine").unwrap();
@@ -292,20 +298,18 @@ mod tests {
     fn import_never_replaces_a_different_preset() {
         let library = scratch_dir("import_library");
         let downloads = scratch_dir("import_downloads");
-        let manager = PresetManager {
-            preset_dir: library.clone(),
-        };
+        let manager = PresetLibrary::at(library.clone());
         let named = |description: &str| Preset {
             version: PRESET_VERSION,
             name: "Punchy".to_string(),
             description: Some(description.to_string()),
             params: BTreeMap::new(),
         };
-        let mine = manager.save_preset(&named("mine")).unwrap();
+        let mine = manager.write(&named("mine")).unwrap();
         let theirs = downloads.join("Punchy.json");
         named("theirs").save_to_file(&theirs).unwrap();
 
-        let first = manager.import_preset(&theirs).unwrap();
+        let first = manager.import_file(&theirs).unwrap();
         assert_eq!(first.name, "Punchy 2");
         assert_eq!(first.filename, "Punchy 2.json");
         assert_eq!(
@@ -318,9 +322,9 @@ mod tests {
         );
 
         // The same download again, and a file picked from the library itself.
-        assert_eq!(manager.import_preset(&theirs).unwrap().name, "Punchy 2");
-        assert_eq!(manager.import_preset(&mine).unwrap().name, "Punchy");
-        assert_eq!(manager.list_presets().unwrap().len(), 2);
+        assert_eq!(manager.import_file(&theirs).unwrap().name, "Punchy 2");
+        assert_eq!(manager.import_file(&mine).unwrap().name, "Punchy");
+        assert_eq!(manager.scan().unwrap().len(), 2);
 
         let _ = fs::remove_dir_all(&library);
         let _ = fs::remove_dir_all(&downloads);

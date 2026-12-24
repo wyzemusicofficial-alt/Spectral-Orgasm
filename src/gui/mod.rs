@@ -9,7 +9,8 @@
 //   this file      section order and the page-level layout
 //
 // Section state modules:
-//   preset_bar.rs  preset strip (manager, list, selection, import dialog)
+//   preset_bar.rs  preset strip drawing
+//   desktop.rs     file window and file manager
 //   scale_menu.rs  GUI-scale menu (open flag, persisted default scale)
 //   resize.rs      keeps GUI scale and window size in step
 //
@@ -19,6 +20,7 @@
 // three band cards and the whole OUTPUT section off-screen.
 
 mod analyzer;
+mod desktop;
 mod preset_bar;
 mod resize;
 mod scale_menu;
@@ -66,7 +68,7 @@ pub struct SpectralOrgasmEditor {
     sample_rate: Arc<AtomicF32>,
     /// Captured in `build()`, used to issue parameter changes from widgets.
     gui_ctx: Option<GuiContext>,
-    /// Preset strip state (manager, list, selection, import dialog).
+    /// Preset strip state (library, open list, name field, import window).
     presets: PresetBarState,
     /// Whether the Envelope Shaping section is expanded.
     envelope_open: bool,
