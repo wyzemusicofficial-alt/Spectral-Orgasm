@@ -1,0 +1,171 @@
+begin low_freq
+set low_freq 0.030000003
+end low_freq
+begin high_freq
+set high_freq 0.37435645
+end high_freq
+begin low_attack
+set low_attack 0.71871287
+end low_attack
+begin low_sustain
+set low_sustain 0.12306929
+end low_sustain
+begin mid_attack
+set mid_attack 0.46742573
+end mid_attack
+begin mid_sustain
+set mid_sustain 0.8117821
+end mid_sustain
+begin high_attack
+set high_attack 0.21613862
+end high_attack
+begin high_sustain
+set high_sustain 0.560495
+end high_sustain
+begin low_gain
+set low_gain 0.9048515
+end low_gain
+begin mid_gain
+set mid_gain 0.30920792
+end mid_gain
+begin high_gain
+set high_gain 0.65356433
+end high_gain
+begin attack_time
+set attack_time 0.05792079
+end attack_time
+begin release_time
+set release_time 0.40227723
+end release_time
+begin low_fast_attack_mult
+set low_fast_attack_mult 0.74663377
+end low_fast_attack_mult
+begin low_fast_release_mult
+set low_fast_release_mult 0.15099011
+end low_fast_release_mult
+begin low_slow_attack_mult
+set low_slow_attack_mult 0.49534658
+end low_slow_attack_mult
+begin low_slow_release_mult
+set low_slow_release_mult 0.8397029
+end low_slow_release_mult
+begin mid_fast_attack_mult
+set mid_fast_attack_mult 0.24405941
+end mid_fast_attack_mult
+begin mid_fast_release_mult
+set mid_fast_release_mult 0.5884158
+end mid_fast_release_mult
+begin mid_slow_attack_mult
+set mid_slow_attack_mult 0.9327722
+end mid_slow_attack_mult
+begin mid_slow_release_mult
+set mid_slow_release_mult 0.33712873
+end mid_slow_release_mult
+begin high_fast_attack_mult
+set high_fast_attack_mult 0.6814851
+end high_fast_attack_mult
+begin high_fast_release_mult
+set high_fast_release_mult 0.08584159
+end high_fast_release_mult
+begin high_slow_attack_mult
+set high_slow_attack_mult 0.430198
+end high_slow_attack_mult
+begin high_slow_release_mult
+set high_slow_release_mult 0.77455443
+end high_slow_release_mult
+begin input_gain
+set input_gain 0.1789109
+end input_gain
+begin output_gain
+set output_gain 0.5232673
+end output_gain
+begin mix
+set mix 0.8676237
+end mix
+begin web_low_delay
+set web_low_delay 0.20683171
+end web_low_delay
+begin web_low_feedback
+set web_low_feedback 0.5511881
+end web_low_feedback
+begin web_low_mix
+set web_low_mix 0.8955445
+end web_low_mix
+begin web_mid_delay
+set web_mid_delay 0.29990098
+end web_mid_delay
+begin web_mid_feedback
+set web_mid_feedback 0.64425737
+end web_mid_feedback
+begin web_mid_mix
+set web_mid_mix 0.04861386
+end web_mid_mix
+begin web_high_delay
+set web_high_delay 0.3929703
+end web_high_delay
+begin web_high_feedback
+set web_high_feedback 0.73732674
+end web_high_feedback
+begin web_high_mix
+set web_high_mix 0.14168316
+end web_high_mix
+begin clip_threshold
+set clip_threshold 0.5791089
+end clip_threshold
+begin clip_knee
+set clip_knee 0.9234653
+end clip_knee
+begin clip_ceiling
+set clip_ceiling 0.3278218
+end clip_ceiling
+begin env_time_scale
+set env_time_scale 0.67217815
+end env_time_scale
+begin env_slow_scale
+set env_slow_scale 0.076534666
+end env_slow_scale
+begin env_curve
+set env_curve 0.42089108
+end env_curve
+begin stereo_link
+set stereo_link 0.16960396
+end stereo_link
+begin web_mode
+set web_mode 1.0
+end web_mode
+begin delta
+set delta 1.0
+end delta
+begin safety_clip
+set safety_clip 1.0
+end safety_clip
+begin dc_blocker
+set dc_blocker 1.0
+end dc_blocker
+begin clip_soft
+set clip_soft 1.0
+end clip_soft
+begin low_solo
+set low_solo 1.0
+end low_solo
+begin mid_solo
+set mid_solo 1.0
+end mid_solo
+begin high_solo
+set high_solo 1.0
+end high_solo
+begin low_bypass
+set low_bypass 1.0
+end low_bypass
+begin mid_bypass
+set mid_bypass 1.0
+end mid_bypass
+begin high_bypass
+set high_bypass 1.0
+end high_bypass
+begin stereo_mode
+set stereo_mode 1.0
+end stereo_mode
+begin oversample
+set oversample 1.0
+end oversample
