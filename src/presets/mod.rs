@@ -6,9 +6,11 @@
 // `manager` owns the on-disk preset directory, listing, import/export and the
 // thread-safe wrapper used by the editor.
 
+mod factory;
 mod format;
 mod manager;
 
+pub use factory::factory_presets;
 pub use format::{ParamValue, Preset, CLEAN_PRESET_NAME};
 pub use manager::{PresetInfo, PresetManager, SharedPresetManager};
 

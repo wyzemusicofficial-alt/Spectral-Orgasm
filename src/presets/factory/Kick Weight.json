@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "name": "Kick Weight",
+  "description": "Low band only: more thump and a longer body.",
+  "params": {
+    "low_freq": 140.0,
+    "low_attack": 8.0,
+    "low_sustain": 4.0,
+    "low_gain": 2.0,
+    "low_fast_attack_mult": 2.0,
+    "output_gain": -3.0,
+    "safety_clip": true,
+    "clip_soft": true,
+    "clip_threshold": -3.0,
+    "clip_knee": 6.0,
+    "clip_ceiling": -0.5
+  }
+}

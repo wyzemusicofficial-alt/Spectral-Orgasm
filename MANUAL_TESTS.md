@@ -348,3 +348,5 @@ FL Studio, VST3 and CLAP, each **UNVERIFIED**:
 - [ ] Clicking it opens the preset folder in Explorer, showing `Clean.json` and saved presets.
 - [ ] The DAW and the plugin window stay responsive.
 - [ ] IMPORT opens its file window in the preset folder.
+- [ ] The preset list shows the nine factory presets; each one sounds usable on a drum loop.
+- [ ] Importing a different preset with an existing name adds `Name 2` and keeps the original.

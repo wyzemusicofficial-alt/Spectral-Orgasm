@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "name": "Soft Touch",
+  "description": "Tames sharp transients, most in the top band.",
+  "params": {
+    "low_attack": -6.0,
+    "mid_attack": -11.0,
+    "high_attack": -14.0,
+    "high_gain": -1.5,
+    "output_gain": 1.0,
+    "env_curve": 0.5
+  }
+}

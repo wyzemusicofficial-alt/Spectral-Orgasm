@@ -64,6 +64,10 @@ from host/session state saving.
   start **only if missing** — a user-replaced Clean file is never overwritten
   (unit-tested). `Preset::clean()` derives from `SpectralOrgasmParams::default()`, so it
   always matches declared defaults.
+- **Factory presets (2026-12-24):** nine partial presets in `src/presets/factory/`, listed in
+  `factory.rs`, seeded like "Clean" (only if missing; deleted ones return).
+- **Import (2026-12-24):** never replaces a different preset; a taken name gets a number
+  (`Punchy 2`). Identical presets and files already in the folder are not copied again.
 - Listing sorts case-insensitively by name; corrupt/unreadable files are skipped
   (`if let Ok(preset)`), not fatal.
 

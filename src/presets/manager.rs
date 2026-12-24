@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use directories::ProjectDirs;
 
+use super::factory::FACTORY_PRESETS;
 use super::format::{Preset, CLEAN_PRESET_NAME, PRESET_EXT};
 
 /// Full path of the built-in "Clean" preset inside `preset_dir`.
@@ -33,6 +34,22 @@ fn ensure_clean_preset(preset_dir: &Path) {
     }
 }
 
+/// Write each shipped preset that is missing. Like "Clean", an existing file is never
+/// overwritten, and a deleted one comes back the next time.
+fn ensure_factory_presets(preset_dir: &Path) {
+    for json in FACTORY_PRESETS {
+        let Ok(preset) = serde_json::from_str::<Preset>(json) else {
+            continue;
+        };
+        let filename = format!("{}.{}", Preset::sanitize_filename(&preset.name), PRESET_EXT);
+        let path = preset_dir.join(filename);
+        if !path.exists() {
+            // Best-effort, as for "Clean".
+            let _ = fs::write(path, json);
+        }
+    }
+}
+
 /// Preset manager handles the preset directory and file operations.
 pub struct PresetManager {
     preset_dir: PathBuf,
@@ -47,6 +64,7 @@ impl PresetManager {
         let preset_dir = proj_dirs.data_dir().join("presets");
         fs::create_dir_all(&preset_dir)?;
         ensure_clean_preset(&preset_dir);
+        ensure_factory_presets(&preset_dir);
 
         Ok(Self { preset_dir })
     }
@@ -82,8 +100,7 @@ impl PresetManager {
 
     /// Save a preset to the preset directory.
     pub fn save_preset(&self, preset: &Preset) -> anyhow::Result<PathBuf> {
-        let filename = format!("{}.{}", Preset::sanitize_filename(&preset.name), PRESET_EXT);
-        let path = self.preset_dir.join(&filename);
+        let path = self.path_for(&preset.name);
         preset.save_to_file(&path)?;
         Ok(path)
     }
@@ -104,23 +121,62 @@ impl PresetManager {
     }
 
     /// Import a preset from an arbitrary file path (copies to preset dir).
+    ///
+    /// An import never replaces a different preset: a taken name gets a number
+    /// (`Punchy 2`). A file already in the preset dir, or identical to the preset of
+    /// that name, is not copied again.
     pub fn import_preset(&self, source_path: &Path) -> anyhow::Result<PresetInfo> {
-        let preset = Preset::load_from_file(source_path)?;
-        let saved_path = self.save_preset(&preset)?;
+        let mut preset = Preset::load_from_file(source_path)?;
+        if self.is_listed_file(source_path) {
+            return Ok(preset_info(preset, source_path.to_path_buf()));
+        }
 
-        Ok(PresetInfo {
-            name: preset.name,
-            filename: saved_path
-                .file_name()
-                .unwrap()
-                .to_string_lossy()
-                .to_string(),
-            description: preset.description,
-            path: saved_path,
-        })
+        let original = preset.name.clone();
+        let mut number = 1;
+        loop {
+            let path = self.path_for(&preset.name);
+            if !path.exists() {
+                break;
+            }
+            let same = Preset::load_from_file(&path).is_ok_and(|existing| {
+                existing.params == preset.params && existing.description == preset.description
+            });
+            if same {
+                return Ok(preset_info(preset, path));
+            }
+            number += 1;
+            preset.name = format!("{original} {number}");
+        }
+
+        let saved_path = self.save_preset(&preset)?;
+        Ok(preset_info(preset, saved_path))
+    }
+
+    fn path_for(&self, name: &str) -> PathBuf {
+        let filename = format!("{}.{}", Preset::sanitize_filename(name), PRESET_EXT);
+        self.preset_dir.join(filename)
+    }
+
+    /// Whether `path` is already one of the files `list_presets` reads.
+    fn is_listed_file(&self, path: &Path) -> bool {
+        let parent = path.parent().and_then(|dir| dir.canonicalize().ok());
+        path.extension().and_then(|s| s.to_str()) == Some(PRESET_EXT)
+            && parent.is_some()
+            && parent == self.preset_dir.canonicalize().ok()
     }
 }
 
+fn preset_info(preset: Preset, path: PathBuf) -> PresetInfo {
+    PresetInfo {
+        name: preset.name,
+        filename: path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .unwrap_or_default(),
+        description: preset.description,
+        path,
+    }
+}
 /// Lightweight preset info for UI display.
 #[derive(Debug, Clone)]
 pub struct PresetInfo {
@@ -207,5 +263,60 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn factory_presets_are_seeded_and_never_overwritten() {
+        let dir = scratch_dir("factory");
+        let manager = PresetManager {
+            preset_dir: dir.clone(),
+        };
+        ensure_factory_presets(&dir);
+        assert_eq!(manager.list_presets().unwrap().len(), FACTORY_PRESETS.len());
+
+        let mine = dir.join(format!("Drum Punch.{PRESET_EXT}"));
+        fs::write(&mine, "mine").unwrap();
+        ensure_factory_presets(&dir);
+        assert_eq!(fs::read_to_string(&mine).unwrap(), "mine");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn import_never_replaces_a_different_preset() {
+        let library = scratch_dir("import_library");
+        let downloads = scratch_dir("import_downloads");
+        let manager = PresetManager {
+            preset_dir: library.clone(),
+        };
+        let named = |description: &str| Preset {
+            version: PRESET_VERSION,
+            name: "Punchy".to_string(),
+            description: Some(description.to_string()),
+            params: BTreeMap::new(),
+        };
+        let mine = manager.save_preset(&named("mine")).unwrap();
+        let theirs = downloads.join("Punchy.json");
+        named("theirs").save_to_file(&theirs).unwrap();
+
+        let first = manager.import_preset(&theirs).unwrap();
+        assert_eq!(first.name, "Punchy 2");
+        assert_eq!(first.filename, "Punchy 2.json");
+        assert_eq!(
+            Preset::load_from_file(&mine)
+                .unwrap()
+                .description
+                .as_deref(),
+            Some("mine"),
+            "the user's preset must survive"
+        );
+
+        // The same download again, and a file picked from the library itself.
+        assert_eq!(manager.import_preset(&theirs).unwrap().name, "Punchy 2");
+        assert_eq!(manager.import_preset(&mine).unwrap().name, "Punchy");
+        assert_eq!(manager.list_presets().unwrap().len(), 2);
+
+        let _ = fs::remove_dir_all(&library);
+        let _ = fs::remove_dir_all(&downloads);
     }
 }
