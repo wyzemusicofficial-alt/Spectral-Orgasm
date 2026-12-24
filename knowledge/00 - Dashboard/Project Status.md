@@ -11,6 +11,11 @@ sources: [Cargo.toml, src/lib.rs, src/params.rs, src/dsp/, src/dsp/band.rs, src/
 Snapshot of what exists in the repository, verified against source on **2026-12-22**.
 Update this note whenever the implementation meaningfully changes.
 
+> **Drag-to-resize smoothing - 2026-12-22 (branch `gui-neon`, uncommitted).** New
+> `src/gui/resize.rs`: window size drives the zoom, fixed-size page, corner grip rewritten
+> ([[ADR-0017 Window-Derived GUI Scale]]). `cargo test`: 121 passed / 0 failed / 4 ignored;
+> bundle rebuilt. FL Studio check **UNVERIFIED** (`MANUAL_TESTS.md`).
+
 > **Phase 0 DSP correctness - 2026-12-18 (branch `gui-neon`, owner SOUND A / PRESET P1 /
 > GAIN M).** D1 invalid/overflow recovery, D2 10 ms Web fade + one-time comb buffer clear,
 > D3 deterministic P1 preset recall (47 balanced gestures), D5 low-band all-pass for a flat
@@ -274,9 +279,9 @@ Update this note whenever the implementation meaningfully changes.
   DETECTION segmented selector + Link slider, disabled unless Linked; row 4 holds the
   OVERSAMPLING selector OFF/2X/4X + `Latency: N samples`). Clicking the title opens a
   **GUI-scale menu** (50-200 %, "Set N% as default"); the bottom-right **corner grip**
-  scales continuously. Sliders, toggles and accordion headers support keyboard focus
+  scales continuously, as does resizing the window from the host. Sliders, toggles and accordion headers support keyboard focus
   (visible outline; Space/Enter / Arrow keys / Home/End). See [[UI Overview]] and
-  [[ADR-0007 GUI Scale via Zoom Factor]].
+  [[ADR-0007 GUI Scale via Zoom Factor]] / [[ADR-0017 Window-Derived GUI Scale]].
 - **Spectrum** (`src/spectrum.rs`): FFT-2048 Hann-windowed `realfft` analyzer fed by a
   lock-free `rtrb` ring buffer; runs on the GUI thread only. The rolling window is a
   fixed `[f32; 2048]` ring (no per-sample front removal or reallocation).

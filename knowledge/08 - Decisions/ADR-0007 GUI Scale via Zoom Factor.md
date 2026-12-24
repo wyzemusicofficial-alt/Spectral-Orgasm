@@ -11,6 +11,10 @@ sources: [src/gui/settings.rs, src/gui/mod.rs, src/lib.rs, src/bin/preview.rs, C
 
 # ADR-0007: GUI scaling through `egui` zoom factor, not window resize
 
+> **Amended 2026-12-22 by [[ADR-0017 Window-Derived GUI Scale]]:** the grip math, the code
+> locations below and the statement that a host resize only adds canvas are out of date.
+> Scaling through the zoom factor still stands.
+
 ## Context
 
 A plugin editor is not a window: `baseview` creates a **`WS_CHILD` HWND with no frame**

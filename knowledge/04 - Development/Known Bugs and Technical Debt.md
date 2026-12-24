@@ -229,6 +229,17 @@ Branch `gui-neon`; evidence in `PROGRESS.md` and
   state is recoverable. A real fix would compare the achieved logical size against the
   requested one and revert the zoom. See [[ADR-0007 GUI Scale via Zoom Factor]].
 
+### 🟦 15. Closed page overflows the default window
+- **Confidence:** verified in the preview harness, 2026-12-22, both before and after the
+  ADR-0017 resize change. At 1180×820 with all accordions closed a vertical scroll bar shows
+  and the footer (hint line and version) is below the fold.
+
+### 🟦 16. `editor_closed()` is never called
+- **Confidence:** verified in dependency source (`nice-plug-egui` 0.4.0 declares the method
+  and has no call site). `GuiContext` is not dropped and `presets.on_editor_closed()` never
+  runs, so a pending preset import and the old window handle outlive the window. `build()`
+  overwrites both context and handle on reopen.
+
 ## Candidate/unverified hypotheses (need reproduction before filing)
 
 - Reautomation zipper on crossover sweeps (coefficients update instantly per block, no

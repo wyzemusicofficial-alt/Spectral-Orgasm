@@ -19,11 +19,13 @@ and [[GUI Architecture]] for host integration.
   `gui::BASE_WIDTH/HEIGHT`), resizable with **50 % of that as the minimum**
   (`ResizeHint::resizable().with_min_logical_size(MIN_WINDOW_SIZE)`), tiled
   title "Spectral Orgasm".
-- The whole page lives in a **vertical `ScrollArea`** — on small windows content scrolls.
+- The page is always 1180 × 820 points inside a **vertical `ScrollArea`**. Window size changes
+  the scale, not the layout. Open accordions scroll; at the default size the closed page
+  already overflows slightly (tech-debt #15).
 - Repaint throttled to 16 ms (≈60 Hz) while open; background is a `BG_TOP`→`BG_BOTTOM`
   vertical gradient plus faint procedural `scanlines`.
 
-## GUI scale (verified 2026-11-12)
+## GUI scale (verified 2026-12-22)
 
 - **50 – 200 %** in fixed steps (`gui/settings.rs::UI_SCALE_STEPS`: 50, 75, 100, 125, 150,
   175, 200 %).
@@ -31,8 +33,10 @@ and [[GUI Architecture]] for host integration.
   steps plus **Set N% as default**. Dragging the **bottom-right grip** scales continuously.
 - Both drive `egui::Context::set_zoom_factor`, **not** a window resize: `egui-baseview` then
   asks the host to resize the view by the same factor (VST3 `resizeView`, CLAP
-  `host_gui.request_resize`). A host-driven edge drag only adds canvas — the fixed-rect page
-  reflows, it does not scale.
+  `host_gui.request_resize`).
+- A host-driven edge drag also **scales** the page (`gui/resize.rs`): the zoom follows the
+  window, and a window of another shape shows background around the centred page
+  ([[ADR-0017 Window-Derived GUI Scale]]). Not yet checked in a DAW.
 - The default lives in `<platform data dir>/ui.json` (`{"scale": 1.5}`) next to `presets/`.
   It is per installation, not per project, and seeds `EguiEditorState::from_size` when the
   plugin instance is created.
@@ -72,8 +76,9 @@ and [[GUI Architecture]] for host integration.
                        SCALE" + "v0.1.0"
 ```
 
-`ui_scale_grip` is drawn **outside** the scroll area, pinned to the window's bottom-right
-corner (20 px, diagonal hatch, `ResizeNwSe` cursor).
+The corner grip (`ResizeState::grip`) is drawn **outside** the scroll area, pinned to the
+window's bottom-right corner (20 pt, diagonal hatch, `ResizeNwSe` cursor, grab area at least
+24 logical px). It is not a Tab stop; the title's scale menu is the single-click alternative.
 
 ## Layout philosophy (verified from module comments — important for edits)
 
@@ -131,7 +136,7 @@ painter clip cannot halve the border.
 - The 12 per-band envelope multipliers and the 3 global envelope-shaping controls live in
   the **ENVELOPE SHAPING** accordion between the rack and Web Mode Controls (Phase 8). The
   accordion header adds 30 px when closed; existing controls above the insertion point keep
-  their positions and the ScrollArea absorbs overflow below the 820 px default height.
+  their positions and the ScrollArea absorbs overflow below the 820 pt page height.
 - The **ADVANCED** body is 124 px tall (64 px before Phase 7, 90 px before Phase 10): row 3
   (STEREO DETECTION selector + Link slider) sits 64 px below the body top and row 4
   (OVERSAMPLING selector + latency readout) sits 94 px below it; rows 1-3 keep their exact

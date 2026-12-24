@@ -37,7 +37,9 @@ Two state-owning section modules sit beside the page module (remediation Phase 5
 `gui/preset_bar.rs` owns `PresetBarState` (preset manager, cached list, dropdown,
 selection, save name, window handle, pending import) and draws the strip;
 `gui/scale_menu.rs` owns `ScaleMenuState` (open flag + persisted default scale) and draws
-the GUI-scale menu. `header()` in `mod.rs` calls into both.
+the GUI-scale menu. `header()` in `mod.rs` calls into both. `gui/resize.rs` owns
+`ResizeState`: window/zoom synchronisation and the corner grip
+([[ADR-0017 Window-Derived GUI Scale]]).
 
 **Design rule (documented in code, verified):** sections allocate *fixed rectangles* and
 paint into them (`ui.allocate_exact_size`, `ui.put(rect, …)`, `painter.rect_filled`) —
@@ -58,13 +60,13 @@ the handle is set in `build()` and handle + receiver are cleared by `on_editor_c
 ## Frame lifecycle (`NiceEguiApp` impl)
 
 ```
-build(egui_ctx, gui_ctx, frame)  → store GuiContext (param writes become possible)
-editor_closed()                  → drop GuiContext
+build(egui_ctx, gui_ctx, frame)  → store GuiContext (param writes become possible), reset resize state
+editor_closed()                  → drop GuiContext (never called by nice-plug-egui 0.4, tech-debt #16)
 ui(ui, frame) per repaint:
    1. analyzer.process_fft()          — drain ring buffer, recompute dB spectrum (GUI thread)
-   2. paint background (BG_APP)
+   2. resize.begin_pass() (window size → zoom), paint background over the whole window
    3. request_repaint_after(16 ms)    — ~60 Hz refresh
-   4. ScrollArea::vertical {
+   4. fixed 1180×820 page, centred: ScrollArea::vertical {
         header            — title, subtitle, rule; calls presets.show(...) (preset strip)
                             and scale_menu.show(...) when its menu is open
         band_cards        — LOW | MID | HIGH knobs (needs ParamSetter)
@@ -78,6 +80,7 @@ ui(ui, frame) per repaint:
                                           row 4 OVERSAMPLING OFF/2X/4X + latency readout)
         footer            — interaction hints + version
       }
+   5. resize.grip()                   — corner grip, outside the page
 ```
 
 Parameter edits always go through `gui_ctx.param_setter()` (`ParamSetter`), cloned once per
