@@ -374,6 +374,75 @@ impl Default for SpectralOrgasmParams {
     }
 }
 
+/// The parameters of one frequency band, borrowed from [`SpectralOrgasmParams`].
+///
+/// This only groups them: the parameters and their IDs are declared flat above.
+#[derive(Clone, Copy)]
+pub(crate) struct BandParams<'a> {
+    pub(crate) attack: &'a FloatParam,
+    pub(crate) sustain: &'a FloatParam,
+    pub(crate) gain: &'a FloatParam,
+    pub(crate) solo: &'a BoolParam,
+    pub(crate) bypass: &'a BoolParam,
+    pub(crate) fast_attack_mult: &'a FloatParam,
+    pub(crate) fast_release_mult: &'a FloatParam,
+    pub(crate) slow_attack_mult: &'a FloatParam,
+    pub(crate) slow_release_mult: &'a FloatParam,
+    pub(crate) comb_delay: &'a FloatParam,
+    pub(crate) comb_feedback: &'a FloatParam,
+    pub(crate) comb_mix: &'a FloatParam,
+}
+
+impl SpectralOrgasmParams {
+    /// The band parameters in low, mid, high order. Safe on the audio thread.
+    pub(crate) fn bands(&self) -> [BandParams<'_>; 3] {
+        [
+            BandParams {
+                attack: &self.low_attack,
+                sustain: &self.low_sustain,
+                gain: &self.low_gain,
+                solo: &self.low_solo,
+                bypass: &self.low_bypass,
+                fast_attack_mult: &self.low_fast_attack_mult,
+                fast_release_mult: &self.low_fast_release_mult,
+                slow_attack_mult: &self.low_slow_attack_mult,
+                slow_release_mult: &self.low_slow_release_mult,
+                comb_delay: &self.web_low_delay,
+                comb_feedback: &self.web_low_feedback,
+                comb_mix: &self.web_low_mix,
+            },
+            BandParams {
+                attack: &self.mid_attack,
+                sustain: &self.mid_sustain,
+                gain: &self.mid_gain,
+                solo: &self.mid_solo,
+                bypass: &self.mid_bypass,
+                fast_attack_mult: &self.mid_fast_attack_mult,
+                fast_release_mult: &self.mid_fast_release_mult,
+                slow_attack_mult: &self.mid_slow_attack_mult,
+                slow_release_mult: &self.mid_slow_release_mult,
+                comb_delay: &self.web_mid_delay,
+                comb_feedback: &self.web_mid_feedback,
+                comb_mix: &self.web_mid_mix,
+            },
+            BandParams {
+                attack: &self.high_attack,
+                sustain: &self.high_sustain,
+                gain: &self.high_gain,
+                solo: &self.high_solo,
+                bypass: &self.high_bypass,
+                fast_attack_mult: &self.high_fast_attack_mult,
+                fast_release_mult: &self.high_fast_release_mult,
+                slow_attack_mult: &self.high_slow_attack_mult,
+                slow_release_mult: &self.high_slow_release_mult,
+                comb_delay: &self.web_high_delay,
+                comb_feedback: &self.web_high_feedback,
+                comb_mix: &self.web_high_mix,
+            },
+        ]
+    }
+}
+
 /// Input/output gain in dB. The range minimum is a true mute (`-inf` readout and
 /// a linear gain of exactly 0.0) while every other value keeps the standard dB text.
 fn gain_db_param(name: &str, default: f32) -> FloatParam {
@@ -681,6 +750,31 @@ mod tests {
             .oversample
             .flags()
             .contains(ParamFlags::NON_AUTOMATABLE));
+    }
+
+    /// The display names say which band and control each parameter is.
+    #[test]
+    fn each_band_hands_out_its_own_parameters() {
+        let params = SpectralOrgasmParams::default();
+        for (band, name) in params.bands().into_iter().zip(["Low", "Mid", "High"]) {
+            let floats = [
+                (band.attack, format!("{name} Attack")),
+                (band.sustain, format!("{name} Sustain")),
+                (band.gain, format!("{name} Gain")),
+                (band.fast_attack_mult, format!("{name} Fast Attack Mult")),
+                (band.fast_release_mult, format!("{name} Fast Release Mult")),
+                (band.slow_attack_mult, format!("{name} Slow Attack Mult")),
+                (band.slow_release_mult, format!("{name} Slow Release Mult")),
+                (band.comb_delay, format!("Web {name} Delay")),
+                (band.comb_feedback, format!("Web {name} Feedback")),
+                (band.comb_mix, format!("Web {name} Mix")),
+            ];
+            for (param, expected) in floats {
+                assert_eq!(param.name(), expected);
+            }
+            assert_eq!(band.solo.name(), format!("{name} Solo"));
+            assert_eq!(band.bypass.name(), format!("{name} Bypass"));
+        }
     }
 
     #[test]

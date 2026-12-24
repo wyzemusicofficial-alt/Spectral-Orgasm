@@ -11,54 +11,25 @@ use crate::params::{gain_db_to_linear, SpectralOrgasmParams};
 /// use the same result for `prepare_block` and every sample. Values are not smoothed.
 /// `bands`, `solo` and `bypass` are in low, mid, high order.
 pub(crate) fn read(params: &SpectralOrgasmParams) -> ProcessingValues {
+    let bands = params.bands();
     ProcessingValues {
         input_gain: gain_db_to_linear(params.input_gain.value()),
         output_gain: gain_db_to_linear(params.output_gain.value()),
         mix: params.mix.value() / 100.0,
-        bands: [
-            BandValues {
-                attack: params.low_attack.value(),
-                sustain: params.low_sustain.value(),
-                gain: 10.0_f32.powf(params.low_gain.value() / 20.0),
-                fast_attack_mult: params.low_fast_attack_mult.value(),
-                fast_release_mult: params.low_fast_release_mult.value(),
-                slow_attack_mult: params.low_slow_attack_mult.value(),
-                slow_release_mult: params.low_slow_release_mult.value(),
-                comb: CombParams {
-                    delay_ms: params.web_low_delay.value(),
-                    feedback: params.web_low_feedback.value(),
-                    mix: params.web_low_mix.value() / 100.0,
-                },
+        bands: bands.map(|band| BandValues {
+            attack: band.attack.value(),
+            sustain: band.sustain.value(),
+            gain: 10.0_f32.powf(band.gain.value() / 20.0),
+            fast_attack_mult: band.fast_attack_mult.value(),
+            fast_release_mult: band.fast_release_mult.value(),
+            slow_attack_mult: band.slow_attack_mult.value(),
+            slow_release_mult: band.slow_release_mult.value(),
+            comb: CombParams {
+                delay_ms: band.comb_delay.value(),
+                feedback: band.comb_feedback.value(),
+                mix: band.comb_mix.value() / 100.0,
             },
-            BandValues {
-                attack: params.mid_attack.value(),
-                sustain: params.mid_sustain.value(),
-                gain: 10.0_f32.powf(params.mid_gain.value() / 20.0),
-                fast_attack_mult: params.mid_fast_attack_mult.value(),
-                fast_release_mult: params.mid_fast_release_mult.value(),
-                slow_attack_mult: params.mid_slow_attack_mult.value(),
-                slow_release_mult: params.mid_slow_release_mult.value(),
-                comb: CombParams {
-                    delay_ms: params.web_mid_delay.value(),
-                    feedback: params.web_mid_feedback.value(),
-                    mix: params.web_mid_mix.value() / 100.0,
-                },
-            },
-            BandValues {
-                attack: params.high_attack.value(),
-                sustain: params.high_sustain.value(),
-                gain: 10.0_f32.powf(params.high_gain.value() / 20.0),
-                fast_attack_mult: params.high_fast_attack_mult.value(),
-                fast_release_mult: params.high_fast_release_mult.value(),
-                slow_attack_mult: params.high_slow_attack_mult.value(),
-                slow_release_mult: params.high_slow_release_mult.value(),
-                comb: CombParams {
-                    delay_ms: params.web_high_delay.value(),
-                    feedback: params.web_high_feedback.value(),
-                    mix: params.web_high_mix.value() / 100.0,
-                },
-            },
-        ],
+        }),
         low_freq: params.low_freq.value(),
         high_freq: params.high_freq.value(),
         env_attack_ms: params.attack_time.value(),
@@ -79,16 +50,8 @@ pub(crate) fn read(params: &SpectralOrgasmParams) -> ProcessingValues {
             params.clip_knee.value(),
             params.clip_ceiling.value(),
         ),
-        solo: [
-            params.low_solo.value(),
-            params.mid_solo.value(),
-            params.high_solo.value(),
-        ],
-        bypass: [
-            params.low_bypass.value(),
-            params.mid_bypass.value(),
-            params.high_bypass.value(),
-        ],
+        solo: bands.map(|band| band.solo.value()),
+        bypass: bands.map(|band| band.bypass.value()),
     }
 }
 

@@ -39,7 +39,6 @@ use std::time::Duration;
 use atomic_float::AtomicF32;
 use egui::{CornerRadius, Pos2, Rect, Sense, Vec2};
 use nice_plug::context::gui::{GuiContext, ParamSetter};
-use nice_plug::prelude::FloatParam;
 use nice_plug_egui::baseview::HandlerError;
 use nice_plug_egui::{Frame, NiceEguiApp};
 
@@ -343,69 +342,27 @@ fn band_cards(
     high_freq: f32,
 ) {
     let card_w = ((ui.available_width() - th::GAP * 2.0) / 3.0).floor();
+    let cards = [
+        ("low", &th::LOW_BAND, format!("20 - {low_freq:.0} Hz")),
+        (
+            "mid",
+            &th::MID_BAND,
+            format!("{low_freq:.0} - {high_freq:.0} Hz"),
+        ),
+        ("high", &th::HIGH_BAND, format!("{high_freq:.0} - 20k Hz")),
+    ];
 
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = th::GAP;
 
-        let rows: [(&str, &FloatParam); 3] = [
-            ("Attack", &params.low_attack),
-            ("Sustain", &params.low_sustain),
-            ("Gain", &params.low_gain),
-        ];
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(card_w, w::BAND_CARD_H), Sense::hover());
-        let salt = ui.id().with("low");
-        w::band_card(
-            ui,
-            rect,
-            salt,
-            &th::LOW_BAND,
-            &format!("20 - {low_freq:.0} Hz"),
-            &params.low_solo,
-            &params.low_bypass,
-            setter,
-            rows,
-        );
-
-        let rows = [
-            ("Attack", &params.mid_attack),
-            ("Sustain", &params.mid_sustain),
-            ("Gain", &params.mid_gain),
-        ];
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(card_w, w::BAND_CARD_H), Sense::hover());
-        let salt = ui.id().with("mid");
-        w::band_card(
-            ui,
-            rect,
-            salt,
-            &th::MID_BAND,
-            &format!("{low_freq:.0} - {high_freq:.0} Hz"),
-            &params.mid_solo,
-            &params.mid_bypass,
-            setter,
-            rows,
-        );
-
-        let rows = [
-            ("Attack", &params.high_attack),
-            ("Sustain", &params.high_sustain),
-            ("Gain", &params.high_gain),
-        ];
-        let (rect, _) = ui.allocate_exact_size(Vec2::new(card_w, w::BAND_CARD_H), Sense::hover());
-        let salt = ui.id().with("high");
-        w::band_card(
-            ui,
-            rect,
-            salt,
-            &th::HIGH_BAND,
-            &format!("{high_freq:.0} - 20k Hz"),
-            &params.high_solo,
-            &params.high_bypass,
-            setter,
-            rows,
-        );
+        for (band, (key, theme, range)) in params.bands().into_iter().zip(cards) {
+            let (rect, _) =
+                ui.allocate_exact_size(Vec2::new(card_w, w::BAND_CARD_H), Sense::hover());
+            let salt = ui.id().with(key);
+            w::band_card(ui, rect, salt, theme, &range, band, setter);
+        }
     });
 }
-
 // ═══════════════════════════════════════════════════════════════════════════════
 //  Utility rack
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -634,35 +591,12 @@ fn envelope_body(
             // Row 2: per-band envelope multipliers (the 12 host params, now visible).
             let mult_h = w::HEADING_H + w::ROW_PITCH * 3.0 + w::SLIDER_ROW_H;
             let columns = w::three_columns(ui, mult_h);
-            let bands = [
-                (
-                    "LOW BAND",
-                    th::LOW_BAND.accent,
-                    &params.low_fast_attack_mult,
-                    &params.low_fast_release_mult,
-                    &params.low_slow_attack_mult,
-                    &params.low_slow_release_mult,
-                ),
-                (
-                    "MID BAND",
-                    th::MID_BAND.accent,
-                    &params.mid_fast_attack_mult,
-                    &params.mid_fast_release_mult,
-                    &params.mid_slow_attack_mult,
-                    &params.mid_slow_release_mult,
-                ),
-                (
-                    "HIGH BAND",
-                    th::HIGH_BAND.accent,
-                    &params.high_fast_attack_mult,
-                    &params.high_fast_release_mult,
-                    &params.high_slow_attack_mult,
-                    &params.high_slow_release_mult,
-                ),
+            let titles = [
+                ("LOW BAND", th::LOW_BAND.accent),
+                ("MID BAND", th::MID_BAND.accent),
+                ("HIGH BAND", th::HIGH_BAND.accent),
             ];
-            for (i, (title, accent, fast_a, fast_r, slow_a, slow_r)) in
-                bands.into_iter().enumerate()
-            {
+            for (i, (band, (title, accent))) in params.bands().into_iter().zip(titles).enumerate() {
                 w::slider_column(
                     ui,
                     columns[i],
@@ -672,28 +606,28 @@ fn envelope_body(
                         w::Row {
                             label: "Fast Atk",
                             label_w: 62.0,
-                            param: fast_a,
+                            param: band.fast_attack_mult,
                             badge_w: 62.0,
                             gain_db: false,
                         },
                         w::Row {
                             label: "Fast Rel",
                             label_w: 62.0,
-                            param: fast_r,
+                            param: band.fast_release_mult,
                             badge_w: 62.0,
                             gain_db: false,
                         },
                         w::Row {
                             label: "Slow Atk",
                             label_w: 62.0,
-                            param: slow_a,
+                            param: band.slow_attack_mult,
                             badge_w: 62.0,
                             gain_db: false,
                         },
                         w::Row {
                             label: "Slow Rel",
                             label_w: 62.0,
-                            param: slow_r,
+                            param: band.slow_release_mult,
                             badge_w: 62.0,
                             gain_db: false,
                         },
@@ -713,32 +647,12 @@ fn web_body(ui: &mut egui::Ui, params: &SpectralOrgasmParams, setter: &ParamSett
             let height = w::HEADING_H + w::ROW_PITCH * 2.0 + w::SLIDER_ROW_H;
             let columns = w::three_columns(ui, height);
 
-            for (i, (title, accent)) in [
+            let titles = [
                 ("LOW COMB", th::LOW_BAND.accent),
                 ("MID COMB", th::MID_BAND.accent),
                 ("HIGH COMB", th::HIGH_BAND.accent),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let (delay, feedback, mix) = match i {
-                    0 => (
-                        &params.web_low_delay,
-                        &params.web_low_feedback,
-                        &params.web_low_mix,
-                    ),
-                    1 => (
-                        &params.web_mid_delay,
-                        &params.web_mid_feedback,
-                        &params.web_mid_mix,
-                    ),
-                    _ => (
-                        &params.web_high_delay,
-                        &params.web_high_feedback,
-                        &params.web_high_mix,
-                    ),
-                };
-
+            ];
+            for (i, (band, (title, accent))) in params.bands().into_iter().zip(titles).enumerate() {
                 let salt = ui.id().with(("comb", i));
                 w::slider_column(
                     ui,
@@ -749,21 +663,21 @@ fn web_body(ui: &mut egui::Ui, params: &SpectralOrgasmParams, setter: &ParamSett
                         w::Row {
                             label: "Delay",
                             label_w: 56.0,
-                            param: delay,
+                            param: band.comb_delay,
                             badge_w: 62.0,
                             gain_db: false,
                         },
                         w::Row {
                             label: "Feedback",
                             label_w: 56.0,
-                            param: feedback,
+                            param: band.comb_feedback,
                             badge_w: 62.0,
                             gain_db: false,
                         },
                         w::Row {
                             label: "Mix",
                             label_w: 56.0,
-                            param: mix,
+                            param: band.comb_mix,
                             badge_w: 62.0,
                             gain_db: false,
                         },
