@@ -7,11 +7,26 @@
 - **Branch:** `arch/deepening`, from `7565ba9` (not pushed).
 - **Next step:** none until the owner asks for the next candidate. Owner report, 2026-12-24: tried the new build, "working perfectly fine" (individual checklist items not specified).
 
+## Candidate 2: preset library module (done 2026-12-25)
+
+- **Phase:** 5, stopped. Branch `arch/preset-library`, from `feature/open-preset-folder`
+  (`35a581e`), not pushed. The owner asked for this and list scrolling at once, so there was no
+  separate grilling or plan approval.
+- **Plan:** `docs/architecture/PLAN-preset-library.md`; decision ADR-0020.
+- Commits: `d6065a2` (tests through simulated clicks), `554e4b4` (refactor), `845d51a`
+  (scrolling, a feature, and docs).
+- Gates on the final build: 149 passed / 0 failed / 6 ignored; fmt, clippy, bench build and
+  bundle pass; clap-validator 44 run, 33 passed, 0 failed, 0 warnings, 11 skipped.
+- The three `manager.rs` tests moved to `library.rs` with the same checks.
+- Bundles (identical), SHA-256
+  `884D109216BC8FC542C5ACF3863723DD60F02588C1373BF492D6637512001188`. FL Studio check not done.
+- Logged, not fixed: bug 25 (Enter in the name field does not save).
+- **Next step:** none until the owner asks. Start from `arch/preset-library`.
 ## Since the last candidate (feature work, outside this pass)
 
 - Branch `feature/open-preset-folder`, from `arch/deepening`, not pushed: preset FOLDER button,
   import dialog starts in the preset folder, imports never overwrite, factory presets, preset
-  list click fix. Start the next candidate from this branch, not from `arch/deepening`.
+  list click fix. Candidate 2 then branched from it.
 - Owner, 2026-12-25: the whole preset list is clickable in VST3 and CLAP.
 
 ## Design decisions (owner)
