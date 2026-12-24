@@ -2,10 +2,25 @@
 
 ## State
 
-- **Phase:** 1 (survey, no code changes).
+- **Phase:** 1 (survey) done — **stopped**, waiting for the owner to pick a candidate.
 - **Chosen candidate:** none yet.
 - **Branch:** `arch/deepening`, from `7565ba9` (not pushed).
-- **Next step:** write the survey report, then stop for the owner to pick a candidate.
+- **Next step:** grill the chosen candidate (Phase 2).
+- **Report:** `%TEMP%\opencode\architecture-review-2026-12-24_18-59-27.html` (outside the repo).
+
+## Survey candidates
+
+1. Block snapshot out of `process()` — Strong (recommended)
+2. Preset library module behind the preset strip — Strong
+3. Preset save/load driven by the parameter map — Strong
+4. One envelope-pair module — Worth exploring
+5. Channel processor owns rate change, routing, Web fade — Worth exploring
+6. One frame flow (oversampler loop and stereo modes) — Worth exploring
+7. Per-band parameter view — Worth exploring
+8. Crossover owns its displayed response — Speculative
+
+Bugs found during the survey are logged in
+`knowledge/04 - Development/Known Bugs and Technical Debt.md` (17-22 and one hypothesis).
 
 ## Working tree left alone
 
