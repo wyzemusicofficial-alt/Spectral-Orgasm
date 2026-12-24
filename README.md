@@ -108,7 +108,7 @@ target/bundled/Spectral Orgasm.vst3/
 
 ## DSP
 
-See `src/dsp/chain.rs`, `src/params.rs` (per-band Attack/Sustain/Gain, crossovers at `low_freq`/`high_freq`).
+See `src/dsp/chain.rs`, `src/params.rs` (per-band Attack/Sustain/Gain/Pump, crossovers at `low_freq`/`high_freq`).
 
 ## License
 

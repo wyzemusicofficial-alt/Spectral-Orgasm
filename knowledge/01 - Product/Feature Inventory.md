@@ -44,7 +44,7 @@ below are `verified` unless marked otherwise.
 | Live spectrum | FFT 2048, Hann window, −80…+12 dB bins, log-frequency plot 20 Hz–20 kHz | `src/spectrum.rs`, `src/gui/analyzer.rs` |
 | Crossover response overlay | LR4 magnitude curves for the 3 bands drawn over the spectrum | `src/gui/analyzer.rs` |
 | Draggable crossover handles | click-drag near a handle line sets `low_freq`/`high_freq`; guards keep low < high−100 Hz | `src/gui/analyzer.rs` |
-| Band cards | three cards with 3 knobs each (Attack/Sustain/Gain), live band-range subtitle, and S / B chips (solo / bypass) | `src/gui/mod.rs`, `src/gui/widgets/band_card.rs` |
+| Band cards | three cards with 3 knobs each (Attack/Sustain/Pump; band Gain is in ENVELOPE SHAPING), live band-range subtitle, and S / B chips (solo / bypass) | `src/gui/mod.rs`, `src/gui/widgets/band_card.rs` |
 | Utility rack | Envelope times, In/Out/Mix sliders, WEB + Δ toggles | `src/gui/mod.rs` |
 | Web controls panel | collapsible; 3 columns × (Delay/Feedback/Mix) | `src/gui/mod.rs` |
 | Envelope shaping panel | collapsible; row 1 Time Scale / Slow Scale / Curve; row 2 LOW/MID/HIGH BAND columns with Fast Atk / Fast Rel / Slow Atk / Slow Rel multipliers | `src/gui/mod.rs` |
@@ -59,7 +59,7 @@ below are `verified` unless marked otherwise.
 
 | Feature | Detail (verified) | Where |
 |---|---|---|
-| JSON preset format | versioned (`version: 1`), pretty-printed, all 57 params as float/bool/int map (`stereo_mode` and `oversample` written as integers, `stereo_link` as a float; float knobs also accept integer-coded JSON); apply restores defaults first then overlays typed keys (P1, D3) | `src/presets/format.rs` |
+| JSON preset format | versioned (`version: 1`), pretty-printed, all 60 params as float/bool/int map (`stereo_mode` and `oversample` written as integers, `stereo_link` as a float; float knobs also accept integer-coded JSON); apply restores defaults first then overlays typed keys (P1, D3) | `src/presets/format.rs` |
 | Storage location | `ProjectDirs::from("com", "Wyz3Music", "Spectral Orgasm")` → `data_dir()/presets` | `src/presets/library.rs` |
 | Built-in "Clean" preset | seeded on first start; never overwritten if user replaced it | `src/presets/library.rs`, `src/presets/format.rs` |
 | Import | copies arbitrary `.json` into the preset dir via file dialog | `src/presets/library.rs`, `src/gui/preset_bar.rs` |

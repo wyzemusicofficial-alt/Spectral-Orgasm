@@ -19,7 +19,7 @@ Backend (`src/presets/`: `mod.rs`, `format.rs`, `factory.rs`, `library.rs`) + UI
   "version": 1,
   "name": "My Preset",
   "description": null,
-  "params": { "low_freq": 200.0, "web_mode": false, "stereo_mode": 0, "oversample": 0, … }   // all 57 param IDs
+  "params": { "low_freq": 200.0, "web_mode": false, "stereo_mode": 0, "oversample": 0, … }   // all 60 param IDs
 }
 ```
 
@@ -34,8 +34,8 @@ Backend (`src/presets/`: `mod.rs`, `format.rs`, `factory.rs`, `library.rs`) + UI
 - Since 2026-12-24 both directions walk `param_map()` (`typed_params` in `format.rs`), so a
   new float/bool/int parameter needs no preset code. Loading sends floats, then bools, then
   ints, in declaration order ([[ADR-0019 Preset Mapping From The Parameter Map]]).
-- `Preset::from_params` snapshots all 57 params; `Preset::apply` (P1, 2026-12-18) emits one
-  balanced `begin_set_parameter` / `set_parameter` / `end_set_parameter` for **all 57**
+- `Preset::from_params` snapshots all 60 params; `Preset::apply` (P1, 2026-12-18) emits one
+  balanced `begin_set_parameter` / `set_parameter` / `end_set_parameter` for **all 60**
   parameters: the declared factory default when a key is absent or has the wrong value type,
   otherwise the preset value. A float also accepts a `ParamValue::Int` (whole-number
   floats from hand-edited/older JSON cast to `f32`); an int reads `ParamValue::Int` only.
@@ -64,6 +64,8 @@ Backend (`src/presets/`: `mod.rs`, `format.rs`, `factory.rs`, `library.rs`) + UI
   is opened, **only if missing** — a user-replaced Clean file is never overwritten
   (unit-tested). `Preset::clean()` derives from `SpectralOrgasmParams::default()`, so it
   always matches declared defaults.
+- **Factory update (2026-12-25):** a factory file that still matches what an earlier version
+  shipped (`factory/previous/`) is replaced by the current one; an edited file is kept.
 - **Factory presets (2026-12-24):** nine partial presets in `src/presets/factory/`, listed in
   `factory.rs`, seeded like "Clean" (only if missing; deleted ones return).
 - **Import (2026-12-24):** never replaces a different preset; a taken name gets a number
@@ -131,7 +133,7 @@ roundtrip, filename sanitization, Clean == factory defaults (param-by-param), th
 pre-hardening v1 fixture load/round-trip, Clean JSON roundtrip, seed-once/never-overwrite,
 solo/bypass flag persistence, clip settings JSON round-trip, env-shaping JSON round-trip +
 legacy reset, stereo-mode/link JSON round-trip, oversample JSON round-trip + legacy Off
-reset, deterministic P1 recall of the legacy fixture (57 balanced gestures, including clip,
+reset, deterministic P1 recall of the legacy fixture (60 balanced gestures, including clip,
 env, stereo and oversample defaults), and partial-preset overlay/reset of omitted keys.
 
 `src/gui/preset_bar.rs` drives the strip with simulated clicks over a scratch folder (load,

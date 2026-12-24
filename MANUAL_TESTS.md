@@ -356,3 +356,9 @@ FL Studio, VST3 and CLAP, each **UNVERIFIED**:
 - [ ] The folder icon is sharp at 50 %, 100 % and 200 %, shows "Open preset folder" on hover, and opens the folder. (Owner, 2026-12-25: the button works as intended; the three sizes were not specified.)
 - [x] Typing a preset name and pressing Enter saves it. (Owner, 2026-12-25.)
 - [ ] At the default size the footer is visible, there is no page scrollbar, and the analyzer looks right.
+
+## Pump (2026-12-25)
+
+- [ ] Pump at 0 sounds the same as before; turning it up on each band dips after hits on that band only.
+- [ ] The nine factory presets sound distinct; none is too loud or choked.
+- [ ] Band Gain sliders in ENVELOPE SHAPING work; an older preset with band gain still loads it.

@@ -9,3 +9,5 @@ Terms for ideas in the code. Product and feature names are in
   one that is selected. Held in `PresetLibrary`.
 - **Band parameters:** everything that belongs to one frequency band (knobs, solo, bypass,
   envelope multipliers, comb). Borrowed as `BandParams`.
+- **Pump:** the dip in level just after a transient, which makes the hit stand out without
+  getting louder.

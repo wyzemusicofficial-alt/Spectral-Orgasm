@@ -35,7 +35,7 @@ spectral_orgasm/
 |---|---|---|
 | crate root | `lib.rs` | `SpectralOrgasm` plugin impl: plugin metadata, I/O layouts, editor lifecycle, `process()` block loop, CLAP/VST3 export macros |
 | `snapshot` (private) | `snapshot.rs` | `read(&SpectralOrgasmParams) -> ProcessingValues`: the block snapshot, the only place that maps parameters to DSP settings ([[ADR-0018 Block Snapshot Module]]) |
-| `params` | `params.rs` | `SpectralOrgasmParams` (`#[derive(Params)]`) - all 57 host parameters (44 `FloatParam` + 11 `BoolParam` + 2 `IntParam`) + range/smoother/text-format helpers; `bands()` returns `BandParams` for low, mid, high ([[ADR-0021 Band Parameter View]]) |
+| `params` | `params.rs` | `SpectralOrgasmParams` (`#[derive(Params)]`) - all 60 host parameters (47 `FloatParam` + 11 `BoolParam` + 2 `IntParam`) + range/smoother/text-format helpers; `bands()` returns `BandParams` for low, mid, high ([[ADR-0021 Band Parameter View]]) |
 | `dsp` | `dsp/mod.rs` | declares the seven DSP modules below | |
 | `dsp::band` | `dsp/band.rs` | `BANDS`/`LOW`/`MID`/`HIGH`, `CombParams`, `BandValues` (per-band block snapshot), `BandState` (per-channel transient shaper + comb) |
 | `dsp::chain` | `dsp/chain.rs` | `SpectralProcessor` (L/R owner + preallocated `LinkedDetector` + fixed-state `Oversampler`), `ChannelProcessor` (per-channel chain, `bands: [BandState; 3]`, shared `preprocess_input`/`process_preprocessed` used by linked mode), `ProcessingValues` (per-block value snapshot incl. `stereo_mode: u8` / `stereo_link: f32` / `oversample: u8`; re-exports `BandValues`/`CombParams`), `ClipParams`, private mid/side encode/decode helpers, `finalize_sample_at` (`safety_clip_sample`) + host `finalize_oversampled` |

@@ -9,7 +9,7 @@ sources: [src/params.rs, src/lib.rs, src/presets/, src/dsp/chain.rs, src/dsp/ban
 # Parameter Architecture
 
 All host parameters of `SpectralOrgasmParams` (`src/params.rs`, `#[derive(Params)]`),
-as verified 2026-12-22. **57 parameters total: 44 `FloatParam` + 11 `BoolParam` +
+as verified 2026-12-22. **60 parameters total: 47 `FloatParam` + 11 `BoolParam` +
 2 `IntParam`.**
 
 Conventions (verified):
@@ -42,6 +42,11 @@ Conventions (verified):
 | `low_attack` / `low_sustain` / `low_gain` | Low Attack / Sustain / Gain | 0.0 |
 | `mid_attack` / `mid_sustain` / `mid_gain` | Mid Attack / Sustain / Gain | 0.0 |
 | `high_attack` / `high_sustain` / `high_gain` | High Attack / Sustain / Gain | 0.0 |
+
+## Per-band Pump (3 float) - 0-100 %, default 0 (see ADR-0022)
+
+`low_pump`, `mid_pump`, `high_pump`. Dips the level just after a transient; 0 % is bit-identical
+to no Pump. No smoother; read once per block.
 
 ## Envelope base times (2 float)
 
@@ -228,7 +233,7 @@ use it, so a new per-band parameter is added to that one list
 
 ## Preset serialization
 
-Preset code walks the parameter list, so every one of the 57 IDs is written into JSON presets (`Preset::from_params`) and applied
+Preset code walks the parameter list, so every one of the 60 IDs is written into JSON presets (`Preset::from_params`) and applied
 back by ID (`Preset::apply`). `stereo_mode` and `oversample` are stored as JSON integers
 (`ParamValue::Int`) and `stereo_link` as a float (integer-coded floats are also accepted).
 Under P1 (2026-12-18), `apply` first restores every declared factory default and then

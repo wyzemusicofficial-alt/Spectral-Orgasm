@@ -52,7 +52,7 @@ and [[GUI Architecture]] for host integration.
 1.  header           — one 48 px row: "SPECTRAL ORGASM" wordmark (clickable → GUI-scale
                        menu, with ▾), subtitle "3-Band Transient Shaper • by J-HYE", and
                        the preset strip sharing the same row
-2.  band_cards       - LOW | MID | HIGH cards, 3 knobs each (Attack / Sustain / Gain)
+2.  band_cards       - LOW | MID | HIGH cards, 3 knobs each (Attack / Sustain / Pump)
                        + live crossover-range subtitle ("20 - 200 Hz" etc.)
                        + compact S / B chips in the card header (solo / bypass)
 3.  analyzer         — 296 px panel: live spectrum + LR4 curves + draggable crossover

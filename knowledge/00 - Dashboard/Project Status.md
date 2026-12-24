@@ -11,6 +11,10 @@ sources: [Cargo.toml, src/lib.rs, src/params.rs, src/dsp/, src/dsp/band.rs, src/
 Snapshot of what exists in the repository, verified against source on **2026-12-22**.
 Update this note whenever the implementation meaningfully changes.
 
+> **Per-band Pump - 2026-12-25 (branch `feature/band-pump`, not pushed).** Three new parameters
+> (60 total, default off and bit-identical), factory presets rebuilt around them
+> ([[ADR-0022 Per-Band Pump]]). Listening check **UNVERIFIED**.
+
 > **Band parameter view - 2026-12-25 (branch `arch/band-view`, not pushed).**
 > `params.bands()` groups the per-band parameters ([[ADR-0021 Band Parameter View]]). FL Studio
 > check of this build **UNVERIFIED**.
@@ -283,8 +287,8 @@ Update this note whenever the implementation meaningfully changes.
   Bench (corrected methodology) puts the full stereo sample at **463 ns ≈ 2 % of a core
   at 44.1 kHz**, with the removed conversion estimated at ≈ 28 % of that path
   ([[Benchmarks]]). Tests green and bundle rebuilt after the change.
-- **57 host parameters** (`src/params.rs`, 44 `FloatParam` + 11 `BoolParam` + 2 `IntParam`):
-  crossovers, per-band Attack/Sustain/Gain, envelope base times + 12 per-band multipliers
+- **60 host parameters** (`src/params.rs`, 47 `FloatParam` + 11 `BoolParam` + 2 `IntParam`):
+  crossovers, per-band Attack/Sustain/Gain/Pump, envelope base times + 12 per-band multipliers
   + 3 global envelope controls (`env_time_scale`, `env_slow_scale`, `env_curve`), in/out
   gain, mix, Web mode, Delta, 3×3 comb controls, per-band Solo/Bypass, Safety Clip, DC
   Blocker, the clip curve (`clip_soft`, `clip_threshold`, `clip_knee`, `clip_ceiling`),
