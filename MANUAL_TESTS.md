@@ -351,3 +351,5 @@ FL Studio, VST3 and CLAP, each **UNVERIFIED**:
 - [ ] The preset list shows the nine factory presets; each one sounds usable on a drum loop.
 - [ ] Importing a different preset with an existing name adds `Name 2` and keeps the original.
 - [x] Every preset row highlights and loads on click, including rows over knobs and the analyzer, without moving the control beneath. (Owner, 2026-12-25, VST3 and CLAP: clicked through the whole list.)
+- [ ] With more presets than fit, the wheel and the scrollbar reach the last one; pressing the scrollbar keeps the list open.
+- [ ] Preset bar buttons (SAVE, DELETE, FOLDER, IMPORT) look and behave as before.

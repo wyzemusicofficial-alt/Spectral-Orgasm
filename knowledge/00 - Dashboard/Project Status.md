@@ -11,6 +11,11 @@ sources: [Cargo.toml, src/lib.rs, src/params.rs, src/dsp/, src/dsp/band.rs, src/
 Snapshot of what exists in the repository, verified against source on **2026-12-22**.
 Update this note whenever the implementation meaningfully changes.
 
+> **Preset library module and list scrolling - 2026-12-25 (branch `arch/preset-library`, not
+> pushed).** `PresetLibrary` replaces the preset manager and its lock
+> ([[ADR-0020 Preset Library Module]]); the preset list scrolls. FL Studio check of this build
+> **UNVERIFIED**.
+
 > **Preset mapping from the parameter map - 2026-12-24 (branch `arch/deepening`, not
 > pushed).** Save/load walk `param_map()` ([[ADR-0019 Preset Mapping From The Parameter Map]]).
 > `cargo test`: 133 passed / 0 failed / 6 ignored. FL Studio check of this build
@@ -295,7 +300,7 @@ Update this note whenever the implementation meaningfully changes.
 - **Spectrum** (`src/spectrum.rs`): FFT-2048 Hann-windowed `realfft` analyzer fed by a
   lock-free `rtrb` ring buffer; runs on the GUI thread only. The rolling window is a
   fixed `[f32; 2048]` ring (no per-sample front removal or reallocation).
-- **Presets** (`src/presets/`: `mod.rs`, `format.rs`, `manager.rs`): JSON presets
+- **Presets** (`src/presets/`: `mod.rs`, `format.rs`, `factory.rs`, `library.rs`): JSON presets
   (save/load/delete/import, versioned `v1`, built-in "Clean" seeded into the platform data
   dir; old/partial presets reset omitted keys to defaults). Import runs the `rfd` native file
   dialog on a background thread and applies the result on the GUI thread (2026-12-20 fix

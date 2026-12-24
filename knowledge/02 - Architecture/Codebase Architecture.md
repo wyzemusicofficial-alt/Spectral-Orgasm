@@ -45,9 +45,10 @@ spectral_orgasm/
 | `dsp::transientshaper` | `dsp/transientshaper.rs` | `EnvelopeFollower` (one-pole, optional linear-slew curve), `TransientProcessor` (fast/slow envelope → attack/sustain gain) |
 | `dsp::combfilter` | `dsp/combfilter.rs` | `CombFilter` — per-instance interpolated feedback delay line sized from the real rate (grown in `new()`/`activate()`), 20 ms glide |
 | `spectrum` | `spectrum.rs` | `SpectrumAnalyzer` — GUI-thread FFT (realfft 2048, Hann) over the rtrb consumer |
-| `presets` | `presets/` (`mod.rs`, `format.rs`, `manager.rs`) | `Preset`/`PresetManager`/`SharedPresetManager` - JSON preset I/O, "Clean" seeding |
+| `presets` | `presets/` (`mod.rs`, `format.rs`, `factory.rs`, `library.rs`) | `Preset` JSON format, shipped presets, `PresetLibrary` (folder, list, selection; GUI thread only) |
 | `gui` | `gui/mod.rs` | `SpectralOrgasmEditor` — section order, header, rack, accordions, footer |
-| `gui::preset_bar` | `gui/preset_bar.rs` | `PresetBarState` — preset strip state (manager, list, selection, import dialog) + drawing |
+| `gui::preset_bar` | `gui/preset_bar.rs` | `PresetBarState` - draws the preset strip and passes clicks to `PresetLibrary` |
+| `gui::desktop` | `gui/desktop.rs` | `ImportDialog` (file window on its own thread) and `open_folder` |
 | `gui::scale_menu` | `gui/scale_menu.rs` | `ScaleMenuState` — GUI-scale menu state + drawing |
 | `gui::theme` | `gui/theme.rs` | palette, band identities, spacing constants, frames, text helpers |
 | `gui::widgets` | `gui/widgets/` | knobs (`knob.rs`), sliders + columns (`slider.rs`), toggles + accordion header + integer `segmented()` selector (`toggles.rs`), badges (`badge.rs`), band card (`band_card.rs`); shared helpers re-exported from `mod.rs` |
@@ -73,7 +74,7 @@ SpectralOrgasm (plugin instance)
       ├── Arc<SpectralOrgasmParams>
       ├── SpectrumAnalyzer (holds rtrb::Consumer + FFT state)
       ├── Option<GuiContext>           → captured in build(), dropped in editor_closed()
-      ├── PresetBarState               → SharedPresetManager (GUI thread only) + list/selection/import state
+      ├── PresetBarState               → PresetLibrary (GUI thread only) + ImportDialog + name text
       └── ScaleMenuState               → scale menu open flag + persisted default
 ```
 

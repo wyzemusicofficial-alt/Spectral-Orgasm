@@ -104,9 +104,8 @@ painter clip cannot halve the border.
 - `ScaleMenuState` (`gui/scale_menu.rs`): `open` — title/scale menu visibility;
   `default_scale` mirrors the value in `ui.json` so the menu can show "Already the
   default".
-- `PresetBarState` (`gui/preset_bar.rs`): manager, cached preset list, dropdown open
-  flag, selected filename, save-name text, editor window handle and pending import
-  receiver; handle + pending import are cleared when the editor closes.
+- `PresetBarState` (`gui/preset_bar.rs`): the `PresetLibrary`, dropdown open flag, save-name
+  text, editor window handle and the `ImportDialog` ([[Preset System]]).
 - `dragging_crossover: Option<Low|High>` — set on drag start near a handle, cleared on
   release; parameter gestures wrapped in `setter.begin/end_set_parameter`.
 - `gui_ctx: Option<GuiContext>` — `Some` only while the editor is open; widgets no-op

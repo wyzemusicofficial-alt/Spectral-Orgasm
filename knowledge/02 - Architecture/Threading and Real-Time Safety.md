@@ -20,9 +20,10 @@ Verified against source 2026-12-22.
 | **(dev) preview signal** | `src/bin/preview.rs` | background thread pushing a synthetic signal into the ring buffer — preview harness only |
 | Host callbacks | host | `activate`/`reset`/`editor` — not on the RT path |
 
-`SharedPresetManager` wraps a `std::sync::Mutex<PresetManager>`, but it is **only locked
-by the GUI thread** (preset save/load/list happen inside the editor pass) — it is never
-shared with the audio thread.
+`PresetLibrary` (`src/presets/library.rs`) is owned and called by the GUI thread only, with no
+lock; its file I/O happens inside the editor pass and the audio thread never reaches it. The
+only other preset thread is the import file window (`src/gui/desktop.rs`), which sends a path
+back over an `mpsc` channel.
 
 ## RT-safety properties of `process()` (verified by inspection)
 

@@ -60,9 +60,9 @@ below are `verified` unless marked otherwise.
 | Feature | Detail (verified) | Where |
 |---|---|---|
 | JSON preset format | versioned (`version: 1`), pretty-printed, all 57 params as float/bool/int map (`stereo_mode` and `oversample` written as integers, `stereo_link` as a float; float knobs also accept integer-coded JSON); apply restores defaults first then overlays typed keys (P1, D3) | `src/presets/format.rs` |
-| Storage location | `ProjectDirs::from("com", "Wyz3Music", "Spectral Orgasm")` → `data_dir()/presets` | `src/presets/manager.rs` |
-| Built-in "Clean" preset | seeded on first start; never overwritten if user replaced it | `src/presets/manager.rs`, `src/presets/format.rs` |
-| Import | copies arbitrary `.json` into the preset dir via file dialog | `src/presets/manager.rs`, `src/gui/preset_bar.rs` |
+| Storage location | `ProjectDirs::from("com", "Wyz3Music", "Spectral Orgasm")` → `data_dir()/presets` | `src/presets/library.rs` |
+| Built-in "Clean" preset | seeded on first start; never overwritten if user replaced it | `src/presets/library.rs`, `src/presets/format.rs` |
+| Import | copies arbitrary `.json` into the preset dir via file dialog | `src/presets/library.rs`, `src/gui/preset_bar.rs` |
 | Version guard | refuses preset files newer than supported `PRESET_VERSION` | `src/presets/format.rs` |
 
 ## Distribution

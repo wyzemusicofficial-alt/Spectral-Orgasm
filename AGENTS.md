@@ -107,8 +107,8 @@ targets the current source tree and its latest bundle.
 | `src/snapshot.rs` (private) | block snapshot: the only mapping from parameters to DSP settings |
 | `src/params.rs` | parameter declarations |
 | `src/dsp/` | DSP; imports neither `nice_plug` nor `params` |
-| `src/gui/` | editor |
-| `src/presets/` | preset format and files; save/load walk the parameter list, so no per-parameter code |
+| `src/gui/` | editor; `preset_bar.rs` only draws the preset strip, `desktop.rs` holds the OS file window |
+| `src/presets/` | preset format, factory presets and the preset library (folder, list, selection); save/load walk the parameter list, so no per-parameter code |
 | `src/spectrum.rs` | analyzer FFT on the GUI thread |
 
 A new parameter that affects audio goes into `params.rs`, `snapshot::read` and the wiring

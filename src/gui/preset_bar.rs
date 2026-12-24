@@ -152,7 +152,8 @@ impl PresetBarState {
             label,
             state,
             th::NEON_BORDER,
-        ) {
+        ) && ui.rect_contains_pointer(import_rect)
+        {
             if let Some(library) = self.library.as_ref() {
                 self.import.open(
                     self.window_handle.clone(),
@@ -214,14 +215,17 @@ impl PresetBarState {
                 }),
         );
 
-        // The list hangs below the field. Its height is trimmed to whatever room is left
-        // in the viewport so a long preset list can never run off the bottom of the panel.
+        // The list hangs below the field, as many whole rows as fit in the viewport. The
+        // rest are reached by scrolling.
         let count = self.library.as_ref().map_or(0, |l| l.entries().len());
         let list_top = field.bottom() + 2.0;
-        let max_list_h = (ui.clip_rect().bottom() - list_top - 8.0).max(ITEM_H);
+        let fitting_rows = ((ui.clip_rect().bottom() - list_top - 8.0) / ITEM_H).floor();
         let list_rect = Rect::from_min_size(
             Pos2::new(field.left(), list_top),
-            Vec2::new(DROPDOWN_W, (count as f32 * ITEM_H).min(max_list_h)),
+            Vec2::new(
+                DROPDOWN_W,
+                (count as f32).min(fitting_rows.max(1.0)) * ITEM_H,
+            ),
         );
 
         // A press outside the bar and its open list dismisses the dropdown.
@@ -383,42 +387,22 @@ fn preset_list(ui: &mut egui::Ui, list_rect: Rect, entries: &[PresetEntry]) -> O
 
             // Rows are opaque, so the border is painted *after* them (and the first/last
             // row keep the rounded corners) instead of being covered by square fills.
-            let visible_rows = ((list_rect.height() / ITEM_H).floor() as usize).max(1);
-            let last_row = visible_rows.min(entries.len()).saturating_sub(1);
-            for (i, entry) in entries.iter().take(visible_rows).enumerate() {
-                let item_rect = Rect::from_min_size(
-                    Pos2::new(list_rect.left(), list_rect.top() + i as f32 * ITEM_H),
-                    Vec2::new(DROPDOWN_W, ITEM_H),
-                );
-                let response =
-                    ui.interact(item_rect, ui.id().with(("preset_item", i)), Sense::click());
-                let fill = if response.hovered() {
-                    th::ACCENT.linear_multiply(0.15)
-                } else {
-                    th::BG_INSET
-                };
-                let radius = CornerRadius {
-                    nw: if i == 0 { th::HUD_RADIUS } else { 0 },
-                    ne: if i == 0 { th::HUD_RADIUS } else { 0 },
-                    sw: if i == last_row { th::HUD_RADIUS } else { 0 },
-                    se: if i == last_row { th::HUD_RADIUS } else { 0 },
-                };
-                painter.rect_filled(item_rect, radius, fill);
-                if response.clicked() {
-                    clicked = Some(i);
-                }
-                th::paint_text_truncated(
-                    ui,
-                    &painter,
-                    Pos2::new(item_rect.left() + 6.0, item_rect.center().y),
-                    egui::Align2::LEFT_CENTER,
-                    DROPDOWN_W - 12.0,
-                    egui::RichText::new(&entry.name)
-                        .size(th::FONT_LABEL)
-                        .color(th::TEXT_PRIMARY),
-                );
-            }
-
+            ui.scope_builder(egui::UiBuilder::new().max_rect(list_rect), |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                // Edge rows are read and clicked like any other, so no fade over them.
+                ui.spacing_mut().scroll.fade.strength = 0.0;
+                egui::ScrollArea::vertical()
+                    .auto_shrink(false)
+                    .min_scrolled_height(0.0)
+                    .show_rows(ui, ITEM_H, entries.len(), |ui, rows| {
+                        for i in rows {
+                            let last = i + 1 == entries.len();
+                            if preset_row(ui, &entries[i].name, i, i == 0, last) {
+                                clicked = Some(i);
+                            }
+                        }
+                    });
+            });
             painter.rect_stroke(
                 list_rect,
                 CornerRadius::same(th::HUD_RADIUS),
@@ -428,6 +412,39 @@ fn preset_list(ui: &mut egui::Ui, list_rect: Rect, entries: &[PresetEntry]) -> O
         });
     clicked
 }
+
+/// One row of the preset list. Returns whether it was clicked.
+fn preset_row(ui: &mut egui::Ui, name: &str, index: usize, first: bool, last: bool) -> bool {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(DROPDOWN_W, ITEM_H), Sense::hover());
+    let response = ui.interact(rect, ui.id().with(("preset_item", index)), Sense::click());
+    let fill = if response.hovered() {
+        th::ACCENT.linear_multiply(0.15)
+    } else {
+        th::BG_INSET
+    };
+    let top = if first { th::HUD_RADIUS } else { 0 };
+    let bottom = if last { th::HUD_RADIUS } else { 0 };
+    let radius = CornerRadius {
+        nw: top,
+        ne: top,
+        sw: bottom,
+        se: bottom,
+    };
+    ui.painter().rect_filled(rect, radius, fill);
+    let painter = ui.painter().clone();
+    th::paint_text_truncated(
+        ui,
+        &painter,
+        Pos2::new(rect.left() + 6.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        DROPDOWN_W - 12.0,
+        egui::RichText::new(name)
+            .size(th::FONT_LABEL)
+            .color(th::TEXT_PRIMARY),
+    );
+    response.clicked()
+}
+
 #[cfg(test)]
 mod tests {
     use std::fs;
@@ -565,6 +582,54 @@ mod tests {
     }
 
     #[test]
+    fn the_wheel_reaches_presets_below_the_window() {
+        let mut h = sixty_presets("bar_scroll");
+        h.click(DROPDOWN);
+        h.frame(vec![egui::Event::PointerMoved(row(3))]);
+        h.frame(vec![egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: Vec2::new(0.0, -5000.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::default(),
+        }]);
+        for _ in 0..60 {
+            h.frame(Vec::new());
+        }
+        // The 600 px window holds 28 whole rows, so the last one is now the 60th preset.
+        h.click(row(27));
+        assert_eq!(h.selected(), Some("P59.json"));
+        assert!(!h.clicked_beneath);
+        assert!(!h.bar.dropdown_open);
+    }
+    fn sixty_presets(tag: &str) -> Harness {
+        let names: Vec<String> = (0..60).map(|i| format!("P{i:02}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        Harness::new(tag, &names)
+    }
+
+    #[test]
+    fn pressing_the_scrollbar_scrolls_and_keeps_the_list_open() {
+        let mut h = sixty_presets("bar_scrollbar");
+        h.click(DROPDOWN);
+        // The bottom of the track, just inside the list's right edge.
+        h.click(Pos2::new(174.0, 586.0));
+        for _ in 0..60 {
+            h.frame(Vec::new());
+        }
+        assert!(h.bar.dropdown_open, "the press closed the list");
+        h.click(row(27));
+        assert_eq!(h.selected(), Some("P59.json"));
+    }
+
+    #[test]
+    fn a_short_list_blocks_nothing_below_it() {
+        let mut h = Harness::new("bar_short", &["A"]);
+        h.click(DROPDOWN);
+        h.click(row(1));
+        assert!(h.clicked_beneath);
+    }
+
+    #[test]
     fn a_failed_load_still_selects_the_row() {
         let mut h = Harness::new("bar_failed_load", &["A", "B"]);
         fs::remove_file(h.dir.join("B.json")).unwrap();
@@ -601,7 +666,8 @@ mod tests {
     fn enter_in_the_name_field_does_not_save() {
         let mut h = Harness::new("bar_enter", &[]);
         h.click(NAME_FIELD);
-        h.bar.save_name = "Typed".to_string();
+        h.frame(vec![egui::Event::Text("Typed".to_string())]);
+        assert_eq!(h.bar.save_name, "Typed", "the field has the focus");
         h.press_enter();
         assert!(h.files().is_empty());
     }

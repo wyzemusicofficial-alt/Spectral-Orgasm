@@ -234,6 +234,7 @@ impl PresetLibrary {
             && parent == self.dir.canonicalize().ok()
     }
 }
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -282,9 +283,9 @@ mod tests {
     #[test]
     fn factory_presets_are_seeded_and_never_overwritten() {
         let dir = scratch_dir("factory");
-        let manager = PresetLibrary::at(dir.clone());
+        let library = PresetLibrary::at(dir.clone());
         ensure_factory_presets(&dir);
-        assert_eq!(manager.scan().unwrap().len(), FACTORY_PRESETS.len());
+        assert_eq!(library.scan().unwrap().len(), FACTORY_PRESETS.len());
 
         let mine = dir.join(format!("Drum Punch.{PRESET_EXT}"));
         fs::write(&mine, "mine").unwrap();
@@ -296,20 +297,20 @@ mod tests {
 
     #[test]
     fn import_never_replaces_a_different_preset() {
-        let library = scratch_dir("import_library");
+        let folder = scratch_dir("import_library");
         let downloads = scratch_dir("import_downloads");
-        let manager = PresetLibrary::at(library.clone());
+        let library = PresetLibrary::at(folder.clone());
         let named = |description: &str| Preset {
             version: PRESET_VERSION,
             name: "Punchy".to_string(),
             description: Some(description.to_string()),
             params: BTreeMap::new(),
         };
-        let mine = manager.write(&named("mine")).unwrap();
+        let mine = library.write(&named("mine")).unwrap();
         let theirs = downloads.join("Punchy.json");
         named("theirs").save_to_file(&theirs).unwrap();
 
-        let first = manager.import_file(&theirs).unwrap();
+        let first = library.import_file(&theirs).unwrap();
         assert_eq!(first.name, "Punchy 2");
         assert_eq!(first.filename, "Punchy 2.json");
         assert_eq!(
@@ -321,12 +322,12 @@ mod tests {
             "the user's preset must survive"
         );
 
-        // The same download again, and a file picked from the library itself.
-        assert_eq!(manager.import_file(&theirs).unwrap().name, "Punchy 2");
-        assert_eq!(manager.import_file(&mine).unwrap().name, "Punchy");
-        assert_eq!(manager.scan().unwrap().len(), 2);
+        // The same download again, and a file picked from the folder itself.
+        assert_eq!(library.import_file(&theirs).unwrap().name, "Punchy 2");
+        assert_eq!(library.import_file(&mine).unwrap().name, "Punchy");
+        assert_eq!(library.scan().unwrap().len(), 2);
 
-        let _ = fs::remove_dir_all(&library);
+        let _ = fs::remove_dir_all(&folder);
         let _ = fs::remove_dir_all(&downloads);
     }
 }

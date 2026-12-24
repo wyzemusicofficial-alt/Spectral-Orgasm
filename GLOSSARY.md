@@ -5,3 +5,5 @@ Terms for ideas in the code. Product and feature names are in
 
 - **Block snapshot:** the values read from the parameters once per audio block, already
   converted to the units the DSP uses. Held in `ProcessingValues`.
+- **Preset library:** the preset folder as the user sees it: the sorted list of presets and the
+  one that is selected. Held in `PresetLibrary`.

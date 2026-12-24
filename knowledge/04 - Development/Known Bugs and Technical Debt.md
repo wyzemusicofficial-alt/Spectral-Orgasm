@@ -269,13 +269,17 @@ and none was reproduced. Left unfixed on purpose.*
 ### 🟦 22. Crossover curves are drawn at the host rate when oversampling is on
 - The DSP designs its filters at the internal rate, so the curves can differ near Nyquist.
 
-### 🟦 23. Presets past the bottom of the window cannot be reached
-- The preset list does not scroll; rows that do not fit are not drawn (about 37 fit).
+### ✅ 23. Presets past the bottom of the window could not be reached - **fixed 2026-12-25**
+- The preset list now scrolls; regression tests in `src/gui/preset_bar.rs`.
 
 ### ✅ 24. Preset list rows lost clicks to the controls beneath - **fixed 2026-12-25**
 - Rows were painted on a foreground layer but hit-tested on the page layer, so controls drawn
   later won (owner report). The list is now a foreground `egui::Area`; regression test in
   `src/gui/preset_bar.rs`. Owner confirmed in VST3 and CLAP, 2026-12-25.
+
+### 🟦 25. Enter in the preset name field does not save
+- The field gives up focus on Enter before `preset_bar.rs` checks `has_focus()`. Pinned by
+  `enter_in_the_name_field_does_not_save`, which changes when this is fixed.
 
 ## Candidate/unverified hypotheses (need reproduction before filing)
 
