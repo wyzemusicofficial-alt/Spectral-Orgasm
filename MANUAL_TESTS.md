@@ -354,5 +354,5 @@ FL Studio, VST3 and CLAP, each **UNVERIFIED**:
 - [ ] With more presets than fit, the wheel and the scrollbar reach the last one; pressing the scrollbar keeps the list open.
 - [ ] Preset bar buttons (SAVE, DELETE, FOLDER, IMPORT) look and behave as before.
 - [ ] The folder icon is sharp at 50 %, 100 % and 200 %, shows "Open preset folder" on hover, and opens the folder. (Owner, 2026-12-25: the button works as intended; the three sizes were not specified.)
-- [ ] Typing a preset name and pressing Enter saves it.
+- [x] Typing a preset name and pressing Enter saves it. (Owner, 2026-12-25.)
 - [ ] At the default size the footer is visible, there is no page scrollbar, and the analyzer looks right.
