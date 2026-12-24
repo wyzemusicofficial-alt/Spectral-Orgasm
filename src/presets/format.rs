@@ -8,7 +8,7 @@ use std::path::Path;
 
 use nice_plug::context::gui::ParamSetter;
 use nice_plug::params::internals::ParamPtr;
-use nice_plug::prelude::{BoolParam, FloatParam, IntParam, Params};
+use nice_plug::prelude::{BoolParam, FloatParam, IntParam, Param, Params};
 use serde::{Deserialize, Serialize};
 
 use crate::params::SpectralOrgasmParams;
@@ -70,6 +70,13 @@ fn typed_params(params: &SpectralOrgasmParams) -> Vec<(String, TypedParam<'_>)> 
         .collect()
 }
 
+/// One balanced host gesture.
+fn gesture<P: Param>(setter: &ParamSetter, param: &P, value: P::Plain) {
+    setter.begin_set_parameter(param);
+    setter.set_parameter(param, value);
+    setter.end_set_parameter(param);
+}
+
 impl Preset {
     /// Create a new preset from current parameter values.
     pub fn from_params(name: String, params: &SpectralOrgasmParams) -> Self {
@@ -109,114 +116,49 @@ impl Preset {
     /// Apply this preset to the given parameters using a ParamSetter.
     ///
     /// Every declared parameter is restored to its factory default first, then any
-    /// key present in the preset with the matching type is overlaid. Each of the 57
-    /// parameters receives exactly one balanced begin/set/end gesture, so the result
-    /// depends only on the preset contents and the declared defaults (never on the
-    /// session state before the load).
+    /// key present in the preset with the matching type is overlaid. Each parameter
+    /// receives exactly one balanced begin/set/end gesture, so the result depends
+    /// only on the preset contents and the declared defaults (never on the session
+    /// state before the load). Floats are sent first, then bools, then ints, each in
+    /// declaration order.
     pub fn apply(&self, params: &SpectralOrgasmParams, setter: &ParamSetter) {
-        let defaults = SpectralOrgasmParams::default();
+        let mut typed = typed_params(params);
+        // Stable, so declaration order survives within each kind.
+        typed.sort_by_key(|(_, param)| match param {
+            TypedParam::Float(_) => 0,
+            TypedParam::Bool(_) => 1,
+            TypedParam::Int(_) => 2,
+        });
 
-        macro_rules! apply_float {
-            ($id:expr, $field:ident) => {{
-                let value = match self.params.get($id) {
-                    Some(ParamValue::Float(v)) => *v,
-                    // Older/hand-edited JSON may write a whole-number float without a
-                    // decimal point; keep accepting it now that Int exists.
-                    Some(ParamValue::Int(v)) => *v as f32,
-                    _ => defaults.$field.value(),
-                };
-                setter.begin_set_parameter(&params.$field);
-                setter.set_parameter(&params.$field, value);
-                setter.end_set_parameter(&params.$field);
-            }};
+        for (id, param) in typed {
+            let stored = self.params.get(&id);
+            match param {
+                TypedParam::Float(param) => {
+                    let value = match stored {
+                        Some(ParamValue::Float(v)) => *v,
+                        // Older/hand-edited JSON may write a whole-number float without a
+                        // decimal point; keep accepting it now that Int exists.
+                        Some(ParamValue::Int(v)) => *v as f32,
+                        _ => param.default_plain_value(),
+                    };
+                    gesture(setter, param, value);
+                }
+                TypedParam::Bool(param) => {
+                    let value = match stored {
+                        Some(ParamValue::Bool(v)) => *v,
+                        _ => param.default_plain_value(),
+                    };
+                    gesture(setter, param, value);
+                }
+                TypedParam::Int(param) => {
+                    let value = match stored {
+                        Some(ParamValue::Int(v)) => *v,
+                        _ => param.default_plain_value(),
+                    };
+                    gesture(setter, param, value);
+                }
+            }
         }
-
-        macro_rules! apply_bool {
-            ($id:expr, $field:ident) => {{
-                let value = match self.params.get($id) {
-                    Some(ParamValue::Bool(v)) => *v,
-                    _ => defaults.$field.value(),
-                };
-                setter.begin_set_parameter(&params.$field);
-                setter.set_parameter(&params.$field, value);
-                setter.end_set_parameter(&params.$field);
-            }};
-        }
-
-        macro_rules! apply_int {
-            ($id:expr, $field:ident) => {{
-                let value = match self.params.get($id) {
-                    Some(ParamValue::Int(v)) => *v,
-                    _ => defaults.$field.value(),
-                };
-                setter.begin_set_parameter(&params.$field);
-                setter.set_parameter(&params.$field, value);
-                setter.end_set_parameter(&params.$field);
-            }};
-        }
-
-        // All float params
-        apply_float!("low_freq", low_freq);
-        apply_float!("high_freq", high_freq);
-        apply_float!("low_attack", low_attack);
-        apply_float!("low_sustain", low_sustain);
-        apply_float!("mid_attack", mid_attack);
-        apply_float!("mid_sustain", mid_sustain);
-        apply_float!("high_attack", high_attack);
-        apply_float!("high_sustain", high_sustain);
-        apply_float!("low_gain", low_gain);
-        apply_float!("mid_gain", mid_gain);
-        apply_float!("high_gain", high_gain);
-        apply_float!("attack_time", attack_time);
-        apply_float!("release_time", release_time);
-        apply_float!("low_fast_attack_mult", low_fast_attack_mult);
-        apply_float!("low_fast_release_mult", low_fast_release_mult);
-        apply_float!("low_slow_attack_mult", low_slow_attack_mult);
-        apply_float!("low_slow_release_mult", low_slow_release_mult);
-        apply_float!("mid_fast_attack_mult", mid_fast_attack_mult);
-        apply_float!("mid_fast_release_mult", mid_fast_release_mult);
-        apply_float!("mid_slow_attack_mult", mid_slow_attack_mult);
-        apply_float!("mid_slow_release_mult", mid_slow_release_mult);
-        apply_float!("high_fast_attack_mult", high_fast_attack_mult);
-        apply_float!("high_fast_release_mult", high_fast_release_mult);
-        apply_float!("high_slow_attack_mult", high_slow_attack_mult);
-        apply_float!("high_slow_release_mult", high_slow_release_mult);
-        apply_float!("input_gain", input_gain);
-        apply_float!("output_gain", output_gain);
-        apply_float!("mix", mix);
-        apply_float!("web_low_delay", web_low_delay);
-        apply_float!("web_low_feedback", web_low_feedback);
-        apply_float!("web_low_mix", web_low_mix);
-        apply_float!("web_mid_delay", web_mid_delay);
-        apply_float!("web_mid_feedback", web_mid_feedback);
-        apply_float!("web_mid_mix", web_mid_mix);
-        apply_float!("web_high_delay", web_high_delay);
-        apply_float!("web_high_feedback", web_high_feedback);
-        apply_float!("web_high_mix", web_high_mix);
-        apply_float!("clip_threshold", clip_threshold);
-        apply_float!("clip_knee", clip_knee);
-        apply_float!("clip_ceiling", clip_ceiling);
-        apply_float!("env_time_scale", env_time_scale);
-        apply_float!("env_slow_scale", env_slow_scale);
-        apply_float!("env_curve", env_curve);
-        apply_float!("stereo_link", stereo_link);
-
-        // All bool params
-        apply_bool!("web_mode", web_mode);
-        apply_bool!("delta", delta);
-        apply_bool!("safety_clip", safety_clip);
-        apply_bool!("dc_blocker", dc_blocker);
-        apply_bool!("clip_soft", clip_soft);
-        apply_bool!("low_solo", low_solo);
-        apply_bool!("mid_solo", mid_solo);
-        apply_bool!("high_solo", high_solo);
-        apply_bool!("low_bypass", low_bypass);
-        apply_bool!("mid_bypass", mid_bypass);
-        apply_bool!("high_bypass", high_bypass);
-
-        // Int params
-        apply_int!("stereo_mode", stereo_mode);
-        apply_int!("oversample", oversample);
     }
 
     /// Save preset to a JSON file.

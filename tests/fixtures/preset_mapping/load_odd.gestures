@@ -136,15 +136,6 @@ end web_mode
 begin delta
 set delta 0.0
 end delta
-begin safety_clip
-set safety_clip 0.0
-end safety_clip
-begin dc_blocker
-set dc_blocker 0.0
-end dc_blocker
-begin clip_soft
-set clip_soft 0.0
-end clip_soft
 begin low_solo
 set low_solo 0.0
 end low_solo
@@ -163,6 +154,15 @@ end mid_bypass
 begin high_bypass
 set high_bypass 0.0
 end high_bypass
+begin safety_clip
+set safety_clip 0.0
+end safety_clip
+begin dc_blocker
+set dc_blocker 0.0
+end dc_blocker
+begin clip_soft
+set clip_soft 0.0
+end clip_soft
 begin stereo_mode
 set stereo_mode 0.0
 end stereo_mode
