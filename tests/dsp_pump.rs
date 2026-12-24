@@ -59,7 +59,9 @@ fn pump_dips_after_the_hit_and_recovers() {
     let after = deepest(&gain, 30.0, 150.0);
     let late = deepest(&gain, 800.0, 1000.0);
     println!("onset {onset:.1} dB, after {after:.1} dB, late {late:.2} dB");
-    for ms in [11.0, 15.0, 20.0, 30.0, 50.0, 80.0, 120.0, 200.0, 300.0, 500.0] {
+    for ms in [
+        11.0, 15.0, 20.0, 30.0, 50.0, 80.0, 120.0, 200.0, 300.0, 500.0,
+    ] {
         println!("{ms:>5} ms {:6.1} dB", deepest(&gain, ms, ms + 2.0));
     }
     assert!(onset > -2.0, "the hit itself must stay: {onset} dB");

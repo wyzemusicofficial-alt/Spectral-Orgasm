@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use directories::ProjectDirs;
 
-use super::factory::FACTORY_PRESETS;
+use super::factory::{FACTORY_PRESETS, PREVIOUS_FACTORY_PRESETS};
 use super::format::{Preset, CLEAN_PRESET_NAME, PRESET_EXT};
 
 /// Full path of the built-in "Clean" preset inside `preset_dir`.
@@ -33,8 +33,8 @@ fn ensure_clean_preset(preset_dir: &Path) {
     }
 }
 
-/// Write each shipped preset that is missing. Like "Clean", an existing file is never
-/// overwritten, and a deleted one comes back the next time.
+/// Write each shipped preset that is missing or still as an earlier version shipped it. A
+/// file the user changed is never overwritten, and a deleted one comes back the next time.
 fn ensure_factory_presets(preset_dir: &Path) {
     for json in FACTORY_PRESETS {
         let Ok(preset) = serde_json::from_str::<Preset>(json) else {
@@ -42,11 +42,26 @@ fn ensure_factory_presets(preset_dir: &Path) {
         };
         let filename = format!("{}.{}", Preset::sanitize_filename(&preset.name), PRESET_EXT);
         let path = preset_dir.join(filename);
-        if !path.exists() {
+        if !path.exists() || is_as_previously_shipped(&path) {
             // Best-effort, as for "Clean".
             let _ = fs::write(path, json);
         }
     }
+}
+
+/// Whether the file at `path` still holds exactly what an earlier version shipped.
+fn is_as_previously_shipped(path: &Path) -> bool {
+    let Ok(found) = Preset::load_from_file(path) else {
+        return false;
+    };
+    PREVIOUS_FACTORY_PRESETS
+        .iter()
+        .filter_map(|json| serde_json::from_str::<Preset>(json).ok())
+        .any(|old| {
+            old.name == found.name
+                && old.description == found.description
+                && old.params == found.params
+        })
 }
 
 /// A row of the preset list.
@@ -291,6 +306,27 @@ mod tests {
         fs::write(&mine, "mine").unwrap();
         ensure_factory_presets(&dir);
         assert_eq!(fs::read_to_string(&mine).unwrap(), "mine");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn untouched_factory_presets_are_updated_and_edited_ones_are_kept() {
+        let dir = scratch_dir("factory_update");
+        let old =
+            |index: usize| serde_json::from_str::<Preset>(PREVIOUS_FACTORY_PRESETS[index]).unwrap();
+        let path = |name: &str| dir.join(format!("{name}.{PRESET_EXT}"));
+        let untouched = old(0);
+        untouched.save_to_file(&path(&untouched.name)).unwrap();
+        let mut edited = old(1);
+        edited.description = Some("mine now".to_string());
+        edited.save_to_file(&path(&edited.name)).unwrap();
+
+        ensure_factory_presets(&dir);
+
+        let read = |name: &str| Preset::load_from_file(&path(name)).unwrap();
+        assert!(read(&untouched.name).params.contains_key("low_pump"));
+        assert_eq!(read(&edited.name).description.as_deref(), Some("mine now"));
 
         let _ = fs::remove_dir_all(&dir);
     }

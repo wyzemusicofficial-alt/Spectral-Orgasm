@@ -17,6 +17,20 @@ pub(crate) const FACTORY_PRESETS: [&str; 9] = [
     include_str!("factory/Clipped Smash.json"),
 ];
 
+/// What earlier versions shipped under the same names. A file that still holds one of these
+/// was never edited, so it is brought up to date.
+pub(crate) const PREVIOUS_FACTORY_PRESETS: [&str; 9] = [
+    include_str!("factory/previous/Drum Punch.json"),
+    include_str!("factory/previous/Tight and Dry.json"),
+    include_str!("factory/previous/Room Bloom.json"),
+    include_str!("factory/previous/Soft Touch.json"),
+    include_str!("factory/previous/Kick Weight.json"),
+    include_str!("factory/previous/Snare Crack.json"),
+    include_str!("factory/previous/Slow Glue.json"),
+    include_str!("factory/previous/Spider Web.json"),
+    include_str!("factory/previous/Clipped Smash.json"),
+];
+
 /// The shipped presets, parsed.
 pub fn factory_presets() -> Vec<Preset> {
     FACTORY_PRESETS

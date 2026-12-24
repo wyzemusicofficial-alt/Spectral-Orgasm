@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "name": "Snare Crack",
+  "description": "Mid and high snap with linked stereo detection.",
+  "params": {
+    "low_freq": 180.0,
+    "high_freq": 3500.0,
+    "mid_attack": 9.0,
+    "mid_sustain": -4.0,
+    "high_attack": 4.0,
+    "high_sustain": -2.0,
+    "stereo_mode": 1,
+    "stereo_link": 100.0,
+    "output_gain": -3.0,
+    "safety_clip": true,
+    "clip_soft": true,
+    "clip_threshold": -3.0,
+    "clip_knee": 6.0,
+    "clip_ceiling": -0.5
+  }
+}

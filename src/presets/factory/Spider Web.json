@@ -1,19 +1,24 @@
 {
   "version": 1,
   "name": "Spider Web",
-  "description": "Web mode: metallic comb resonance on each band.",
+  "description": "Metallic resonance that ducks and springs back after each hit.",
   "params": {
     "web_mode": true,
     "web_low_delay": 12.0,
-    "web_low_feedback": 0.55,
+    "web_low_feedback": 0.6,
     "web_low_mix": 25.0,
     "web_mid_delay": 4.5,
-    "web_mid_feedback": 0.7,
+    "web_mid_feedback": 0.75,
     "web_mid_mix": 40.0,
     "web_high_delay": 1.2,
-    "web_high_feedback": -0.6,
+    "web_high_feedback": -0.65,
     "web_high_mix": 35.0,
     "mid_attack": 4.0,
-    "output_gain": -4.0
+    "low_sustain": 3.0,
+    "mid_sustain": 5.0,
+    "low_pump": 45.0,
+    "mid_pump": 75.0,
+    "high_pump": 60.0,
+    "output_gain": -5.0
   }
 }
