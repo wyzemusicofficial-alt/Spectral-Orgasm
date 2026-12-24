@@ -4,6 +4,7 @@ pub mod dsp;
 pub mod gui;
 pub mod params;
 pub mod presets;
+mod snapshot;
 pub mod spectrum;
 
 use params::SpectralOrgasmParams;
@@ -20,7 +21,7 @@ use nice_plug_egui::{
 };
 use rtrb::RingBuffer;
 
-use dsp::chain::{BandValues, ClipParams, CombParams, ProcessingValues, SpectralProcessor};
+use dsp::chain::SpectralProcessor;
 
 /// Initial logical window size for the editor (layout is designed for this at 100 %).
 const WINDOW_SIZE: LogicalSize<f32> = LogicalSize::new(gui::BASE_WIDTH, gui::BASE_HEIGHT);
@@ -143,85 +144,7 @@ impl Plugin for SpectralOrgasm {
         _aux: &mut AuxiliaryBuffers,
         context: &mut impl ProcessContext<Self>,
     ) -> ProcessStatus {
-        let vals = ProcessingValues {
-            input_gain: params::gain_db_to_linear(self.params.input_gain.value()),
-            output_gain: params::gain_db_to_linear(self.params.output_gain.value()),
-            mix: self.params.mix.value() / 100.0,
-            bands: [
-                BandValues {
-                    attack: self.params.low_attack.value(),
-                    sustain: self.params.low_sustain.value(),
-                    gain: 10.0_f32.powf(self.params.low_gain.value() / 20.0),
-                    fast_attack_mult: self.params.low_fast_attack_mult.value(),
-                    fast_release_mult: self.params.low_fast_release_mult.value(),
-                    slow_attack_mult: self.params.low_slow_attack_mult.value(),
-                    slow_release_mult: self.params.low_slow_release_mult.value(),
-                    comb: CombParams {
-                        delay_ms: self.params.web_low_delay.value(),
-                        feedback: self.params.web_low_feedback.value(),
-                        mix: self.params.web_low_mix.value() / 100.0,
-                    },
-                },
-                BandValues {
-                    attack: self.params.mid_attack.value(),
-                    sustain: self.params.mid_sustain.value(),
-                    gain: 10.0_f32.powf(self.params.mid_gain.value() / 20.0),
-                    fast_attack_mult: self.params.mid_fast_attack_mult.value(),
-                    fast_release_mult: self.params.mid_fast_release_mult.value(),
-                    slow_attack_mult: self.params.mid_slow_attack_mult.value(),
-                    slow_release_mult: self.params.mid_slow_release_mult.value(),
-                    comb: CombParams {
-                        delay_ms: self.params.web_mid_delay.value(),
-                        feedback: self.params.web_mid_feedback.value(),
-                        mix: self.params.web_mid_mix.value() / 100.0,
-                    },
-                },
-                BandValues {
-                    attack: self.params.high_attack.value(),
-                    sustain: self.params.high_sustain.value(),
-                    gain: 10.0_f32.powf(self.params.high_gain.value() / 20.0),
-                    fast_attack_mult: self.params.high_fast_attack_mult.value(),
-                    fast_release_mult: self.params.high_fast_release_mult.value(),
-                    slow_attack_mult: self.params.high_slow_attack_mult.value(),
-                    slow_release_mult: self.params.high_slow_release_mult.value(),
-                    comb: CombParams {
-                        delay_ms: self.params.web_high_delay.value(),
-                        feedback: self.params.web_high_feedback.value(),
-                        mix: self.params.web_high_mix.value() / 100.0,
-                    },
-                },
-            ],
-            low_freq: self.params.low_freq.value(),
-            high_freq: self.params.high_freq.value(),
-            env_attack_ms: self.params.attack_time.value(),
-            env_release_ms: self.params.release_time.value(),
-            env_time_scale: self.params.env_time_scale.value(),
-            env_slow_scale: self.params.env_slow_scale.value(),
-            env_curve: self.params.env_curve.value(),
-            stereo_mode: self.params.stereo_mode.value().clamp(0, 2) as u8,
-            stereo_link: self.params.stereo_link.value() / 100.0,
-            oversample: self.params.oversample.value().clamp(0, 2) as u8,
-            web_mode: self.params.web_mode.value(),
-            delta: self.params.delta.value(),
-            safety_clip: self.params.safety_clip.value(),
-            dc_blocker: self.params.dc_blocker.value(),
-            clip: ClipParams::from_db(
-                self.params.clip_soft.value(),
-                self.params.clip_threshold.value(),
-                self.params.clip_knee.value(),
-                self.params.clip_ceiling.value(),
-            ),
-            solo: [
-                self.params.low_solo.value(),
-                self.params.mid_solo.value(),
-                self.params.high_solo.value(),
-            ],
-            bypass: [
-                self.params.low_bypass.value(),
-                self.params.mid_bypass.value(),
-                self.params.high_bypass.value(),
-            ],
-        };
+        let vals = snapshot::read(&self.params);
 
         self.processor.prepare_block(&vals);
         // Report latency only when it actually changes: hosts restart processing
