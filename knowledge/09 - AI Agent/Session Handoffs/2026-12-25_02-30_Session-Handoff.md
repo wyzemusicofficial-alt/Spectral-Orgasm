@@ -35,3 +35,9 @@ verification: verified
 ## 7. Immediate next steps
 
 1. Owner: listen to Pump and the presets; compare with Kilohearts by ear or with WAV renders.
+
+## 8. Update: Pump reshaped
+
+- Owner reported Pump did not sound like Kilohearts'. Replaced with a timed dip (see ADR-0022),
+  four preset output levels raised, pump reference outputs regenerated on purpose (pump entries
+  only). 155 tests passed, 0 failed, 6 ignored. Owner listening check pending.

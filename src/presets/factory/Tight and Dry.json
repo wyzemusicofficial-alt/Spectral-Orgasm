@@ -13,6 +13,6 @@
     "high_pump": 40.0,
     "release_time": 120.0,
     "env_slow_scale": 1.5,
-    "output_gain": 2.5
+    "output_gain": 4.0
   }
 }

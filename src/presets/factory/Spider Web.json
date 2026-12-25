@@ -19,6 +19,6 @@
     "low_pump": 45.0,
     "mid_pump": 75.0,
     "high_pump": 60.0,
-    "output_gain": -5.0
+    "output_gain": -2.0
   }
 }

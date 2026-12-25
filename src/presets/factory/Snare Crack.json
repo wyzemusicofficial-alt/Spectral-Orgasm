@@ -13,7 +13,7 @@
     "high_pump": 55.0,
     "stereo_mode": 1,
     "stereo_link": 100.0,
-    "output_gain": -4.0,
+    "output_gain": -2.0,
     "safety_clip": true,
     "clip_soft": true,
     "clip_threshold": -3.0,

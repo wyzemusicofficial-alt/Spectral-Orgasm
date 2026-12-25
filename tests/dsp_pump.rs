@@ -78,3 +78,32 @@ fn pump_leaves_a_steady_tone_nearly_alone() {
         assert!(worst > -1.5, "{frequency} Hz ducked by {worst} dB");
     }
 }
+
+#[test]
+fn pump_lets_every_repeated_hit_through() {
+    // Eighth notes at 126 bpm: each hit arrives while the last dip is still recovering.
+    let hits = tone(1000.0, 1.5, |t| {
+        let since = (t - 0.01).rem_euclid(0.238);
+        if t < 0.01 {
+            0.0
+        } else {
+            0.8 * (-since / 0.03).exp() + 0.02
+        }
+    });
+    let gain = pump_gain_db(&hits);
+    for hit in 1..5 {
+        let at = 10.0 + 238.0 * hit as f32;
+        let onset = deepest(&gain, at + 1.0, at + 3.0);
+        let after = deepest(&gain, at + 30.0, at + 100.0);
+        assert!(onset > -5.0, "hit {hit} was ducked: {onset} dB");
+        assert!(after < -10.0, "hit {hit} did not pump: {after} dB");
+    }
+}
+
+#[test]
+fn a_held_low_note_pumps_once() {
+    let note = tone(35.0, 2.0, |t| if t < 0.01 { 0.0 } else { 0.5 });
+    let gain = pump_gain_db(&note);
+    let later = deepest(&gain, 500.0, 2000.0);
+    assert!(later > -0.5, "retriggered on the wave itself: {later} dB");
+}

@@ -19,7 +19,7 @@ pub(crate) const FACTORY_PRESETS: [&str; 9] = [
 
 /// What earlier versions shipped under the same names. A file that still holds one of these
 /// was never edited, so it is brought up to date.
-pub(crate) const PREVIOUS_FACTORY_PRESETS: [&str; 9] = [
+pub(crate) const PREVIOUS_FACTORY_PRESETS: [&str; 13] = [
     include_str!("factory/previous/Drum Punch.json"),
     include_str!("factory/previous/Tight and Dry.json"),
     include_str!("factory/previous/Room Bloom.json"),
@@ -29,6 +29,10 @@ pub(crate) const PREVIOUS_FACTORY_PRESETS: [&str; 9] = [
     include_str!("factory/previous/Slow Glue.json"),
     include_str!("factory/previous/Spider Web.json"),
     include_str!("factory/previous/Clipped Smash.json"),
+    include_str!("factory/previous/Drum Punch (first Pump).json"),
+    include_str!("factory/previous/Snare Crack (first Pump).json"),
+    include_str!("factory/previous/Spider Web (first Pump).json"),
+    include_str!("factory/previous/Tight and Dry (first Pump).json"),
 ];
 
 /// The shipped presets, parsed.

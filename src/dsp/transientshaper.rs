@@ -132,13 +132,93 @@ impl EnvelopeFollower {
     }
 }
 
-/// Level reduction at full Pump, as a linear depth: 1 - 10^(-18 dB / 20).
-const PUMP_MAX_DEPTH: f32 = 0.874;
-/// How strongly the measured dip is driven towards full depth.
-const PUMP_DRIVE: f32 = 2.0;
-/// Smoothing of the dip, so it opens and closes without clicks.
-const PUMP_SMOOTH_MS: f32 = 8.0;
+// Pump is a timed dip that starts on every hit: let the hit through, fall, hold, recover.
+// The shape was matched by measurement against the Pump of a popular transient shaper.
+/// Depth at full Pump.
+const PUMP_MAX_DB: f32 = 15.5;
+/// Time the hit is left untouched.
+const PUMP_DELAY_MS: f32 = 1.0;
+const PUMP_FALL_MS: f32 = 45.0;
+/// End of the hold and of the recovery, as multiples of the slow release time.
+const PUMP_HOLD_END: f32 = 0.375;
+const PUMP_END: f32 = 1.4;
+/// Smoothing that keeps a new hit from clicking when it interrupts a dip.
+const PUMP_SMOOTH_MS: f32 = 2.0;
+/// A hit is a level this many times above its recent average (and above the floor).
+const PUMP_TRIGGER_RATIO: f32 = 2.0;
+const PUMP_TRIGGER_FLOOR: f32 = 0.003;
+/// Shortest time between two hits.
+const PUMP_REARM_MS: f32 = 60.0;
 
+struct Pump {
+    /// Recent average of the detector level, which a hit has to stand out from.
+    reference: EnvelopeFollower,
+    /// The smoothed dip, 0..1.
+    dip: EnvelopeFollower,
+    ms_per_sample: f32,
+    ms_since_hit: f32,
+    release_ms: f32,
+    /// 0 = off, 1 = full depth.
+    amount: f32,
+}
+
+impl Pump {
+    fn new(sample_rate: f32, release_ms: f32) -> Self {
+        Self {
+            reference: EnvelopeFollower::new(sample_rate, 30.0, 30.0),
+            dip: EnvelopeFollower::new(sample_rate, PUMP_SMOOTH_MS, PUMP_SMOOTH_MS),
+            ms_per_sample: 1000.0 / sample_rate,
+            ms_since_hit: f32::MAX,
+            release_ms,
+            amount: 0.0,
+        }
+    }
+
+    fn update_sample_rate(&mut self, sample_rate: f32) {
+        self.reference.update_sample_rate(sample_rate);
+        self.dip.update_sample_rate(sample_rate);
+        self.ms_per_sample = 1000.0 / sample_rate;
+    }
+
+    /// Advance by one sample of the detector `level` and return the gain to apply.
+    #[inline]
+    fn gain(&mut self, level: f32) -> f32 {
+        let reference = self.reference.process(level);
+        if level > PUMP_TRIGGER_FLOOR
+            && level > reference * PUMP_TRIGGER_RATIO
+            && self.ms_since_hit >= PUMP_REARM_MS
+        {
+            self.ms_since_hit = 0.0;
+        }
+
+        let t = self.ms_since_hit;
+        let hold_end = (self.release_ms * PUMP_HOLD_END).max(PUMP_DELAY_MS + PUMP_FALL_MS);
+        let end = (self.release_ms * PUMP_END).max(hold_end + PUMP_FALL_MS);
+        let target = if t >= end {
+            0.0
+        } else if t >= hold_end {
+            (end - t) / (end - hold_end)
+        } else {
+            let x = ((t - PUMP_DELAY_MS) / PUMP_FALL_MS).clamp(0.0, 1.0);
+            x * (1.5 - 0.5 * x)
+        };
+        self.ms_since_hit = (t + self.ms_per_sample).min(1.0e9);
+
+        let dip = self.dip.process(target);
+        if self.amount == 0.0 {
+            1.0
+        } else {
+            // dB to linear gain: exp(dB * ln(10) / 20).
+            (-dip * self.amount * PUMP_MAX_DB * (std::f32::consts::LN_10 / 20.0)).exp()
+        }
+    }
+
+    fn reset(&mut self) {
+        self.reference.reset();
+        self.dip.reset();
+        self.ms_since_hit = f32::MAX;
+    }
+}
 pub struct TransientProcessor {
     fast_envelope: EnvelopeFollower,
     slow_envelope: EnvelopeFollower,
@@ -149,12 +229,7 @@ pub struct TransientProcessor {
     cached_sustain_db: f32,
     attack_gain: f32,
     sustain_gain: f32,
-    /// Remembers how transient the signal just was.
-    pump_hold: EnvelopeFollower,
-    /// The smoothed dip that follows a transient, 0..1.
-    pump_dip: EnvelopeFollower,
-    /// 0 = Pump off.
-    pump_depth: f32,
+    pump: Pump,
 }
 
 impl TransientProcessor {
@@ -181,17 +256,14 @@ impl TransientProcessor {
             cached_sustain_db: 0.0,
             attack_gain: 1.0,
             sustain_gain: 1.0,
-            pump_hold: EnvelopeFollower::new(sample_rate, 0.01, slow_release_ms * 0.5),
-            pump_dip: EnvelopeFollower::new(sample_rate, PUMP_SMOOTH_MS, PUMP_SMOOTH_MS),
-            pump_depth: 0.0,
+            pump: Pump::new(sample_rate, slow_release_ms),
         }
     }
 
     pub fn update_sample_rate(&mut self, sample_rate: f32) {
         self.fast_envelope.update_sample_rate(sample_rate);
         self.slow_envelope.update_sample_rate(sample_rate);
-        self.pump_hold.update_sample_rate(sample_rate);
-        self.pump_dip.update_sample_rate(sample_rate);
+        self.pump.update_sample_rate(sample_rate);
     }
 
     /// Update envelope times directly (for per-band configuration)
@@ -206,12 +278,12 @@ impl TransientProcessor {
             .set_times(fast_attack_ms, fast_release_ms);
         self.slow_envelope
             .set_times(slow_attack_ms, slow_release_ms);
-        self.pump_hold.set_times(0.01, slow_release_ms * 0.5);
+        self.pump.release_ms = slow_release_ms;
     }
 
     /// Set how far the level dips just after a transient, 0.0 (off) to 1.0.
     pub fn set_pump(&mut self, amount: f32) {
-        self.pump_depth = amount.clamp(0.0, 1.0) * PUMP_MAX_DEPTH;
+        self.pump.amount = amount.clamp(0.0, 1.0);
     }
 
     /// Set the global follower shape (0.0 = exponential, 1.0 = linear). Forwarded to both.
@@ -235,18 +307,18 @@ impl TransientProcessor {
         // Reject non-finite input: tick both envelopes with zero so they decay instead
         // of latching NaN, and contribute silence for this sample.
         if !input.is_finite() {
-            let _ = self.fast_envelope.process(0.0);
+            let fast_env = self.fast_envelope.process(0.0);
             let _ = self.slow_envelope.process(0.0);
-            let _ = self.pump_gain(0.0);
+            let _ = self.pump.gain(fast_env);
             return 0.0;
         }
 
         // Keep envelopes decaying during silence so the first transient after silence is correct.
         if input.abs() < 1e-10 {
             // Still tick envelopes with zero to let them decay.
-            let _ = self.fast_envelope.process(0.0);
+            let fast_env = self.fast_envelope.process(0.0);
             let _ = self.slow_envelope.process(0.0);
-            let _ = self.pump_gain(0.0);
+            let _ = self.pump.gain(fast_env);
             return input;
         }
 
@@ -270,15 +342,15 @@ impl TransientProcessor {
         sustain_db: f32,
     ) -> f32 {
         if !input.is_finite() {
-            let _ = self.fast_envelope.process(0.0);
+            let fast_env = self.fast_envelope.process(0.0);
             let _ = self.slow_envelope.process(0.0);
-            let _ = self.pump_gain(0.0);
+            let _ = self.pump.gain(fast_env);
             return 0.0;
         }
         if input.abs() < 1e-10 {
-            let _ = self.fast_envelope.process(0.0);
+            let fast_env = self.fast_envelope.process(0.0);
             let _ = self.slow_envelope.process(0.0);
-            let _ = self.pump_gain(0.0);
+            let _ = self.pump.gain(fast_env);
             return input;
         }
 
@@ -343,7 +415,7 @@ impl TransientProcessor {
         // Combine the gain factors — allow full ±24 dB range (~0.063..15.8), a bit extended.
         let total_gain = (transient_gain_factor * sustain_gain_factor).clamp(0.06, 16.0);
 
-        let output = input * total_gain * self.pump_gain(transient_ratio);
+        let output = input * total_gain * self.pump.gain(fast_env);
 
         // Final safety check
         if !output.is_finite() {
@@ -353,20 +425,10 @@ impl TransientProcessor {
         }
     }
 
-    /// Gain of the dip after a transient. `transient_ratio` is how transient the signal is
-    /// now; the dip is how far that has fallen from what it just was.
-    #[inline]
-    fn pump_gain(&mut self, transient_ratio: f32) -> f32 {
-        let held = self.pump_hold.process(transient_ratio);
-        let dip = self.pump_dip.process((held - transient_ratio).max(0.0));
-        1.0 - self.pump_depth * (dip * PUMP_DRIVE).min(1.0)
-    }
-
     pub fn reset(&mut self) {
         self.fast_envelope.reset();
         self.slow_envelope.reset();
-        self.pump_hold.reset();
-        self.pump_dip.reset();
+        self.pump.reset();
     }
 }
 
