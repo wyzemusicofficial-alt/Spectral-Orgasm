@@ -150,9 +150,10 @@ Branch `gui-neon`; evidence in `PROGRESS.md` and
 
 ### 🟦 5. RT-safety enforcement is test-only
 - **Confidence:** verified. `assert_no_alloc` is not a dependency. `tests/rt_alloc.rs`
-  (thread-local counting allocator, 4 tests) proves the DSP chain is allocation-free after
-  warm-up, but it does not cover `SpectralOrgasm::process()` end-to-end and is not run in
-  release. See [[Threading and Real-Time Safety]] (proposal section).
+  (thread-local counting allocator, 5 tests) proves the DSP chain is allocation-free after
+  warm-up and, since 2026-12-24, that `SpectralOrgasm::process()` is allocation-free from
+  the first call after `activate` (stand-in host, not the CLAP/VST3 wrappers). It is not run
+  in release. See [[Threading and Real-Time Safety]] (proposal section).
 
 ### ✅ 6. No CI for tests — **fixed**
 - `.github/workflows/ci.yml` (Windows) runs `cargo build`, `cargo test`,
@@ -229,7 +230,9 @@ Branch `gui-neon`; evidence in `PROGRESS.md` and
   state is recoverable. A real fix would compare the achieved logical size against the
   requested one and revert the zoom. See [[ADR-0007 GUI Scale via Zoom Factor]].
 
-### 🟦 15. Closed page overflows the default window
+### ✅ 15. Closed page overflowed the default window - **fixed 2026-12-25**
+- Fix: the analyzer panel went from 330 to 296 px (the page was 34 px too tall) and the version
+  text is inset from the resize grip. Checked in preview screenshots. Original report:
 - **Confidence:** verified in the preview harness, 2026-12-22, both before and after the
   ADR-0017 resize change. At 1180×820 with all accordions closed a vertical scroll bar shows
   and the footer (hint line and version) is below the fold.
@@ -239,6 +242,45 @@ Branch `gui-neon`; evidence in `PROGRESS.md` and
   and has no call site). `GuiContext` is not dropped and `presets.on_editor_closed()` never
   runs, so a pending preset import and the old window handle outlive the window. `build()`
   overwrites both context and handle on reopen.
+
+*Items 17-22 come from the 2026-12-24 architecture survey. They were found by reading code
+and none was reproduced. Left unfixed on purpose.*
+
+### 🟨 17. Knob, value-pill and slider drags send a full gesture every frame
+- `set_normalized` (`src/gui/widgets/mod.rs`) does begin/set/end on each call, so one drag
+  is many host gestures and may flood undo or automation recording. The crossover drag in
+  `src/gui/analyzer.rs` does one begin and one end.
+
+### 🟨 18. Declared parameter smoothers are never stepped
+- Nothing in `src/` reads `.smoothed`; values change per block. Only input/output gain,
+  Web and solo/bypass have their own ramps. The "Smoothed" comment on `ProcessingValues` is
+  misleading. Audible effect unverified.
+
+### 🟦 19. A failed preset load still shows the preset as selected
+- `src/gui/preset_bar.rs` sets the selection whether or not the load succeeded, so DELETE
+  then targets that file.
+
+### 🟦 20. Solo and bypass fade in from "all audible" after a reset
+- `ChannelProcessor::reset` sets the gates to 1.0, so a muted band can be heard for up to
+  15 ms. Web mode snaps to its target instead.
+
+### 🟦 21. With oversampling on, a NaN/Inf input reaches the upsampling filter
+- `process_stereo_sample` / `process_mono_sample` upsample before the input is sanitised, so
+  one bad sample affects the filter's whole span rather than one sample.
+
+### 🟦 22. Crossover curves are drawn at the host rate when oversampling is on
+- The DSP designs its filters at the internal rate, so the curves can differ near Nyquist.
+
+### ✅ 23. Presets past the bottom of the window could not be reached - **fixed 2026-12-25**
+- The preset list now scrolls; regression tests in `src/gui/preset_bar.rs`.
+
+### ✅ 24. Preset list rows lost clicks to the controls beneath - **fixed 2026-12-25**
+- Rows were painted on a foreground layer but hit-tested on the page layer, so controls drawn
+  later won (owner report). The list is now a foreground `egui::Area`; regression test in
+  `src/gui/preset_bar.rs`. Owner confirmed in VST3 and CLAP, 2026-12-25.
+
+### ✅ 25. Enter in the preset name field did not save - **fixed 2026-12-25**
+- The check now uses `lost_focus()`; test `enter_in_the_name_field_saves`.
 
 ## Candidate/unverified hypotheses (need reproduction before filing)
 

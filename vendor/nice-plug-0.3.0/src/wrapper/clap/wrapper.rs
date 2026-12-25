@@ -435,13 +435,15 @@ impl<P: ClapPlugin> MainThreadExecutor<Task<P>> for Wrapper<P> {
                 }
             }
             Task::LatencyChanged => match &*self.host_latency.borrow() {
-                Some(host_latency) => {
+                Some(_) => {
                     crate::nice_debug_assert!(is_gui_thread);
 
                     // The plugin needs to be deactivated in order for the latency to change. If
-                    // it's already deactivated we can notify the host immediately, otherwise we
-                    // need to request a restart and remember to notify the host of the latency
-                    // change in the `activate` function.
+                    // it's already deactivated we already need to remember to notify the host
+                    // of the latency change in the next `activate` function: CLAP only allows
+                    // `clap_host_latency::changed` to be called from within
+                    // `clap_plugin::activate` (clap-validator rejects calling it while the
+                    // plugin is deactivated).
                     //
                     // In practice, ignoring the activation status would be fine for many hosts, but
                     // following the specification is probably a good idea regardless :)
@@ -449,7 +451,7 @@ impl<P: ClapPlugin> MainThreadExecutor<Task<P>> for Wrapper<P> {
                         self.latency_changed.store(true, Ordering::SeqCst);
                         unsafe_clap_call! { &*self.host_callback=>request_restart(&*self.host_callback) };
                     } else {
-                        unsafe_clap_call! { host_latency=>changed(&*self.host_callback) };
+                        self.latency_changed.store(true, Ordering::SeqCst);
                     }
                 }
                 None => {

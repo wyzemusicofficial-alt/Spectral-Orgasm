@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "name": "Slow Glue",
+  "description": "Slow, deep pumping for a whole bus, blended with the dry sound.",
+  "params": {
+    "low_attack": -4.0,
+    "mid_attack": -4.0,
+    "high_attack": -3.0,
+    "low_sustain": 8.0,
+    "mid_sustain": 8.0,
+    "high_sustain": 6.0,
+    "low_pump": 50.0,
+    "mid_pump": 55.0,
+    "high_pump": 45.0,
+    "env_time_scale": 2.5,
+    "env_slow_scale": 2.0,
+    "stereo_mode": 1,
+    "stereo_link": 100.0,
+    "mix": 70.0,
+    "output_gain": -2.0,
+    "safety_clip": true,
+    "clip_soft": true,
+    "clip_threshold": -3.0,
+    "clip_knee": 6.0,
+    "clip_ceiling": -0.5
+  }
+}

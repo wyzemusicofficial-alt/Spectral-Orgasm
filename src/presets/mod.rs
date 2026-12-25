@@ -3,14 +3,15 @@
 // Preset management for Spectral Orgasm.
 //
 // `format` owns the JSON preset format (values, serialization, parameter mapping);
-// `manager` owns the on-disk preset directory, listing, import/export and the
-// thread-safe wrapper used by the editor.
+// `library` owns the preset directory, the list and the selection.
 
+mod factory;
 mod format;
-mod manager;
+mod library;
 
+pub use factory::factory_presets;
 pub use format::{ParamValue, Preset, CLEAN_PRESET_NAME};
-pub use manager::{PresetInfo, PresetManager, SharedPresetManager};
+pub(crate) use library::{PresetEntry, PresetLibrary};
 
 /// A unique scratch directory per test, so parallel test threads never collide.
 #[cfg(test)]

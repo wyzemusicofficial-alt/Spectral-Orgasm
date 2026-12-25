@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "name": "Tight and Dry",
+  "description": "Cuts room and tail hard for a close, clipped-off sound.",
+  "params": {
+    "low_attack": 3.0,
+    "mid_attack": 3.0,
+    "low_sustain": -9.0,
+    "mid_sustain": -13.0,
+    "high_sustain": -15.0,
+    "low_pump": 35.0,
+    "mid_pump": 45.0,
+    "high_pump": 40.0,
+    "release_time": 120.0,
+    "env_slow_scale": 1.5,
+    "output_gain": 2.5
+  }
+}

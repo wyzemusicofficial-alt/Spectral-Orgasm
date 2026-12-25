@@ -9,7 +9,7 @@ verified_on: 2026-12-22
 
 Decisions that shaped the codebase. Statuses: `accepted` (in force) · `superseded`
 (replaced - kept for history) · `proposed` (not decided). New ADRs go in this folder
-using [[Architecture Decision Record]] (next number = 0018).
+using [[Architecture Decision Record]] (next number = 0020).
 
 | ADR | Decision | Status | Date |
 |---|---|---|---|
@@ -30,6 +30,11 @@ using [[Architecture Decision Record]] (next number = 0018).
 | [[ADR-0015 Stereo Detection Modes]] | `stereo_mode` as `IntParam` (independent/linked/mid-side) + `stereo_link` 0-100 %; shared mid detector; M/S encode/decode; defaults bit-identical | accepted | 2026-12-22 |
 | [[ADR-0016 Oversampling and Latency Reporting]] | `oversample` `IntParam` (off/2x/4x, non-automatable); two-stage Kaiser half-band FIRs (32/40-sample latency); internal 1.8 ceiling + host ±2.0; 768 kHz cap; third vendored CLAP latency patch | accepted | 2026-12-22 |
 | [[ADR-0017 Window-Derived GUI Scale]] | host window size drives the zoom; fixed-size page; corner grip uses total pointer travel (amends ADR-0007) | accepted | 2026-12-22 |
+| [[ADR-0018 Block Snapshot Module]] | Parameter-to-DSP translation moves out of `process()` into private `src/snapshot.rs` (`snapshot::read`); plugin-level golden and allocation tests | accepted | 2026-12-24 |
+| [[ADR-0019 Preset Mapping From The Parameter Map]] | Preset save/load walk `param_map()` instead of hand lists; floats, bools, ints gesture order | accepted | 2026-12-24 |
+| [[ADR-0020 Preset Library Module]] | One `PresetLibrary` owns the folder, list and selection; no lock | accepted | 2026-12-25 |
+| [[ADR-0021 Band Parameter View]] | `params.bands()` groups the flat per-band parameters for the snapshot and editor | accepted | 2026-12-25 |
+| [[ADR-0022 Per-Band Pump]] | Three Pump parameters replace Gain on the cards; off is bit-identical | accepted | 2026-12-25 |
 
 > [!note] Provenance
 > These ADRs were written **retroactively** during the 2026-11-10 vault establishment,

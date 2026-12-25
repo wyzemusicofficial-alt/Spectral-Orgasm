@@ -34,7 +34,8 @@ spectral_orgasm/
 | Module | File(s) | Responsibility |
 |---|---|---|
 | crate root | `lib.rs` | `SpectralOrgasm` plugin impl: plugin metadata, I/O layouts, editor lifecycle, `process()` block loop, CLAP/VST3 export macros |
-| `params` | `params.rs` | `SpectralOrgasmParams` (`#[derive(Params)]`) - all 57 host parameters (44 `FloatParam` + 11 `BoolParam` + 2 `IntParam`) + range/smoother/text-format helpers |
+| `snapshot` (private) | `snapshot.rs` | `read(&SpectralOrgasmParams) -> ProcessingValues`: the block snapshot, the only place that maps parameters to DSP settings ([[ADR-0018 Block Snapshot Module]]) |
+| `params` | `params.rs` | `SpectralOrgasmParams` (`#[derive(Params)]`) - all 60 host parameters (47 `FloatParam` + 11 `BoolParam` + 2 `IntParam`) + range/smoother/text-format helpers; `bands()` returns `BandParams` for low, mid, high ([[ADR-0021 Band Parameter View]]) |
 | `dsp` | `dsp/mod.rs` | declares the seven DSP modules below | |
 | `dsp::band` | `dsp/band.rs` | `BANDS`/`LOW`/`MID`/`HIGH`, `CombParams`, `BandValues` (per-band block snapshot), `BandState` (per-channel transient shaper + comb) |
 | `dsp::chain` | `dsp/chain.rs` | `SpectralProcessor` (L/R owner + preallocated `LinkedDetector` + fixed-state `Oversampler`), `ChannelProcessor` (per-channel chain, `bands: [BandState; 3]`, shared `preprocess_input`/`process_preprocessed` used by linked mode), `ProcessingValues` (per-block value snapshot incl. `stereo_mode: u8` / `stereo_link: f32` / `oversample: u8`; re-exports `BandValues`/`CombParams`), `ClipParams`, private mid/side encode/decode helpers, `finalize_sample_at` (`safety_clip_sample`) + host `finalize_oversampled` |
@@ -44,9 +45,10 @@ spectral_orgasm/
 | `dsp::transientshaper` | `dsp/transientshaper.rs` | `EnvelopeFollower` (one-pole, optional linear-slew curve), `TransientProcessor` (fast/slow envelope → attack/sustain gain) |
 | `dsp::combfilter` | `dsp/combfilter.rs` | `CombFilter` — per-instance interpolated feedback delay line sized from the real rate (grown in `new()`/`activate()`), 20 ms glide |
 | `spectrum` | `spectrum.rs` | `SpectrumAnalyzer` — GUI-thread FFT (realfft 2048, Hann) over the rtrb consumer |
-| `presets` | `presets/` (`mod.rs`, `format.rs`, `manager.rs`) | `Preset`/`PresetManager`/`SharedPresetManager` - JSON preset I/O, "Clean" seeding |
+| `presets` | `presets/` (`mod.rs`, `format.rs`, `factory.rs`, `library.rs`) | `Preset` JSON format, shipped presets, `PresetLibrary` (folder, list, selection; GUI thread only) |
 | `gui` | `gui/mod.rs` | `SpectralOrgasmEditor` — section order, header, rack, accordions, footer |
-| `gui::preset_bar` | `gui/preset_bar.rs` | `PresetBarState` — preset strip state (manager, list, selection, import dialog) + drawing |
+| `gui::preset_bar` | `gui/preset_bar.rs` | `PresetBarState` - draws the preset strip and passes clicks to `PresetLibrary` |
+| `gui::desktop` | `gui/desktop.rs` | `ImportDialog` (file window on its own thread) and `open_folder` |
 | `gui::scale_menu` | `gui/scale_menu.rs` | `ScaleMenuState` — GUI-scale menu state + drawing |
 | `gui::theme` | `gui/theme.rs` | palette, band identities, spacing constants, frames, text helpers |
 | `gui::widgets` | `gui/widgets/` | knobs (`knob.rs`), sliders + columns (`slider.rs`), toggles + accordion header + integer `segmented()` selector (`toggles.rs`), badges (`badge.rs`), band card (`band_card.rs`); shared helpers re-exported from `mod.rs` |
@@ -72,7 +74,7 @@ SpectralOrgasm (plugin instance)
       ├── Arc<SpectralOrgasmParams>
       ├── SpectrumAnalyzer (holds rtrb::Consumer + FFT state)
       ├── Option<GuiContext>           → captured in build(), dropped in editor_closed()
-      ├── PresetBarState               → SharedPresetManager (GUI thread only) + list/selection/import state
+      ├── PresetBarState               → PresetLibrary (GUI thread only) + ImportDialog + name text
       └── ScaleMenuState               → scale menu open flag + persisted default
 ```
 

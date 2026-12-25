@@ -2,15 +2,23 @@
 // Comb filter for spectral effects
 
 const MAX_DELAY_MS: f32 = 50.0;
-// 50 ms at 384 kHz = 19_200 samples. The extra slot keeps the interpolator's
-// second tap inside the buffer when the full integer delay is requested.
-const MAX_DELAY_SAMPLES: usize = 19_200;
-const BUFFER_LEN: usize = MAX_DELAY_SAMPLES + 1;
-// One-pole glide time constant for delay-time changes. Long enough to turn a
-// slider jump into a short sweep, short enough to feel immediate.
+
+/// One-pole glide time constant for delay-time changes. Long enough to turn a
+/// slider jump into a short sweep, short enough to feel immediate.
 const DELAY_SMOOTHING_MS: f32 = 20.0;
 /// Consider the glide finished when it is this close (samples) to the target.
 const DELAY_CONVERGED: f64 = 1e-4;
+
+/// Number of delay samples needed for the 50 ms maximum at `sample_rate`.
+fn max_delay_samples_for_rate(sample_rate: f32) -> usize {
+    let sample_rate = sanitize_sample_rate(sample_rate);
+    let samples = f64::from(MAX_DELAY_MS) * 0.001 * f64::from(sample_rate);
+    if samples.is_finite() && samples >= 1.0 {
+        samples.ceil() as usize
+    } else {
+        1
+    }
+}
 
 pub struct CombFilter {
     buffer: Vec<f32>,
@@ -39,13 +47,31 @@ pub struct CombFilter {
 }
 
 impl CombFilter {
+    fn compute_delay_ms(delay_ms: f32, sample_rate: f32, max_delay_samples: usize) -> Option<f64> {
+        if !delay_ms.is_finite() {
+            return None;
+        }
+        let delay_ms = delay_ms.clamp(0.1, MAX_DELAY_MS);
+        let samples = f64::from(delay_ms) * 0.001 * f64::from(sample_rate);
+        if samples.is_finite() {
+            Some(samples.clamp(1.0, max_delay_samples.max(1) as f64))
+        } else {
+            Some(1.0)
+        }
+    }
+
     #[must_use]
     pub fn new(sample_rate: f32) -> Self {
         let sample_rate = sanitize_sample_rate(sample_rate);
-        let delay = Self::ms_to_samples(5.0, sample_rate);
+        let max_delay_samples = max_delay_samples_for_rate(sample_rate);
+        // The extra slot keeps the interpolator's second tap inside the buffer
+        // when the full integer delay is requested.
+        let buffer = vec![0.0; max_delay_samples + 1];
+        let delay = Self::compute_delay_ms(5.0, sample_rate, max_delay_samples)
+            .expect("finite default delay");
         let delay_samples_int = delay as usize;
         Self {
-            buffer: vec![0.0; BUFFER_LEN],
+            buffer,
             write_pos: 0,
             sample_rate,
             delay_target: delay,
@@ -61,15 +87,6 @@ impl CombFilter {
         }
     }
 
-    fn ms_to_samples(delay_ms: f32, sample_rate: f32) -> f64 {
-        let samples = f64::from(delay_ms) * 0.001 * f64::from(sample_rate);
-        if samples.is_finite() {
-            samples.clamp(1.0, MAX_DELAY_SAMPLES as f64)
-        } else {
-            1.0
-        }
-    }
-
     fn smoothing_coeff(sample_rate: f32) -> f64 {
         let tau_samples = f64::from(DELAY_SMOOTHING_MS) * 0.001 * f64::from(sample_rate);
         if tau_samples <= 1.0 {
@@ -80,11 +97,12 @@ impl CombFilter {
     }
 
     pub fn set_delay_ms(&mut self, delay_ms: f32) {
-        if !delay_ms.is_finite() {
+        let max_delay_samples = self.buffer.len().saturating_sub(1).max(1);
+        let Some(delay) = Self::compute_delay_ms(delay_ms, self.sample_rate, max_delay_samples)
+        else {
             return;
-        }
-        let delay_ms = delay_ms.clamp(0.1, MAX_DELAY_MS);
-        self.delay_target = Self::ms_to_samples(delay_ms, self.sample_rate);
+        };
+        self.delay_target = delay;
         if !self.primed {
             self.delay_current = self.delay_target;
             self.primed = true;
@@ -108,13 +126,33 @@ impl CombFilter {
             // Preserve delay time in ms, not sample count: the sample count scales
             // linearly with the rate.
             let ratio = f64::from(sample_rate) / f64::from(self.sample_rate);
+            let max_delay_samples = self.buffer.len().saturating_sub(1).max(1) as f64;
             self.sample_rate = sample_rate;
-            self.delay_current = (self.delay_current * ratio).clamp(1.0, MAX_DELAY_SAMPLES as f64);
-            self.delay_target = (self.delay_target * ratio).clamp(1.0, MAX_DELAY_SAMPLES as f64);
+            self.delay_current = (self.delay_current * ratio).clamp(1.0, max_delay_samples);
+            self.delay_target = (self.delay_target * ratio).clamp(1.0, max_delay_samples);
             self.delay_coeff = Self::smoothing_coeff(sample_rate);
             self.gliding = self.delay_current != self.delay_target;
             self.refresh_cache();
         }
+    }
+
+    /// Grow the delay line so a 50 ms delay fits at `max_sample_rate`. This can
+    /// allocate and is therefore only called from `new()` / `activate()`, never
+    /// from the audio processing path. Returns `false` if the reservation fails.
+    pub fn ensure_capacity_for_rate(&mut self, max_sample_rate: f32) -> bool {
+        let required = max_delay_samples_for_rate(max_sample_rate);
+        let target_len = required + 1;
+        if self.buffer.len() >= target_len {
+            return true;
+        }
+        let additional = target_len - self.buffer.len();
+        if self.buffer.try_reserve_exact(additional).is_err() {
+            return false;
+        }
+        self.buffer.resize(target_len, 0.0);
+        // The ring layout changed; restart from an empty history.
+        self.reset();
+        true
     }
 
     /// Cache the integer and fractional read offsets. The steady-state path runs
@@ -360,8 +398,10 @@ mod tests {
             comb.set_feedback(0.9);
             comb.set_mix(0.75);
 
+            let buffer_len = comb.buffer.len();
+
             // Fill the whole delay line with signal.
-            for i in 0..(BUFFER_LEN + 1024) {
+            for i in 0..(buffer_len + 1024) {
                 comb.process(((i as f32) * 0.07).sin() * 0.5);
             }
 
@@ -373,7 +413,7 @@ mod tests {
             fresh.set_feedback(0.9);
             fresh.set_mix(0.75);
 
-            for i in 0..(BUFFER_LEN + 64) {
+            for i in 0..(buffer_len + 64) {
                 let input = ((i as f32) * 0.03).cos() * 0.25;
                 let got = comb.process(input);
                 let expected = fresh.process(input);

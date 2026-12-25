@@ -245,6 +245,21 @@ pub struct SpectralOrgasmParams {
 
     #[id = "stereo_link"]
     pub stereo_link: FloatParam,
+
+    // Optional oversampling before the per-channel chain (0 off, 1 = 2x, 2 = 4x).
+    // Non-automatable: a factor change alters reported latency and needs a host restart.
+    #[id = "oversample"]
+    pub oversample: IntParam,
+
+    // Per-band dip just after a transient (0 % = off, unchanged output)
+    #[id = "low_pump"]
+    pub low_pump: FloatParam,
+
+    #[id = "mid_pump"]
+    pub mid_pump: FloatParam,
+
+    #[id = "high_pump"]
+    pub high_pump: FloatParam,
 }
 
 impl Default for SpectralOrgasmParams {
@@ -364,7 +379,84 @@ impl Default for SpectralOrgasmParams {
             env_curve: env_curve_param("Env Curve", 0.0),
             stereo_mode: stereo_mode_param(),
             stereo_link: stereo_link_param("Stereo Link", 0.0),
+            oversample: oversample_param(),
+            low_pump: mix_percent_param("Low Pump", 0.0),
+            mid_pump: mix_percent_param("Mid Pump", 0.0),
+            high_pump: mix_percent_param("High Pump", 0.0),
         }
+    }
+}
+
+/// The parameters of one frequency band, borrowed from [`SpectralOrgasmParams`].
+///
+/// This only groups them: the parameters and their IDs are declared flat above.
+#[derive(Clone, Copy)]
+pub(crate) struct BandParams<'a> {
+    pub(crate) attack: &'a FloatParam,
+    pub(crate) sustain: &'a FloatParam,
+    pub(crate) gain: &'a FloatParam,
+    pub(crate) pump: &'a FloatParam,
+    pub(crate) solo: &'a BoolParam,
+    pub(crate) bypass: &'a BoolParam,
+    pub(crate) fast_attack_mult: &'a FloatParam,
+    pub(crate) fast_release_mult: &'a FloatParam,
+    pub(crate) slow_attack_mult: &'a FloatParam,
+    pub(crate) slow_release_mult: &'a FloatParam,
+    pub(crate) comb_delay: &'a FloatParam,
+    pub(crate) comb_feedback: &'a FloatParam,
+    pub(crate) comb_mix: &'a FloatParam,
+}
+
+impl SpectralOrgasmParams {
+    /// The band parameters in low, mid, high order. Safe on the audio thread.
+    pub(crate) fn bands(&self) -> [BandParams<'_>; 3] {
+        [
+            BandParams {
+                attack: &self.low_attack,
+                sustain: &self.low_sustain,
+                gain: &self.low_gain,
+                pump: &self.low_pump,
+                solo: &self.low_solo,
+                bypass: &self.low_bypass,
+                fast_attack_mult: &self.low_fast_attack_mult,
+                fast_release_mult: &self.low_fast_release_mult,
+                slow_attack_mult: &self.low_slow_attack_mult,
+                slow_release_mult: &self.low_slow_release_mult,
+                comb_delay: &self.web_low_delay,
+                comb_feedback: &self.web_low_feedback,
+                comb_mix: &self.web_low_mix,
+            },
+            BandParams {
+                attack: &self.mid_attack,
+                sustain: &self.mid_sustain,
+                gain: &self.mid_gain,
+                pump: &self.mid_pump,
+                solo: &self.mid_solo,
+                bypass: &self.mid_bypass,
+                fast_attack_mult: &self.mid_fast_attack_mult,
+                fast_release_mult: &self.mid_fast_release_mult,
+                slow_attack_mult: &self.mid_slow_attack_mult,
+                slow_release_mult: &self.mid_slow_release_mult,
+                comb_delay: &self.web_mid_delay,
+                comb_feedback: &self.web_mid_feedback,
+                comb_mix: &self.web_mid_mix,
+            },
+            BandParams {
+                attack: &self.high_attack,
+                sustain: &self.high_sustain,
+                gain: &self.high_gain,
+                pump: &self.high_pump,
+                solo: &self.high_solo,
+                bypass: &self.high_bypass,
+                fast_attack_mult: &self.high_fast_attack_mult,
+                fast_release_mult: &self.high_fast_release_mult,
+                slow_attack_mult: &self.high_slow_attack_mult,
+                slow_release_mult: &self.high_slow_release_mult,
+                comb_delay: &self.web_high_delay,
+                comb_feedback: &self.web_high_feedback,
+                comb_mix: &self.web_high_mix,
+            },
+        ]
     }
 }
 
@@ -514,6 +606,29 @@ fn stereo_mode_param() -> IntParam {
         }))
 }
 
+/// Oversampling factor: 0 = off, 1 = 2x, 2 = 4x. Non-automatable because a
+/// change alters host latency and requires a host restart in CLAP/VST3.
+fn oversample_param() -> IntParam {
+    IntParam::new("Oversample", 0, IntRange::Linear { min: 0, max: 2 })
+        .non_automatable()
+        .with_value_to_string(Arc::new(|value| {
+            match value {
+                1 => "2x",
+                2 => "4x",
+                _ => "Off",
+            }
+            .to_string()
+        }))
+        .with_string_to_value(Arc::new(|text| {
+            match text.trim().to_ascii_lowercase().as_str() {
+                "off" | "0" | "1x" | "x1" => Some(0),
+                "2x" | "x2" | "2" => Some(1),
+                "4x" | "x4" | "4" => Some(2),
+                _ => None,
+            }
+        }))
+}
+
 /// Linked-mode detection blend amount (percentage). No smoother: read once per block.
 fn stereo_link_param(name: &str, default: f32) -> FloatParam {
     FloatParam::new(
@@ -539,7 +654,7 @@ mod tests {
     fn param_text_conversion_is_stable() {
         let params = SpectralOrgasmParams::default();
         let param_map = params.param_map();
-        assert_eq!(param_map.len(), 56);
+        assert_eq!(param_map.len(), 60);
 
         for (id, ptr, _name) in &param_map {
             if !matches!(ptr, ParamPtr::FloatParam(_)) {
@@ -622,6 +737,62 @@ mod tests {
             params.stereo_link.normalized_value_to_string(1.0, true),
             "100.00 %"
         );
+
+        // Oversampling: 0 off / 1 2x / 2 4x, non-automatable.
+        assert_eq!(params.oversample.value(), 0);
+        for (normalized, text) in [(0.0_f32, "Off"), (0.5, "2x"), (1.0, "4x")] {
+            assert_eq!(
+                params
+                    .oversample
+                    .normalized_value_to_string(normalized, true),
+                text
+            );
+        }
+        for (text, expected) in [
+            ("Off", 0.0_f32),
+            ("OFF", 0.0),
+            ("1x", 0.0),
+            ("2x", 0.5),
+            ("X4", 1.0),
+            ("4", 1.0),
+        ] {
+            assert_eq!(
+                params.oversample.string_to_normalized_value(text),
+                Some(expected),
+                "oversample parse of {text:?}"
+            );
+        }
+        assert_eq!(params.oversample.string_to_normalized_value("bogus"), None);
+        assert!(params
+            .oversample
+            .flags()
+            .contains(ParamFlags::NON_AUTOMATABLE));
+    }
+
+    /// The display names say which band and control each parameter is.
+    #[test]
+    fn each_band_hands_out_its_own_parameters() {
+        let params = SpectralOrgasmParams::default();
+        for (band, name) in params.bands().into_iter().zip(["Low", "Mid", "High"]) {
+            let floats = [
+                (band.attack, format!("{name} Attack")),
+                (band.sustain, format!("{name} Sustain")),
+                (band.gain, format!("{name} Gain")),
+                (band.pump, format!("{name} Pump")),
+                (band.fast_attack_mult, format!("{name} Fast Attack Mult")),
+                (band.fast_release_mult, format!("{name} Fast Release Mult")),
+                (band.slow_attack_mult, format!("{name} Slow Attack Mult")),
+                (band.slow_release_mult, format!("{name} Slow Release Mult")),
+                (band.comb_delay, format!("Web {name} Delay")),
+                (band.comb_feedback, format!("Web {name} Feedback")),
+                (band.comb_mix, format!("Web {name} Mix")),
+            ];
+            for (param, expected) in floats {
+                assert_eq!(param.name(), expected);
+            }
+            assert_eq!(band.solo.name(), format!("{name} Solo"));
+            assert_eq!(band.bypass.name(), format!("{name} Bypass"));
+        }
     }
 
     #[test]

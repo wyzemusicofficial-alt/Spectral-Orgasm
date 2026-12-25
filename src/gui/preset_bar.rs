@@ -1,57 +1,43 @@
 // src/gui/preset_bar.rs
 //
-// Preset save/load/delete/import strip and the state it owns.
+// The preset strip: draws it and passes clicks on to the preset library.
 
-use std::path::PathBuf;
-use std::sync::mpsc;
-
-use egui::{CornerRadius, Pos2, Rect, Sense, Vec2};
+use egui::{Color32, CornerRadius, Pos2, Rect, Sense, Vec2};
 use nice_plug::context::gui::GuiContext;
 use nice_plug_egui::baseview::PlatformHandle;
 
+use super::desktop::{self, ImportDialog};
 use super::theme as th;
 use crate::params::SpectralOrgasmParams;
-use crate::presets::{Preset, PresetInfo, SharedPresetManager};
+use crate::presets::{Preset, PresetEntry, PresetLibrary};
 
-// ════════════════════════════════════════════════════════════════════════════════
-//  Preset bar
-// ════════════════════════════════════════════════════════════════════════════════
+/// Height of one row of the preset list.
+const ITEM_H: f32 = 20.0;
+/// Width of the preset dropdown and its list.
+const DROPDOWN_W: f32 = 170.0;
 
-/// State owned by the preset strip (manager, cached list, selection, import dialog).
+/// State owned by the preset strip.
 pub(super) struct PresetBarState {
-    /// Preset manager for save/load/delete/import.
-    manager: Option<SharedPresetManager>,
-    /// Cached preset list for the dropdown.
-    list: Vec<PresetInfo>,
+    /// Absent if the preset folder could not be opened; the strip is then disabled.
+    library: Option<PresetLibrary>,
     /// Whether the preset dropdown is open.
     dropdown_open: bool,
-    /// Filename of the currently selected preset (for DELETE).
-    selected: Option<String>,
     /// Text input for saving a new preset.
     save_name: String,
     /// Editor window handle, captured while the editor is open (used to parent native dialogs).
     window_handle: Option<PlatformHandle>,
-    /// Receives the result of a background preset-import dialog, if one is pending.
-    import_pending: Option<mpsc::Receiver<Option<PathBuf>>>,
+    import: ImportDialog,
 }
 
 impl PresetBarState {
     pub(super) fn new(window_handle: Option<PlatformHandle>) -> Self {
-        // Initialize preset manager (fail silently if unavailable)
-        let manager = SharedPresetManager::new().ok();
-        let list = manager
-            .as_ref()
-            .and_then(|m| m.list_presets().ok())
-            .unwrap_or_default();
-
         Self {
-            manager,
-            list,
+            // Fail silently if unavailable.
+            library: PresetLibrary::open().ok(),
             dropdown_open: false,
-            selected: None,
             save_name: String::new(),
             window_handle,
-            import_pending: None,
+            import: ImportDialog::default(),
         }
     }
 
@@ -60,21 +46,18 @@ impl PresetBarState {
         self.window_handle = handle;
     }
 
-    /// Drop the dialog parent handle and any pending import receiver when the editor
-    /// closes. The dialog thread (if any) owns a clone of the handle and exits when its
-    /// mpsc sender drops after the dialog closes; clearing our side means we never hand
-    /// out a stale handle. Dropping any pending receiver makes a late result ignored
-    /// rather than applied after reopen.
+    /// Drop the dialog parent handle and any pending import when the editor closes. The
+    /// dialog thread (if any) owns a clone of the handle and exits after the dialog
+    /// closes; clearing our side means we never hand out a stale handle.
     pub(super) fn on_editor_closed(&mut self) {
         self.window_handle = None;
-        self.import_pending = None;
+        self.import.forget();
     }
 
     /// Preset save/load/delete/import strip drawn into the panel reserved by `header`.
     ///
-    /// Layout (left to right): preset dropdown → save name input → SAVE → DELETE → IMPORT.
-    /// The dropdown list is painted on an egui popup layer so it renders above the band
-    /// cards and analyzer that follow later in the UI pass.
+    /// Layout (left to right): preset dropdown → save name input → SAVE → DELETE, then
+    /// FOLDER and IMPORT on the right.
     pub(super) fn show(
         &mut self,
         ui: &mut egui::Ui,
@@ -95,96 +78,153 @@ impl PresetBarState {
             th::ACCENT,
         );
 
-        let bar_resp = ui.interact(rect, ui.id().with("preset_bar"), Sense::click());
-        let manager = self.manager.as_ref();
-
         // Clicking the bar background closes an open dropdown.
-        if bar_resp.clicked() {
+        if ui
+            .interact(rect, ui.id().with("preset_bar"), Sense::click())
+            .clicked()
+        {
             self.dropdown_open = false;
         }
 
         let margin = 8.0;
         let inner_top = rect.top() + (rect.height() - 24.0) * 0.5;
-        let mut x = rect.left() + margin;
+        let slot = |left: f32, width: f32| {
+            Rect::from_min_size(Pos2::new(left, inner_top), Vec2::new(width, 24.0))
+        };
+        let dropdown_rect = slot(rect.left() + margin, DROPDOWN_W);
+        let input_rect = slot(dropdown_rect.right() + margin, 140.0);
+        let save_rect = slot(input_rect.right() + margin, 52.0);
+        let delete_rect = slot(save_rect.right() + margin, 56.0);
+        let import_rect = slot(rect.right() - margin - 64.0, 64.0);
+        let folder_rect = slot(import_rect.left() - margin - 64.0, 64.0);
+        let ready = self.library.is_some();
 
-        // ── Dropdown: load a preset ──────────────────────────────────────────────
-        let dropdown_w = 170.0;
-        let dropdown_rect =
-            Rect::from_min_size(Pos2::new(x, inner_top), Vec2::new(dropdown_w, 24.0));
-        x += dropdown_w + margin;
+        self.dropdown(ui, &painter, dropdown_rect, rect, params, gui_ctx);
+        self.save_controls(ui, &painter, input_rect, save_rect, params);
 
-        let selected_name = self
-            .selected
+        let can_delete = self
+            .library
             .as_ref()
-            .and_then(|filename| {
-                self.list
-                    .iter()
-                    .find(|p| p.filename == *filename)
-                    .map(|p| p.name.clone())
-            })
-            .unwrap_or_else(|| "Select preset".to_string());
+            .is_some_and(|l| l.selected().is_some());
+        if button(
+            ui,
+            &painter,
+            delete_rect,
+            "preset_delete",
+            Face::Text("DELETE"),
+            ButtonState::enabled_if(can_delete),
+            th::NEON_BORDER,
+        ) {
+            if let Some(library) = self.library.as_mut() {
+                library.delete_selected();
+            }
+        }
 
-        let dropdown_resp = ui.interact(
-            dropdown_rect,
-            ui.id().with("preset_dropdown"),
-            Sense::click(),
-        );
-        if dropdown_resp.clicked() {
+        // Collect the result of the import window (non-blocking).
+        if let (Some(path), Some(library)) = (self.import.poll(), self.library.as_mut()) {
+            library.import(&path);
+        }
+
+        if button(
+            ui,
+            &painter,
+            folder_rect,
+            "preset_folder",
+            Face::Folder,
+            ButtonState::enabled_if(ready),
+            th::NEON_BORDER,
+        ) {
+            if let Some(library) = self.library.as_ref() {
+                desktop::open_folder(library.dir());
+            }
+        }
+
+        let (face, state) = if self.import.is_open() {
+            (Face::Text("..."), ButtonState::Busy)
+        } else {
+            (Face::Text("IMPORT"), ButtonState::enabled_if(ready))
+        };
+        if button(
+            ui,
+            &painter,
+            import_rect,
+            "preset_import",
+            face,
+            state,
+            th::NEON_BORDER,
+        ) && ui.rect_contains_pointer(import_rect)
+        {
+            if let Some(library) = self.library.as_ref() {
+                self.import.open(
+                    self.window_handle.clone(),
+                    library.dir().to_path_buf(),
+                    ui.ctx().clone(),
+                );
+            }
+        }
+    }
+
+    /// The dropdown field and, while open, the list below it.
+    fn dropdown(
+        &mut self,
+        ui: &mut egui::Ui,
+        painter: &egui::Painter,
+        field: Rect,
+        bar: Rect,
+        params: &SpectralOrgasmParams,
+        gui_ctx: Option<&GuiContext>,
+    ) {
+        let response = ui.interact(field, ui.id().with("preset_dropdown"), Sense::click());
+        if response.clicked() {
             self.dropdown_open = !self.dropdown_open;
         }
 
-        let dropdown_bg = if manager.is_none() {
-            th::BG_INSET
+        let ready = self.library.is_some();
+        let (fill, border) = if !ready {
+            (th::BG_INSET, th::TEXT_DIM)
         } else if self.dropdown_open {
-            th::ACCENT.linear_multiply(0.2)
-        } else if dropdown_resp.hovered() {
-            th::BG_INSET_HOT
+            (
+                th::ACCENT.linear_multiply(0.2),
+                th::ACCENT.linear_multiply(0.6),
+            )
+        } else if response.hovered() {
+            (th::BG_INSET_HOT, th::NEON_BORDER)
         } else {
-            th::BG_INSET
+            (th::BG_INSET, th::NEON_BORDER)
         };
-        let dropdown_border = if manager.is_none() {
-            th::TEXT_DIM
-        } else if self.dropdown_open {
-            th::ACCENT.linear_multiply(0.6)
-        } else {
-            th::NEON_BORDER
-        };
-        painter.rect_filled(
-            dropdown_rect,
-            CornerRadius::same(th::HUD_RADIUS),
-            dropdown_bg,
-        );
+        painter.rect_filled(field, CornerRadius::same(th::HUD_RADIUS), fill);
         painter.rect_stroke(
-            dropdown_rect,
+            field,
             CornerRadius::same(th::HUD_RADIUS),
-            egui::Stroke::new(1.0, dropdown_border),
+            egui::Stroke::new(1.0, border),
             egui::StrokeKind::Middle,
         );
+        let selected = self.library.as_ref().and_then(PresetLibrary::selected_name);
         th::paint_text_truncated(
             ui,
-            &painter,
-            dropdown_rect.center(),
+            painter,
+            field.center(),
             egui::Align2::CENTER_CENTER,
-            dropdown_w - 12.0,
-            egui::RichText::new(&selected_name)
+            DROPDOWN_W - 12.0,
+            egui::RichText::new(selected.unwrap_or("Select preset"))
                 .size(th::FONT_BODY)
-                .color(if manager.is_none() {
-                    th::TEXT_DIM
-                } else {
+                .color(if ready {
                     th::TEXT_PRIMARY
+                } else {
+                    th::TEXT_DIM
                 }),
         );
 
-        // The list hangs below the field. Its height is trimmed to whatever room is left
-        // in the viewport so a long preset list can never run off the bottom of the panel.
-        let item_h = 20.0;
-        let list_top = dropdown_rect.bottom() + 2.0;
-        let max_list_h = (ui.clip_rect().bottom() - list_top - 8.0).max(item_h);
+        // The list hangs below the field, as many whole rows as fit in the viewport. The
+        // rest are reached by scrolling.
+        let count = self.library.as_ref().map_or(0, |l| l.entries().len());
+        let list_top = field.bottom() + 2.0;
+        let fitting_rows = ((ui.clip_rect().bottom() - list_top - 8.0) / ITEM_H).floor();
         let list_rect = Rect::from_min_size(
-            Pos2::new(dropdown_rect.left(), list_top),
+            Pos2::new(field.left(), list_top),
             Vec2::new(
-                dropdown_w,
-                (self.list.len() as f32 * item_h).min(max_list_h),
+                DROPDOWN_W,
+                (count as f32).min(fitting_rows.max(1.0)) * ITEM_H,
             ),
         );
 
@@ -193,87 +233,38 @@ impl PresetBarState {
             && ui.input(|i| i.pointer.any_pressed())
             && ui
                 .input(|i| i.pointer.interact_pos())
-                .is_some_and(|p| !rect.contains(p) && !list_rect.contains(p))
+                .is_some_and(|p| !bar.contains(p) && !list_rect.contains(p))
         {
             self.dropdown_open = false;
         }
 
-        // Dropdown list (painted on a popup layer so it renders above later sections).
-        if self.dropdown_open && manager.is_some() {
-            let layer_id = egui::LayerId::new(
-                egui::Order::Foreground,
-                ui.id().with("preset_dropdown_list"),
-            );
-            let list_painter = ui.ctx().layer_painter(layer_id);
-            list_painter.rect_filled(list_rect, CornerRadius::same(th::HUD_RADIUS), th::BG_PANEL);
-
-            // Rows are opaque, so the border is painted *after* them (and the first/last
-            // row keep the rounded corners) instead of being covered by square fills.
-            let visible_rows = ((list_rect.height() / item_h).floor() as usize).max(1);
-            let last_row = visible_rows.min(self.list.len()).saturating_sub(1);
-            for (i, info) in self.list.iter().enumerate() {
-                if i >= visible_rows {
-                    break; // no full row left for this entry
-                }
-                let item_rect = Rect::from_min_size(
-                    Pos2::new(list_rect.left(), list_rect.top() + i as f32 * item_h),
-                    Vec2::new(dropdown_w, item_h),
-                );
-                let item_resp =
-                    ui.interact(item_rect, ui.id().with(("preset_item", i)), Sense::click());
-                let item_bg = if item_resp.hovered() {
-                    th::ACCENT.linear_multiply(0.15)
-                } else {
-                    th::BG_INSET
-                };
-                let item_radius = CornerRadius {
-                    nw: if i == 0 { th::HUD_RADIUS } else { 0 },
-                    ne: if i == 0 { th::HUD_RADIUS } else { 0 },
-                    sw: if i == last_row { th::HUD_RADIUS } else { 0 },
-                    se: if i == last_row { th::HUD_RADIUS } else { 0 },
-                };
-                list_painter.rect_filled(item_rect, item_radius, item_bg);
-                if item_resp.clicked() {
-                    if let Some(m) = self.manager.as_ref() {
-                        let _ = m.load_preset(&info.filename).map(|preset| {
-                            if let Some(gui) = gui_ctx {
-                                let setter = gui.param_setter();
-                                preset.apply(params, &setter);
-                            }
-                        });
-                        self.selected = Some(info.filename.clone());
-                        self.dropdown_open = false;
-                    }
-                }
-                th::paint_text_truncated(
-                    ui,
-                    &list_painter,
-                    Pos2::new(item_rect.left() + 6.0, item_rect.center().y),
-                    egui::Align2::LEFT_CENTER,
-                    dropdown_w - 12.0,
-                    egui::RichText::new(&info.name)
-                        .size(th::FONT_LABEL)
-                        .color(th::TEXT_PRIMARY),
-                );
-            }
-
-            list_painter.rect_stroke(
-                list_rect,
-                CornerRadius::same(th::HUD_RADIUS),
-                egui::Stroke::new(1.0, th::ACCENT.linear_multiply(0.45)),
-                egui::StrokeKind::Inside,
-            );
+        if !self.dropdown_open {
+            return;
         }
+        let Some(library) = self.library.as_mut() else {
+            return;
+        };
+        if let Some(index) = preset_list(ui, list_rect, library.entries()) {
+            if let (Some(preset), Some(gui)) = (library.load(index), gui_ctx) {
+                preset.apply(params, &gui.param_setter());
+            }
+            self.dropdown_open = false;
+        }
+    }
 
-        // ── Save: name input + SAVE button ───────────────────────────────────────
-        let input_w = 140.0;
-        let input_rect = Rect::from_min_size(Pos2::new(x, inner_top), Vec2::new(input_w, 24.0));
-        x += input_w + margin;
-
+    /// The name field and SAVE.
+    fn save_controls(
+        &mut self,
+        ui: &mut egui::Ui,
+        painter: &egui::Painter,
+        input_rect: Rect,
+        save_rect: Rect,
+        params: &SpectralOrgasmParams,
+    ) {
         // Paint the field background first: `TextEdit` only draws its glyphs (its default
         // frame is transparent), so a fill painted afterwards would bury the text.
         painter.rect_filled(input_rect, CornerRadius::same(th::HUD_RADIUS), th::BG_INSET);
-        let input_resp = ui.put(
+        let input = ui.put(
             input_rect,
             egui::TextEdit::singleline(&mut self.save_name)
                 .hint_text("preset name")
@@ -282,7 +273,7 @@ impl PresetBarState {
         );
         // The border goes on after the widget so it can react to focus; a stroke stays on
         // the edge and never covers the inset text.
-        let input_border = if input_resp.has_focus() {
+        let input_border = if input.has_focus() {
             th::ACCENT
         } else {
             th::NEON_BORDER
@@ -294,203 +285,504 @@ impl PresetBarState {
             egui::StrokeKind::Middle,
         );
 
-        let save_w = 52.0;
-        let save_rect = Rect::from_min_size(Pos2::new(x, inner_top), Vec2::new(save_w, 24.0));
-        x += save_w + margin;
-
-        let save_resp = ui.interact(save_rect, ui.id().with("preset_save"), Sense::click());
-        let save_hot = save_resp.hovered() && manager.is_some();
-        let save_bg = if save_hot {
-            th::ACCENT.linear_multiply(0.25)
-        } else if manager.is_some() {
-            th::ACCENT.linear_multiply(0.1)
-        } else {
-            th::BG_INSET
-        };
-        let save_border = if manager.is_some() {
-            th::ACCENT
-        } else {
-            th::TEXT_DIM
-        };
-        painter.rect_filled(save_rect, CornerRadius::same(th::HUD_RADIUS), save_bg);
-        painter.rect_stroke(
+        let clicked = button(
+            ui,
+            painter,
             save_rect,
-            CornerRadius::same(th::HUD_RADIUS),
-            egui::Stroke::new(1.0, save_border),
-            egui::StrokeKind::Middle,
+            "preset_save",
+            Face::Text("SAVE"),
+            ButtonState::enabled_if(self.library.is_some()),
+            th::ACCENT,
         );
-        th::paint_text(
-            ui,
-            &painter,
-            save_rect.center(),
-            egui::Align2::CENTER_CENTER,
-            egui::RichText::new("SAVE")
-                .size(th::FONT_BODY)
-                .strong()
-                .color(if manager.is_some() {
-                    th::TEXT_PRIMARY
-                } else {
-                    th::TEXT_DIM
-                }),
-        );
-
-        let save_triggered = save_resp.clicked()
-            || (input_resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
-        if save_triggered && manager.is_some() {
-            let name = self.save_name.trim();
-            if !name.is_empty() {
-                let preset = Preset::from_params(name.to_string(), params);
-                if let Some(m) = self.manager.as_ref() {
-                    if m.save_preset(&preset).is_ok() {
-                        self.save_name.clear();
-                        self.selected = None;
-                        if let Ok(list) = m.list_presets() {
-                            self.list = list;
-                        }
-                    }
+        // A single-line field gives up focus on Enter, so test for the loss, not the focus.
+        let entered = input.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+        let name = self.save_name.trim();
+        if (clicked || entered) && !name.is_empty() {
+            if let Some(library) = self.library.as_mut() {
+                if library.save(&Preset::from_params(name.to_string(), params)) {
+                    self.save_name.clear();
                 }
             }
         }
+    }
+}
 
-        // ── DELETE button ────────────────────────────────────────────────────────
-        let del_w = 56.0;
-        let del_rect = Rect::from_min_size(Pos2::new(x, inner_top), Vec2::new(del_w, 24.0));
+/// How a strip button looks and whether it can be clicked.
+#[derive(Clone, Copy, PartialEq)]
+enum ButtonState {
+    Ready,
+    Disabled,
+    Busy,
+}
 
-        let del_enabled = self.selected.is_some() && manager.is_some();
-        let del_resp = ui.interact(del_rect, ui.id().with("preset_delete"), Sense::click());
-        let del_hot = del_resp.hovered() && del_enabled;
-        let del_bg = if del_hot {
-            th::ACCENT.linear_multiply(0.25)
-        } else if del_enabled {
-            th::ACCENT.linear_multiply(0.1)
+impl ButtonState {
+    fn enabled_if(enabled: bool) -> Self {
+        if enabled {
+            Self::Ready
         } else {
-            th::BG_INSET
-        };
-        let del_border = if del_enabled {
-            th::NEON_BORDER
-        } else {
-            th::TEXT_DIM
-        };
-        painter.rect_filled(del_rect, CornerRadius::same(th::HUD_RADIUS), del_bg);
-        painter.rect_stroke(
-            del_rect,
-            CornerRadius::same(th::HUD_RADIUS),
-            egui::Stroke::new(1.0, del_border),
-            egui::StrokeKind::Middle,
-        );
-        th::paint_text(
-            ui,
-            &painter,
-            del_rect.center(),
-            egui::Align2::CENTER_CENTER,
-            egui::RichText::new("DELETE")
-                .size(th::FONT_BODY)
-                .strong()
-                .color(if del_enabled {
-                    th::TEXT_PRIMARY
-                } else {
-                    th::TEXT_DIM
-                }),
-        );
-
-        if del_enabled && del_resp.clicked() {
-            if let (Some(m), Some(filename)) = (self.manager.as_ref(), self.selected.as_ref()) {
-                if m.delete_preset(filename).is_ok() {
-                    self.selected = None;
-                    if let Ok(list) = m.list_presets() {
-                        self.list = list;
-                    }
-                }
-            }
+            Self::Disabled
         }
+    }
+}
 
-        // Collect the result of a background import dialog (non-blocking).
-        if let Some(rx) = self.import_pending.as_ref() {
-            match rx.try_recv() {
-                Ok(Some(path)) => {
-                    if let Some(m) = self.manager.as_ref() {
-                        if m.import_preset(&path).is_ok() {
-                            if let Ok(list) = m.list_presets() {
-                                self.list = list;
+/// What a strip button shows.
+enum Face {
+    Text(&'static str),
+    /// A folder icon, explained by a tooltip.
+    Folder,
+}
+
+/// Draw one strip button and report a click on it while it is ready. `edge` is the
+/// outline colour of a button that is not disabled.
+fn button(
+    ui: &mut egui::Ui,
+    painter: &egui::Painter,
+    rect: Rect,
+    id: &str,
+    face: Face,
+    state: ButtonState,
+    edge: Color32,
+) -> bool {
+    let response = ui.interact(rect, ui.id().with(id), Sense::click());
+    let fill = match state {
+        ButtonState::Busy => th::ACCENT.linear_multiply(0.06),
+        ButtonState::Disabled => th::BG_INSET,
+        ButtonState::Ready if response.hovered() => th::ACCENT.linear_multiply(0.25),
+        ButtonState::Ready => th::ACCENT.linear_multiply(0.1),
+    };
+    let (border, text) = if state == ButtonState::Disabled {
+        (th::TEXT_DIM, th::TEXT_DIM)
+    } else {
+        (edge, th::TEXT_PRIMARY)
+    };
+    painter.rect_filled(rect, CornerRadius::same(th::HUD_RADIUS), fill);
+    painter.rect_stroke(
+        rect,
+        CornerRadius::same(th::HUD_RADIUS),
+        egui::Stroke::new(1.0, border),
+        egui::StrokeKind::Middle,
+    );
+    let clicked = state == ButtonState::Ready && response.clicked();
+    match face {
+        Face::Text(label) => {
+            th::paint_text(
+                ui,
+                painter,
+                rect.center(),
+                egui::Align2::CENTER_CENTER,
+                egui::RichText::new(label)
+                    .size(th::FONT_BODY)
+                    .strong()
+                    .color(text),
+            );
+        }
+        Face::Folder => {
+            folder_icon(painter, rect.center(), text);
+            response.on_hover_text("Open preset folder");
+        }
+    }
+    clicked
+}
+
+/// A folder outline, 15 x 13 px: Lucide's "folder" shape (ISC licence) on its 24 px grid.
+fn folder_icon(painter: &egui::Painter, center: Pos2, color: Color32) {
+    const OUTLINE: [(f32, f32); 16] = [
+        (4.0, 20.0),
+        (2.6, 19.4),
+        (2.0, 18.0),
+        (2.0, 5.0),
+        (2.6, 3.6),
+        (4.0, 3.0),
+        (7.9, 3.0),
+        (9.6, 3.9),
+        (10.4, 5.1),
+        (12.1, 6.0),
+        (20.0, 6.0),
+        (21.4, 6.6),
+        (22.0, 8.0),
+        (22.0, 18.0),
+        (21.4, 19.4),
+        (20.0, 20.0),
+    ];
+    const SCALE: f32 = 0.75;
+    let points = OUTLINE
+        .iter()
+        .map(|&(x, y)| center + Vec2::new(x - 12.0, y - 11.5) * SCALE)
+        .collect();
+    painter.add(egui::Shape::closed_line(
+        points,
+        egui::Stroke::new(1.5, color),
+    ));
+}
+
+/// The open preset list. Returns the clicked row.
+///
+/// It lives in a foreground `Area` so its rows win hit-testing against the controls drawn
+/// after the header. Painting on a foreground layer alone is not enough.
+fn preset_list(ui: &mut egui::Ui, list_rect: Rect, entries: &[PresetEntry]) -> Option<usize> {
+    let mut clicked = None;
+    egui::Area::new(ui.id().with("preset_dropdown_list"))
+        .order(egui::Order::Foreground)
+        .movable(false)
+        .constrain(false)
+        .fade_in(false)
+        .fixed_pos(list_rect.min)
+        .show(ui.ctx(), |ui| {
+            ui.allocate_exact_size(list_rect.size(), Sense::hover());
+            let painter = ui.painter().clone();
+            painter.rect_filled(list_rect, CornerRadius::same(th::HUD_RADIUS), th::BG_PANEL);
+
+            // Rows are opaque, so the border is painted *after* them (and the first/last
+            // row keep the rounded corners) instead of being covered by square fills.
+            ui.scope_builder(egui::UiBuilder::new().max_rect(list_rect), |ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                // Edge rows are read and clicked like any other, so no fade over them.
+                ui.spacing_mut().scroll.fade.strength = 0.0;
+                egui::ScrollArea::vertical()
+                    .auto_shrink(false)
+                    .min_scrolled_height(0.0)
+                    .show_rows(ui, ITEM_H, entries.len(), |ui, rows| {
+                        for i in rows {
+                            let last = i + 1 == entries.len();
+                            if preset_row(ui, &entries[i].name, i, i == 0, last) {
+                                clicked = Some(i);
                             }
                         }
-                    }
-                    self.import_pending = None;
-                }
-                Ok(None) | Err(mpsc::TryRecvError::Disconnected) => {
-                    self.import_pending = None;
-                }
-                Err(mpsc::TryRecvError::Empty) => {}
+                    });
+            });
+            painter.rect_stroke(
+                list_rect,
+                CornerRadius::same(th::HUD_RADIUS),
+                egui::Stroke::new(1.0, th::ACCENT.linear_multiply(0.45)),
+                egui::StrokeKind::Inside,
+            );
+        });
+    clicked
+}
+
+/// One row of the preset list. Returns whether it was clicked.
+fn preset_row(ui: &mut egui::Ui, name: &str, index: usize, first: bool, last: bool) -> bool {
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(DROPDOWN_W, ITEM_H), Sense::hover());
+    let response = ui.interact(rect, ui.id().with(("preset_item", index)), Sense::click());
+    let fill = if response.hovered() {
+        th::ACCENT.linear_multiply(0.15)
+    } else {
+        th::BG_INSET
+    };
+    let top = if first { th::HUD_RADIUS } else { 0 };
+    let bottom = if last { th::HUD_RADIUS } else { 0 };
+    let radius = CornerRadius {
+        nw: top,
+        ne: top,
+        sw: bottom,
+        se: bottom,
+    };
+    ui.painter().rect_filled(rect, radius, fill);
+    let painter = ui.painter().clone();
+    th::paint_text_truncated(
+        ui,
+        &painter,
+        Pos2::new(rect.left() + 6.0, rect.center().y),
+        egui::Align2::LEFT_CENTER,
+        DROPDOWN_W - 12.0,
+        egui::RichText::new(name)
+            .size(th::FONT_LABEL)
+            .color(th::TEXT_PRIMARY),
+    );
+    response.clicked()
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::PathBuf;
+    use std::sync::mpsc;
+
+    use super::*;
+    use crate::presets::scratch_dir;
+
+    const SAVE: Pos2 = Pos2::new(360.0, 18.0);
+    const DELETE: Pos2 = Pos2::new(422.0, 18.0);
+    const NAME_FIELD: Pos2 = Pos2::new(256.0, 18.0);
+    const DROPDOWN: Pos2 = Pos2::new(90.0, 18.0);
+    const BAR_BACKGROUND: Pos2 = Pos2::new(600.0, 18.0);
+    const OUTSIDE: Pos2 = Pos2::new(600.0, 500.0);
+
+    /// Rows are 20 px tall and start at y = 32.
+    fn row(index: usize) -> Pos2 {
+        Pos2::new(40.0, 42.0 + index as f32 * 20.0)
+    }
+
+    /// The preset bar in a headless egui window, over a scratch preset directory.
+    struct Harness {
+        ctx: egui::Context,
+        params: SpectralOrgasmParams,
+        bar: PresetBarState,
+        dir: PathBuf,
+        clicked_beneath: bool,
+    }
+
+    impl Harness {
+        fn new(tag: &str, names: &[&str]) -> Self {
+            let dir = scratch_dir(tag);
+            for name in names {
+                Preset::from_params(name.to_string(), &SpectralOrgasmParams::default())
+                    .save_to_file(&dir.join(format!("{name}.json")))
+                    .unwrap();
+            }
+            Self {
+                ctx: egui::Context::default(),
+                params: SpectralOrgasmParams::default(),
+                bar: PresetBarState {
+                    library: Some(PresetLibrary::at(dir.clone())),
+                    dropdown_open: false,
+                    save_name: String::new(),
+                    window_handle: None,
+                    import: ImportDialog::default(),
+                },
+                dir,
+                clicked_beneath: false,
             }
         }
 
-        // ── IMPORT button (right-aligned) ────────────────────────────────────────
-        let import_w = 64.0;
-        let import_rect = Rect::from_min_size(
-            Pos2::new(rect.right() - margin - import_w, inner_top),
-            Vec2::new(import_w, 24.0),
-        );
-        let import_busy = self.import_pending.is_some();
-        let import_enabled = manager.is_some() && !import_busy;
-        let import_resp = ui.interact(import_rect, ui.id().with("preset_import"), Sense::click());
-        let import_hot = import_resp.hovered() && import_enabled;
-        let import_bg = if import_busy {
-            th::ACCENT.linear_multiply(0.06)
-        } else if import_hot {
-            th::ACCENT.linear_multiply(0.25)
-        } else if import_enabled {
-            th::ACCENT.linear_multiply(0.1)
-        } else {
-            th::BG_INSET
-        };
-        let import_border = if import_enabled || import_busy {
-            th::NEON_BORDER
-        } else {
-            th::TEXT_DIM
-        };
-        painter.rect_filled(import_rect, CornerRadius::same(th::HUD_RADIUS), import_bg);
-        painter.rect_stroke(
-            import_rect,
-            CornerRadius::same(th::HUD_RADIUS),
-            egui::Stroke::new(1.0, import_border),
-            egui::StrokeKind::Middle,
-        );
-        th::paint_text(
-            ui,
-            &painter,
-            import_rect.center(),
-            egui::Align2::CENTER_CENTER,
-            egui::RichText::new(if import_busy { "..." } else { "IMPORT" })
-                .size(th::FONT_BODY)
-                .strong()
-                .color(if import_enabled || import_busy {
-                    th::TEXT_PRIMARY
-                } else {
-                    th::TEXT_DIM
-                }),
-        );
+        fn selected(&self) -> Option<&str> {
+            self.bar.library.as_ref().unwrap().selected()
+        }
 
-        if import_hot
-            && import_resp.clicked()
-            && self.import_pending.is_none()
-            && self.manager.is_some()
-        {
-            let (tx, rx) = mpsc::channel();
-            self.import_pending = Some(rx);
-            let parent = self.window_handle.clone();
-            let egui_ctx = ui.ctx().clone();
-            std::thread::spawn(move || {
-                // Run the native dialog off the editor/UI thread. Opening it inside the
-                // egui frame deadlocks (the baseview message loop re-enters ui() while
-                // nice-plug-egui holds the editor mutex) and can crash the host.
-                let mut dialog = rfd::FileDialog::new().add_filter("JSON preset", &["json"]);
-                if let Some(parent) = parent.as_ref() {
-                    dialog = dialog.set_parent(parent);
-                }
-                let result = dialog.pick_file();
-                let _ = tx.send(result);
-                egui_ctx.request_repaint();
+        fn listed(&self) -> Vec<&str> {
+            let library = self.bar.library.as_ref().unwrap();
+            library.entries().iter().map(|p| p.name.as_str()).collect()
+        }
+
+        fn files(&self) -> Vec<String> {
+            let mut files: Vec<String> = fs::read_dir(&self.dir)
+                .unwrap()
+                .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+                .collect();
+            files.sort();
+            files
+        }
+
+        fn frame(&mut self, events: Vec<egui::Event>) {
+            let screen = Rect::from_min_size(Pos2::ZERO, Vec2::new(900.0, 600.0));
+            let bar_rect = Rect::from_min_size(Pos2::ZERO, Vec2::new(900.0, 36.0));
+            let input = egui::RawInput {
+                screen_rect: Some(screen),
+                events,
+                ..Default::default()
+            };
+            let mut output = self.ctx.run_ui(input, |ui| {
+                self.bar.show(ui, bar_rect, &self.params, None);
+                // Stands in for the controls drawn after the header.
+                let id = ui.id().with("beneath");
+                self.clicked_beneath |= ui
+                    .interact(screen.with_min_y(40.0), id, Sense::click_and_drag())
+                    .clicked();
             });
+            // Nothing is rendered; egui requires the textures to be dealt with.
+            output.textures_delta.clear();
+        }
+
+        fn click(&mut self, pos: Pos2) {
+            let button = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::default(),
+            };
+            self.frame(vec![egui::Event::PointerMoved(pos)]);
+            self.frame(vec![egui::Event::PointerMoved(pos)]);
+            self.frame(vec![button(true)]);
+            self.frame(vec![button(false)]);
+            self.frame(Vec::new());
+        }
+
+        fn press_enter(&mut self) {
+            self.frame(vec![egui::Event::Key {
+                key: egui::Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::default(),
+            }]);
+        }
+    }
+
+    impl Drop for Harness {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    /// The open list hangs over the band cards, which are drawn after the header.
+    #[test]
+    fn a_list_row_wins_over_the_controls_beneath_it() {
+        let mut h = Harness::new("bar_rows", &["A", "B", "C"]);
+        h.click(DROPDOWN);
+        h.click(row(2));
+        assert!(
+            !h.clicked_beneath,
+            "the control under the list took the click"
+        );
+        assert_eq!(h.selected(), Some("C.json"));
+        assert!(!h.bar.dropdown_open);
+    }
+
+    #[test]
+    fn the_wheel_reaches_presets_below_the_window() {
+        let mut h = sixty_presets("bar_scroll");
+        h.click(DROPDOWN);
+        h.frame(vec![egui::Event::PointerMoved(row(3))]);
+        h.frame(vec![egui::Event::MouseWheel {
+            unit: egui::MouseWheelUnit::Point,
+            delta: Vec2::new(0.0, -5000.0),
+            phase: egui::TouchPhase::Move,
+            modifiers: egui::Modifiers::default(),
+        }]);
+        for _ in 0..60 {
+            h.frame(Vec::new());
+        }
+        // The 600 px window holds 28 whole rows, so the last one is now the 60th preset.
+        h.click(row(27));
+        assert_eq!(h.selected(), Some("P59.json"));
+        assert!(!h.clicked_beneath);
+        assert!(!h.bar.dropdown_open);
+    }
+    fn sixty_presets(tag: &str) -> Harness {
+        let names: Vec<String> = (0..60).map(|i| format!("P{i:02}")).collect();
+        let names: Vec<&str> = names.iter().map(String::as_str).collect();
+        Harness::new(tag, &names)
+    }
+
+    #[test]
+    fn pressing_the_scrollbar_scrolls_and_keeps_the_list_open() {
+        let mut h = sixty_presets("bar_scrollbar");
+        h.click(DROPDOWN);
+        // The bottom of the track, just inside the list's right edge.
+        h.click(Pos2::new(174.0, 586.0));
+        for _ in 0..60 {
+            h.frame(Vec::new());
+        }
+        assert!(h.bar.dropdown_open, "the press closed the list");
+        h.click(row(27));
+        assert_eq!(h.selected(), Some("P59.json"));
+    }
+
+    #[test]
+    fn a_short_list_blocks_nothing_below_it() {
+        let mut h = Harness::new("bar_short", &["A"]);
+        h.click(DROPDOWN);
+        h.click(row(1));
+        assert!(h.clicked_beneath);
+    }
+
+    #[test]
+    fn a_failed_load_still_selects_the_row() {
+        let mut h = Harness::new("bar_failed_load", &["A", "B"]);
+        fs::remove_file(h.dir.join("B.json")).unwrap();
+        h.click(DROPDOWN);
+        h.click(row(1));
+        assert_eq!(h.selected(), Some("B.json"));
+        assert!(!h.bar.dropdown_open);
+    }
+
+    #[test]
+    fn save_writes_the_trimmed_name_and_resets_the_strip() {
+        let mut h = Harness::new("bar_save", &["A"]);
+        h.click(DROPDOWN);
+        h.click(row(0));
+        h.bar.save_name = "  Mine  ".to_string();
+        h.click(SAVE);
+        assert_eq!(h.files(), ["A.json", "Mine.json"]);
+        assert_eq!(h.listed(), ["A", "Mine"]);
+        assert_eq!(h.bar.save_name, "");
+        assert_eq!(h.selected(), None);
+    }
+
+    #[test]
+    fn a_blank_name_saves_nothing() {
+        let mut h = Harness::new("bar_blank", &["A"]);
+        h.bar.save_name = "   ".to_string();
+        h.click(SAVE);
+        assert_eq!(h.files(), ["A.json"]);
+        assert_eq!(h.bar.save_name, "   ");
+    }
+
+    #[test]
+    fn enter_in_the_name_field_saves() {
+        let mut h = Harness::new("bar_enter", &[]);
+        h.click(NAME_FIELD);
+        h.frame(vec![egui::Event::Text("Typed".to_string())]);
+        assert_eq!(h.bar.save_name, "Typed", "the field has the focus");
+        h.press_enter();
+        assert_eq!(h.files(), ["Typed.json"]);
+        assert_eq!(h.bar.save_name, "");
+    }
+
+    #[test]
+    fn delete_removes_only_the_selected_preset() {
+        let mut h = Harness::new("bar_delete", &["A", "B"]);
+        h.click(DELETE);
+        assert_eq!(h.files(), ["A.json", "B.json"], "nothing is selected yet");
+        h.click(DROPDOWN);
+        h.click(row(0));
+        h.click(DELETE);
+        assert_eq!(h.files(), ["B.json"]);
+        assert_eq!(h.listed(), ["B"]);
+        assert_eq!(h.selected(), None);
+    }
+
+    #[test]
+    fn an_import_result_is_applied_once_it_arrives() {
+        let mut h = Harness::new("bar_import", &["A"]);
+        let downloads = scratch_dir("bar_downloads");
+        let source = downloads.join("B.json");
+        Preset::from_params("B".to_string(), &h.params)
+            .save_to_file(&source)
+            .unwrap();
+
+        let (tx, rx) = mpsc::channel();
+        h.bar.import.pending = Some(rx);
+        h.frame(Vec::new());
+        assert!(h.bar.import.is_open(), "no result yet");
+        tx.send(Some(source)).unwrap();
+        h.frame(Vec::new());
+        assert!(!h.bar.import.is_open());
+        assert_eq!(h.listed(), ["A", "B"]);
+        assert_eq!(h.selected(), None, "importing does not load");
+        let _ = fs::remove_dir_all(&downloads);
+    }
+
+    #[test]
+    fn a_cancelled_or_lost_import_is_forgotten() {
+        let mut h = Harness::new("bar_cancel", &["A"]);
+        let (tx, rx) = mpsc::channel();
+        h.bar.import.pending = Some(rx);
+        tx.send(None).unwrap();
+        h.frame(Vec::new());
+        assert!(!h.bar.import.is_open());
+
+        let (tx, rx) = mpsc::channel::<Option<PathBuf>>();
+        h.bar.import.pending = Some(rx);
+        drop(tx);
+        h.frame(Vec::new());
+        assert!(!h.bar.import.is_open());
+
+        let (_tx, rx) = mpsc::channel();
+        h.bar.import.pending = Some(rx);
+        h.bar.on_editor_closed();
+        assert!(!h.bar.import.is_open());
+        assert_eq!(h.files(), ["A.json"]);
+    }
+
+    #[test]
+    fn a_press_elsewhere_closes_the_list() {
+        let mut h = Harness::new("bar_close", &["A"]);
+        for elsewhere in [OUTSIDE, BAR_BACKGROUND, DROPDOWN] {
+            h.click(DROPDOWN);
+            assert!(h.bar.dropdown_open);
+            h.click(elsewhere);
+            assert!(!h.bar.dropdown_open, "{elsewhere:?}");
         }
     }
 }

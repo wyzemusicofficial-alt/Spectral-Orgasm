@@ -5,10 +5,10 @@
 //! processing while mutating parameters and toggling modes. Any allocation on the test
 //! thread during that window is a failure.
 //!
-//! Coverage limit: this exercises `SpectralProcessor` directly. It does not construct a
-//! host `Buffer` or `ProcessContext`, so it does not cover the wrapper code in
-//! `SpectralOrgasm::process()` (sample iteration, buffer mutation, rtrb push). Those are
-//! documented in `MANUAL_TESTS.md` / the final report.
+//! Most tests here exercise `SpectralProcessor` directly.
+//! `plugin_process_is_allocation_free` also covers the wrapper code in
+//! `SpectralOrgasm::process()` (parameter reads, latency report, sample iteration, rtrb
+//! push), using a stand-in host; it does not cover the CLAP/VST3 wrappers themselves.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -16,6 +16,11 @@ use std::cell::Cell;
 use spectral_orgasm::dsp::chain::{
     BandValues, ClipParams, CombParams, ProcessingValues, SpectralProcessor,
 };
+
+#[path = "common/plugin_host.rs"]
+mod plugin_host;
+
+use plugin_host::HostedPlugin;
 
 struct TrackingAllocator;
 
@@ -64,6 +69,7 @@ fn base_values() -> ProcessingValues {
         fast_release_mult: 1.0,
         slow_attack_mult: 4.0,
         slow_release_mult: 4.0,
+        pump: 0.0,
         comb: CombParams {
             delay_ms,
             feedback: 0.5,
@@ -84,6 +90,7 @@ fn base_values() -> ProcessingValues {
         env_curve: 0.0,
         stereo_mode: 0,
         stereo_link: 0.0,
+        oversample: 0,
         web_mode: false,
         delta: false,
         safety_clip: false,
@@ -310,6 +317,70 @@ fn dsp_rapid_reversals_mute_sweeps_and_compensation_are_allocation_free() {
 }
 
 #[test]
+fn oversample_factor_switch_is_allocation_free() {
+    let mut processor = SpectralProcessor::new(48_000.0);
+    let mut values = base_values();
+    values.bands[0].attack = 9.0;
+    values.bands[1].sustain = -6.0;
+    values.bands[2].attack = 3.0;
+    values.web_mode = true;
+
+    // Warm every factor, including the invalid fallback value, before tracking.
+    for factor in [0_u8, 1, 2, 3] {
+        values.oversample = factor;
+        values.stereo_mode = factor % 3;
+        values.safety_clip = factor % 2 == 1;
+        processor.prepare_block(&values);
+        for i in 0..256 {
+            let x = (i as f32 * 0.03).sin() * 0.25;
+            let _ = processor.process_stereo_sample(x, x * 0.6, &values);
+            let _ = processor.process_mono_sample(x, &values);
+        }
+    }
+
+    ALLOCS.with(|count| count.set(0));
+    TRACKING.with(|tracking| tracking.set(true));
+
+    for step in 0..4096usize {
+        if step % 32 == 0 {
+            let phase = step / 32;
+            values.oversample = (phase % 4) as u8; // 0, 1, 2 and invalid 3
+            values.stereo_mode = ((phase / 4) % 4) as u8;
+            values.stereo_link = match (phase / 8) % 5 {
+                0 => 0.0,
+                1 => 0.25,
+                2 => 0.5,
+                3 => 0.75,
+                _ => 1.0,
+            };
+            values.web_mode = (phase / 3) % 2 == 0;
+            values.delta = (phase / 5) % 2 == 0;
+            values.safety_clip = (phase / 7) % 2 == 0;
+            values.low_freq = if (phase / 2) % 2 == 0 { 120.0 } else { 300.0 };
+            values.high_freq = if (phase / 6) % 2 == 0 {
+                2_500.0
+            } else {
+                8_000.0
+            };
+            processor.prepare_block(&values);
+        }
+        let x = (step as f32 * 0.013).sin() * 0.2;
+        if step % 5 == 0 {
+            let _ = processor.process_mono_sample(x, &values);
+        } else {
+            let _ = processor.process_stereo_sample(x, x * 0.4, &values);
+        }
+    }
+
+    TRACKING.with(|tracking| tracking.set(false));
+    let allocations = ALLOCS.with(Cell::get);
+    assert_eq!(
+        allocations, 0,
+        "oversample factor switch allocated {allocations} time(s)"
+    );
+}
+
+#[test]
 fn stereo_mode_and_link_sweep_is_allocation_free() {
     let mut processor = SpectralProcessor::new(48_000.0);
     let mut values = base_values();
@@ -359,5 +430,44 @@ fn stereo_mode_and_link_sweep_is_allocation_free() {
     assert_eq!(
         allocations, 0,
         "stereo mode/link sweep allocated {allocations} time(s)"
+    );
+}
+
+#[test]
+fn plugin_process_is_allocation_free() {
+    // No warm-up: everything from the first `process()` call after `activate` is counted.
+    let mut plugin = HostedPlugin::new(48_000.0, 2);
+    plugin.set("web_mode", 1.0);
+    plugin.set("low_attack", 9.0);
+    let mut left = [0.0_f32; 64];
+    let mut right = [0.0_f32; 64];
+
+    ALLOCS.with(|count| count.set(0));
+    for block in 0..256usize {
+        // Changes happen between calls, outside the counted window.
+        if block % 16 == 0 {
+            let phase = (block / 16) as f32;
+            plugin.set("oversample", phase % 3.0);
+            plugin.set("stereo_mode", phase % 3.0);
+            plugin.set("web_mode", phase % 2.0);
+            plugin.set("safety_clip", (phase / 2.0).floor() % 2.0);
+            plugin.set("mid_solo", (phase / 4.0).floor() % 2.0);
+            plugin.set("low_freq", 120.0 + 20.0 * phase);
+        }
+        for i in 0..64 {
+            left[i] = ((block * 64 + i) as f32 * 0.03).sin() * 0.4;
+            right[i] = left[i] * 0.6;
+        }
+        plugin.process_bracketed(
+            &mut [&mut left[..], &mut right[..]],
+            || TRACKING.with(|tracking| tracking.set(true)),
+            || TRACKING.with(|tracking| tracking.set(false)),
+        );
+    }
+
+    let allocations = ALLOCS.with(Cell::get);
+    assert_eq!(
+        allocations, 0,
+        "SpectralOrgasm::process() allocated {allocations} time(s)"
     );
 }

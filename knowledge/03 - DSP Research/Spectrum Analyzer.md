@@ -46,7 +46,7 @@ recomputes with the newest data (≈60 Hz — `request_repaint_after(16 ms)` in 
 
 ## Rendering (verified, `gui/analyzer.rs`)
 
-- Plot panel: total height 330 px (`PANEL_H`), graph gutters 10 px sides, reserved
+- Plot panel: total height 296 px (`PANEL_H`), graph gutters 10 px sides, reserved
   right gutter 36 px (dB scale), bottom 16 px (freq scale).
 - Axes: frequency **log scale 20 Hz–20 kHz**; dB linear −60…+6. Grid lines at
   6/0/−12/−24/−36/−48/−60 dB and 50/100/200/500/1k/2k/5k/10k Hz; labels at 20/100/1k/10k.

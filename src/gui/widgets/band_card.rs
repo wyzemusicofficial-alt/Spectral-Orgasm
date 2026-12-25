@@ -4,10 +4,10 @@
 
 use egui::{CornerRadius, Id, Pos2, Rect, Ui, Vec2};
 use nice_plug::context::gui::ParamSetter;
-use nice_plug::prelude::{BoolParam, FloatParam};
 
 use super::super::theme as th;
 use super::{format_param_value, knob, mini_toggle, value_pill, KNOB_PILL_W, KNOB_SIZE, PILL_H};
+use crate::params::BandParams;
 
 // ── Band card ─────────────────────────────────────────────────────────────────
 
@@ -18,17 +18,14 @@ pub const BAND_CARD_H: f32 = 168.0;
 ///
 /// `subtitle` is the band's crossover range and updates live as the user drags the
 /// crossover handles in the analyzer above.
-#[allow(clippy::too_many_arguments)]
 pub fn band_card(
     ui: &Ui,
     rect: Rect,
     id: Id,
     theme: &th::BandTheme,
     subtitle: &str,
-    solo: &BoolParam,
-    bypass: &BoolParam,
+    band: BandParams<'_>,
     setter: &ParamSetter,
-    knobs: [(&str, &FloatParam); 3],
 ) {
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, CornerRadius::same(th::HUD_RADIUS), theme.card_bg);
@@ -89,7 +86,7 @@ pub fn band_card(
         solo_rect,
         id.with("solo"),
         "S",
-        solo,
+        band.solo,
         setter,
         theme.accent,
         "Solo this band (non-exclusive)",
@@ -99,7 +96,7 @@ pub fn band_card(
         bypass_rect,
         id.with("bypass"),
         "B",
-        bypass,
+        band.bypass,
         setter,
         theme.accent,
         "Bypass shaping: hear this band raw at unity gain",
@@ -110,7 +107,12 @@ pub fn band_card(
     let col_w = (rect.width() - margin * 2.0) / 3.0;
     let knobs_top = rect.top() + 46.0;
 
-    for (i, (label, param)) in knobs.iter().enumerate() {
+    let knobs = [
+        ("Attack", band.attack),
+        ("Sustain", band.sustain),
+        ("Pump", band.pump),
+    ];
+    for (i, (label, param)) in knobs.into_iter().enumerate() {
         let col_cx = rect.left() + margin + col_w * (i as f32 + 0.5);
 
         th::paint_text(
@@ -118,7 +120,7 @@ pub fn band_card(
             &painter,
             Pos2::new(col_cx, knobs_top + 5.0),
             egui::Align2::CENTER_CENTER,
-            egui::RichText::new(*label)
+            egui::RichText::new(label)
                 .size(th::FONT_LABEL)
                 .color(th::TEXT_MUTED),
         );

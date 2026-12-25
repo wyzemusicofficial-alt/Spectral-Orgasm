@@ -9,7 +9,7 @@ sources: [src/params.rs, src/lib.rs, src/presets/, src/dsp/chain.rs, src/dsp/ban
 # Parameter Architecture
 
 All host parameters of `SpectralOrgasmParams` (`src/params.rs`, `#[derive(Params)]`),
-as verified 2026-12-22. **57 parameters total: 44 `FloatParam` + 11 `BoolParam` +
+as verified 2026-12-22. **60 parameters total: 47 `FloatParam` + 11 `BoolParam` +
 2 `IntParam`.**
 
 Conventions (verified):
@@ -43,6 +43,11 @@ Conventions (verified):
 | `mid_attack` / `mid_sustain` / `mid_gain` | Mid Attack / Sustain / Gain | 0.0 |
 | `high_attack` / `high_sustain` / `high_gain` | High Attack / Sustain / Gain | 0.0 |
 
+## Per-band Pump (3 float) - 0-100 %, default 0 (see ADR-0022)
+
+`low_pump`, `mid_pump`, `high_pump`. Dips the level just after a transient; 0 % is bit-identical
+to no Pump. No smoother; read once per block.
+
 ## Envelope base times (2 float)
 
 | ID | Default | Range | Smoothing | Unit |
@@ -54,7 +59,7 @@ Conventions (verified):
 
 Multiply the base times per band (`ChannelProcessor::apply_block` →
 `BandState::apply_block` in `src/dsp/band.rs`; the last input per band is grouped into
-`BandValues` in `src/lib.rs`).
+`BandValues` in `src/snapshot.rs`).
 Defaults: `*_fast_attack_mult` 1.0, `*_fast_release_mult` 1.0,
 `*_slow_attack_mult` 4.0, `*_slow_release_mult` 4.0 for each of
 `low_`, `mid_`, `high_`.
@@ -97,7 +102,7 @@ large products.
 (shared mid detection, audio stays L/R) or mid/side (M/S encode into the two channel
 processors, decode before the finalizer). `stereo_link` blends own and mid envelopes in
 linked mode only (`env = (1 - link) * own + link * mid`); it has no effect in independent or
-mid/side. Both are snapshotted once per block; `src/lib.rs` clamps the mode to `0..=2`
+mid/side. Both are snapshotted once per block; `src/snapshot.rs` clamps the mode to `0..=2`
 before converting to the `u8` DSP contract and divides `stereo_link` by 100 into `0..=1`
 (the DSP also sanitizes unknown modes to 0 and non-finite/out-of-range links). Exposed in
 the **ADVANCED** accordion row 3 as a `STEREO DETECTION` segmented selector plus a `Link`
@@ -186,12 +191,12 @@ as **S / B chips** in each band-card header (`src/gui/widgets/toggles.rs::mini_t
 
 The three dB fields use `clip_db_param` (`value_formatter(1)`), matching host text
 round-trip. With `clip_soft` off, or `clip_knee == 0`, the stage is the original hard
-`clamp(-1, 1)` at defaults. `src/lib.rs` converts the dB values to a `ClipParams`
+`clamp(-1, 1)` at defaults. `src/snapshot.rs` converts the dB values to a `ClipParams`
 snapshot once per block ([[ADR-0013 Soft Clip Limiter Stage]]).
 
-## Consumption rules (verified in `src/lib.rs` / `src/dsp/chain.rs`)
+## Consumption rules (verified in `src/snapshot.rs` / `src/dsp/chain.rs`)
 
-- `process()` rebuilds the whole `ProcessingValues` snapshot **every block** from atomic
+- `process()` calls `snapshot::read`, which rebuilds the whole `ProcessingValues` snapshot **every block** from atomic
   reads — no parameter is read per-sample from the atomics. The per-band parameters
   (attack/sustain/gain, four envelope multipliers, comb delay/feedback/mix) are grouped
   into `bands: [BandValues; 3]` (`src/dsp/band.rs`).
@@ -219,9 +224,16 @@ snapshot once per block ([[ADR-0013 Soft Clip Limiter Stage]]).
   `ParamSetter::begin_set_parameter` / `set_parameter` / `end_set_parameter`
   (host stays in the loop for automation/undo) — see [[Theme and Widgets]].
 
+## Per-band grouping
+
+The declarations stay flat. `SpectralOrgasmParams::bands()` returns borrowed `BandParams` for
+low, mid and high; `snapshot::read`, the band cards, ENVELOPE SHAPING and WEB MODE CONTROLS all
+use it, so a new per-band parameter is added to that one list
+([[ADR-0021 Band Parameter View]]).
+
 ## Preset serialization
 
-Every one of the 57 IDs is written into JSON presets (`Preset::from_params`) and applied
+Preset code walks the parameter list, so every one of the 60 IDs is written into JSON presets (`Preset::from_params`) and applied
 back by ID (`Preset::apply`). `stereo_mode` and `oversample` are stored as JSON integers
 (`ParamValue::Int`) and `stereo_link` as a float (integer-coded floats are also accepted).
 Under P1 (2026-12-18), `apply` first restores every declared factory default and then

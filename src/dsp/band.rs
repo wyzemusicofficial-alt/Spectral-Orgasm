@@ -27,6 +27,8 @@ pub struct BandValues {
     pub attack: f32,
     pub sustain: f32,
     pub gain: f32,
+    /// Dip just after a transient, 0.0 (off) to 1.0.
+    pub pump: f32,
     pub fast_attack_mult: f32,
     pub fast_release_mult: f32,
     pub slow_attack_mult: f32,
@@ -70,6 +72,12 @@ impl BandState {
         self.comb.update_sample_rate(sr);
     }
 
+    /// Grow the comb delay line for the highest internal rate this activation
+    /// may use. Allocation happens here (activation), never in `process`.
+    pub fn ensure_comb_capacity(&mut self, max_sample_rate: f32) -> bool {
+        self.comb.ensure_capacity_for_rate(max_sample_rate)
+    }
+
     /// Push fresh envelope times and comb settings for the coming block.
     /// The multiplication order matches the legacy per-band code so output stays
     /// bit-identical at the default global scales / curve.
@@ -94,6 +102,7 @@ impl BandState {
         );
         self.trans.set_envelope_times(fa, fr, sa, sr);
         self.trans.set_curve(env_curve);
+        self.trans.set_pump(values.pump);
         self.comb.set_delay_ms(values.comb.delay_ms);
         self.comb.set_feedback(values.comb.feedback);
         self.comb.set_mix(values.comb.mix);

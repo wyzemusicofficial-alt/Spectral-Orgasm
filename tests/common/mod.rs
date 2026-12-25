@@ -25,6 +25,7 @@ pub fn base_values() -> ProcessingValues {
         fast_release_mult: 1.0,
         slow_attack_mult: 4.0,
         slow_release_mult: 4.0,
+        pump: 0.0,
         comb: CombParams {
             delay_ms,
             feedback: 0.5,
@@ -45,6 +46,7 @@ pub fn base_values() -> ProcessingValues {
         env_curve: 0.0,
         stereo_mode: 0,
         stereo_link: 0.0,
+        oversample: 0,
         web_mode: false,
         delta: false,
         safety_clip: false,

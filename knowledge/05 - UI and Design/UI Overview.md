@@ -20,8 +20,7 @@ and [[GUI Architecture]] for host integration.
   (`ResizeHint::resizable().with_min_logical_size(MIN_WINDOW_SIZE)`), tiled
   title "Spectral Orgasm".
 - The page is always 1180 × 820 points inside a **vertical `ScrollArea`**. Window size changes
-  the scale, not the layout. Open accordions scroll; at the default size the closed page
-  already overflows slightly (tech-debt #15).
+  the scale, not the layout. Open accordions scroll; the closed page fits the default size.
 - Repaint throttled to 16 ms (≈60 Hz) while open; background is a `BG_TOP`→`BG_BOTTOM`
   vertical gradient plus faint procedural `scanlines`.
 
@@ -53,10 +52,10 @@ and [[GUI Architecture]] for host integration.
 1.  header           — one 48 px row: "SPECTRAL ORGASM" wordmark (clickable → GUI-scale
                        menu, with ▾), subtitle "3-Band Transient Shaper • by J-HYE", and
                        the preset strip sharing the same row
-2.  band_cards       - LOW | MID | HIGH cards, 3 knobs each (Attack / Sustain / Gain)
+2.  band_cards       - LOW | MID | HIGH cards, 3 knobs each (Attack / Sustain / Pump)
                        + live crossover-range subtitle ("20 - 200 Hz" etc.)
                        + compact S / B chips in the card header (solo / bypass)
-3.  analyzer         — 330 px panel: live spectrum + LR4 curves + draggable crossover
+3.  analyzer         — 296 px panel: live spectrum + LR4 curves + draggable crossover
                        handles + band readouts in header row
 4.  rack (116 px)    — 3 columns: ENVELOPE (Attack/Release) | OUTPUT (In/Out/Mix)
                        | MODES (WEB toggle, Δ toggle + explanatory captions)
@@ -104,9 +103,8 @@ painter clip cannot halve the border.
 - `ScaleMenuState` (`gui/scale_menu.rs`): `open` — title/scale menu visibility;
   `default_scale` mirrors the value in `ui.json` so the menu can show "Already the
   default".
-- `PresetBarState` (`gui/preset_bar.rs`): manager, cached preset list, dropdown open
-  flag, selected filename, save-name text, editor window handle and pending import
-  receiver; handle + pending import are cleared when the editor closes.
+- `PresetBarState` (`gui/preset_bar.rs`): the `PresetLibrary`, dropdown open flag, save-name
+  text, editor window handle and the `ImportDialog` ([[Preset System]]).
 - `dragging_crossover: Option<Low|High>` — set on drag start near a handle, cleared on
   release; parameter gestures wrapped in `setter.begin/end_set_parameter`.
 - `gui_ctx: Option<GuiContext>` — `Some` only while the editor is open; widgets no-op

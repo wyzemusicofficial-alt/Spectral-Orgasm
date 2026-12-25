@@ -26,7 +26,7 @@ author Wyz3Music.
 - [[Codebase Architecture]] — modules, ownership, data flow of the Rust crate
 - [[Audio Signal Flow]] — sample-by-sample processing chain
 - [[Threading and Real-Time Safety]] — RT rules, locks, cross-thread channels
-- [[Parameter Architecture]] - all 57 parameters, ranges, defaults, smoothing
+- [[Parameter Architecture]] - all 60 parameters, ranges, defaults, smoothing
 - [[GUI Architecture]] — editor structure and lifecycle
 - [[Dependencies and Compatibility]] — crate versions and compatibility constraints
 

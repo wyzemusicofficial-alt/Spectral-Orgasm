@@ -18,6 +18,7 @@ fn base_values() -> ProcessingValues {
         fast_release_mult: 1.0,
         slow_attack_mult: 4.0,
         slow_release_mult: 4.0,
+        pump: 0.0,
         comb: CombParams {
             delay_ms,
             feedback: 0.5,
@@ -38,6 +39,7 @@ fn base_values() -> ProcessingValues {
         env_curve: 0.0,
         stereo_mode: 0,
         stereo_link: 0.0,
+        oversample: 0,
         web_mode: false,
         delta: false,
         safety_clip: false,
@@ -78,42 +80,45 @@ fn hostile_inputs_are_finite_and_clamped_stereo() {
 
     for (mix_index, mix) in [0.0_f32, 0.5, 1.0].into_iter().enumerate() {
         for (stereo_mode, stereo_link) in [(0_u8, 0.0_f32), (1, 1.0), (2, 0.0)] {
-            for soft in [false, true] {
-                for (mode_index, (web, delta, safety, dc)) in [
-                    (false, false, false, false),
-                    (true, false, false, false),
-                    (false, true, false, false),
-                    (false, false, true, false),
-                    (false, false, false, true),
-                    (true, true, true, true),
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    let mut values = base_values();
-                    values.mix = mix;
-                    values.stereo_mode = stereo_mode;
-                    values.stereo_link = stereo_link;
-                    values.web_mode = web;
-                    values.delta = delta;
-                    values.safety_clip = safety || soft;
-                    values.dc_blocker = dc;
-                    values.clip = if soft {
-                        ClipParams::from_db(true, -6.0, 6.0, -1.0)
-                    } else {
-                        ClipParams::default()
-                    };
-                    processor.prepare_block(&values);
+            for oversample in [0_u8, 1, 2] {
+                for soft in [false, true] {
+                    for (mode_index, (web, delta, safety, dc)) in [
+                        (false, false, false, false),
+                        (true, false, false, false),
+                        (false, true, false, false),
+                        (false, false, true, false),
+                        (false, false, false, true),
+                        (true, true, true, true),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        let mut values = base_values();
+                        values.mix = mix;
+                        values.stereo_mode = stereo_mode;
+                        values.stereo_link = stereo_link;
+                        values.oversample = oversample;
+                        values.web_mode = web;
+                        values.delta = delta;
+                        values.safety_clip = safety || soft;
+                        values.dc_blocker = dc;
+                        values.clip = if soft {
+                            ClipParams::from_db(true, -6.0, 6.0, -1.0)
+                        } else {
+                            ClipParams::default()
+                        };
+                        processor.prepare_block(&values);
 
-                    for (index, input) in inputs.iter().copied().enumerate() {
-                        let label = format!(
-                        "stereo mix={mix_index} soft={soft} stereo={stereo_mode}/{stereo_link} mode={mode_index} input={index} value={input}"
+                        for (index, input) in inputs.iter().copied().enumerate() {
+                            let label = format!(
+                        "stereo mix={mix_index} oversample={oversample} soft={soft} stereo={stereo_mode}/{stereo_link} mode={mode_index} input={index} value={input}"
                     );
-                        for _ in 0..32 {
-                            let (left, right) =
-                                processor.process_stereo_sample(input, input * 0.7, &values);
-                            assert_sane(&format!("{label} L"), left);
-                            assert_sane(&format!("{label} R"), right);
+                            for _ in 0..32 {
+                                let (left, right) =
+                                    processor.process_stereo_sample(input, input * 0.7, &values);
+                                assert_sane(&format!("{label} L"), left);
+                                assert_sane(&format!("{label} R"), right);
+                            }
                         }
                     }
                 }
@@ -129,38 +134,41 @@ fn hostile_inputs_are_finite_and_clamped_mono() {
     let inputs = hostile_inputs();
 
     for (stereo_mode, stereo_link) in [(0_u8, 0.0_f32), (1, 1.0), (2, 0.0)] {
-        for soft in [false, true] {
-            for (web, delta, safety, dc) in [
-                (false, false, false, false),
-                (true, false, false, false),
-                (false, true, false, false),
-                (false, false, true, false),
-                (false, false, false, true),
-                (true, true, true, true),
-            ] {
-                let mut values = base_values();
-                values.stereo_mode = stereo_mode;
-                values.stereo_link = stereo_link;
-                values.web_mode = web;
-                values.delta = delta;
-                values.safety_clip = safety || soft;
-                values.dc_blocker = dc;
-                values.clip = if soft {
-                    ClipParams::from_db(true, -6.0, 6.0, -1.0)
-                } else {
-                    ClipParams::default()
-                };
-                processor.prepare_block(&values);
+        for oversample in [0_u8, 1, 2] {
+            for soft in [false, true] {
+                for (web, delta, safety, dc) in [
+                    (false, false, false, false),
+                    (true, false, false, false),
+                    (false, true, false, false),
+                    (false, false, true, false),
+                    (false, false, false, true),
+                    (true, true, true, true),
+                ] {
+                    let mut values = base_values();
+                    values.stereo_mode = stereo_mode;
+                    values.stereo_link = stereo_link;
+                    values.oversample = oversample;
+                    values.web_mode = web;
+                    values.delta = delta;
+                    values.safety_clip = safety || soft;
+                    values.dc_blocker = dc;
+                    values.clip = if soft {
+                        ClipParams::from_db(true, -6.0, 6.0, -1.0)
+                    } else {
+                        ClipParams::default()
+                    };
+                    processor.prepare_block(&values);
 
-                for (index, input) in inputs.iter().copied().enumerate() {
-                    for _ in 0..32 {
-                        let output = processor.process_mono_sample(input, &values);
-                        assert_sane(
+                    for (index, input) in inputs.iter().copied().enumerate() {
+                        for _ in 0..32 {
+                            let output = processor.process_mono_sample(input, &values);
+                            assert_sane(
                             &format!(
-                                "mono stereo={stereo_mode}/{stereo_link} soft={soft} web={web} delta={delta} safety={safety} dc={dc} input={index} value={input}"
+                                "mono oversample={oversample} stereo={stereo_mode}/{stereo_link} soft={soft} web={web} delta={delta} safety={safety} dc={dc} input={index} value={input}"
                             ),
                             output,
                         );
+                        }
                     }
                 }
             }

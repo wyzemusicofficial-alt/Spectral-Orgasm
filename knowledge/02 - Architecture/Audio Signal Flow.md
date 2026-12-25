@@ -13,7 +13,7 @@ Entry point: `SpectralOrgasm::process()` in `src/lib.rs`.
 
 ## Block level (once per `process()` call)
 
-1. **Parameter snapshot** - all 57 params are read (atomics via `FloatParam::value()` /
+1. **Block snapshot** (`snapshot::read` in `src/snapshot.rs`) - all 60 params are read (atomics via `FloatParam::value()` /
    `BoolParam::value()` / `IntParam::value()`) and converted into one `ProcessingValues`
    **`Copy` struct**: dB values → linear gains (`10^(dB/20)`), percentages → 0..1, and
    each band's Attack, Sustain, linear gain, four envelope multipliers and comb settings are

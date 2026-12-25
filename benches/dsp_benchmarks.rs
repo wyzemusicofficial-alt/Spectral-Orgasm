@@ -122,6 +122,7 @@ fn bench_values(web_mode: bool) -> ProcessingValues {
         fast_release_mult: 1.0,
         slow_attack_mult: 4.0,
         slow_release_mult: 4.0,
+        pump: 0.0,
         comb: CombParams {
             delay_ms,
             feedback: 0.5,
@@ -142,6 +143,7 @@ fn bench_values(web_mode: bool) -> ProcessingValues {
         env_curve: 0.0,
         stereo_mode: 0,
         stereo_link: 0.0,
+        oversample: 0,
         web_mode,
         delta: false,
         safety_clip: false,
@@ -182,7 +184,7 @@ fn benchmark_full_process(c: &mut Criterion) {
 /// toggling including the one-time comb buffer clear (D2). The measured path is
 /// the full per-sample `SpectralProcessor` stereo chain as in `benchmark_full_process`.
 fn benchmark_corrected_paths(c: &mut Criterion) {
-    let variants: [(&str, ProcessingValues); 7] = [
+    let variants: [(&str, ProcessingValues); 9] = [
         ("full_process_stereo_sample_mix50", {
             let mut vals = bench_values(false);
             vals.mix = 0.5;
@@ -219,6 +221,16 @@ fn benchmark_corrected_paths(c: &mut Criterion) {
         ("full_process_stereo_sample_mid_side", {
             let mut vals = bench_values(false);
             vals.stereo_mode = 2;
+            vals
+        }),
+        ("full_process_stereo_sample_oversample_2x", {
+            let mut vals = bench_values(false);
+            vals.oversample = 1;
+            vals
+        }),
+        ("full_process_stereo_sample_oversample_4x", {
+            let mut vals = bench_values(false);
+            vals.oversample = 2;
             vals
         }),
     ];
