@@ -63,7 +63,7 @@ cargo xtask bundle --debug
 cargo xtask bundle --profiling
 ```
 
-See [docs/build-and-export.md](docs/build-and-export.md) for the full build/export rules.
+See [BUILDING.md](BUILDING.md) for the full build/export rules.
 
 ### macOS CLAP
 
@@ -123,21 +123,20 @@ flows through a lock-free `rtrb` ring buffer and atomics; see
 ```text
 ├── .github/            CI workflows, issue templates and PR template
 ├── benches/            Criterion DSP benchmarks
-├── docs/               Build guide, design records and documentation index
-├── knowledge/          Technical knowledge vault (Obsidian-style Markdown)
-├── relics/             Read-only historical build record (only README tracked)
+├── docs/               Documentation index and development records
+├── libs/               Patched third-party code (nice-plug 0.3)
+├── resources/          Embedded fonts and factory presets
 ├── src/                Plugin source: DSP, GUI, parameters, presets, spectrum
 │   └── bin/preview.rs  Standalone editor preview
 ├── tests/              Integration tests, golden data and fixtures
-├── vendor/             Patched nice-plug 0.3 source
 ├── xtask/              Bundling automation
+├── BUILDING.md         Build, bundle and export guide
+├── CHANGELOG.md        Release history
+├── CONTRIBUTING.md     Development setup and pull request rules
 ├── Cargo.toml          Crate manifest and build profiles
+├── build.rs            Compiles the preset schema
 └── LICENSE             GNU GPL v3.0
 ```
-
-Start reading the technical documentation at
-[knowledge/00 - Dashboard/Home.md](knowledge/00%20-%20Dashboard/Home.md), or browse the
-[docs index](docs/README.md).
 
 ## License
 

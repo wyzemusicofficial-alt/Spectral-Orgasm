@@ -10,7 +10,7 @@ DAW-ready plugin bundle.
 source or DSP code, finish with the project's bundle command and verify the output.
 
 The editor is native `egui` (`nice-plug-egui`), so all GUI source lives under `src/`, with
-its embedded fonts in `src/gui/fonts/`. The build script, `src/build.rs`, compiles the preset
+its embedded fonts in `resources/fonts/`. The build script, `build.rs`, compiles the preset
 schema `src/presets/preset.proto`.
 
 ## 2. Bundle commands

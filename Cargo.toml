@@ -4,7 +4,6 @@ version = "0.1.0"
 edition = "2021"
 authors = ["Wyz3Music <wyzemusicofficial@gmail.com>"]
 license = "GPL-3.0-only"
-build = "src/build.rs"
 homepage = "https://www.youtube.com/@wyzemusic_official"
 description = "a plugin that makes you feel orgasm from any sound by using this effect"
 
@@ -47,9 +46,9 @@ criterion = "0.8.2"
 # Patched copy of nice-plug 0.3.0 (ISC). Three CLAP wrapper fixes that cannot be reached from
 # the plugin side: a corrupt state length prefix could abort the host, `state.load()` did not
 # ask the host to rescan parameter values, and `host_latency.changed` was called outside
-# `activate`. See vendor/nice-plug-0.3.0/PATCHES.md.
+# `activate`. See libs/nice-plug-0.3.0/PATCHES.md.
 [patch.crates-io]
-nice-plug = { path = "vendor/nice-plug-0.3.0" }
+nice-plug = { path = "libs/nice-plug-0.3.0" }
 
 [build-dependencies]
 prost-build = "0.14.6"

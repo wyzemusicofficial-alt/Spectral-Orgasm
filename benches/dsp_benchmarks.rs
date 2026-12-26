@@ -11,7 +11,7 @@ use std::hint::black_box;
 // The dB arguments used to be plain literals, which let the optimizer constant-fold
 // `db_to_gain`'s `powf` for the whole benchmark — the per-sample conversion was never
 // measured. All dB values now pass through `black_box` so they stay opaque and the
-// conversion path is exercised. See knowledge/06 - Testing and Quality/Benchmarks.md.
+// conversion path is exercised.
 
 fn benchmark_transient_shaper(c: &mut Criterion) {
     // Envelope times match the legacy defaults used by `ChannelProcessor`.

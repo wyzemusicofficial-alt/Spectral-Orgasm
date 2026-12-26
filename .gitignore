@@ -13,9 +13,9 @@ Cargo.lock.old
 *.so
 *.dylib
 
-# Obsidian per-machine state (vault content is tracked, workspace layout is not)
-knowledge/.obsidian/workspace*.json
+# Local-only notes vault and archived builds
+/knowledge/
+/relics/
 
-# relics/ — archived historical builds (read-only record; keep README.md tracked)
-relics/*
-!relics/README.md
+# Font licences ship with the fonts, despite the *.txt rule above
+!resources/fonts/*.txt

@@ -101,17 +101,17 @@ fn install_fonts(ctx: &egui::Context) {
         (
             "barlow-medium",
             FontFamily::Proportional,
-            include_bytes!("fonts/BarlowSemiCondensed-Medium.ttf"),
+            include_bytes!("../../resources/fonts/BarlowSemiCondensed-Medium.ttf"),
         ),
         (
             "barlow-semibold",
             FontFamily::Name(SEMIBOLD.into()),
-            include_bytes!("fonts/BarlowSemiCondensed-SemiBold.ttf"),
+            include_bytes!("../../resources/fonts/BarlowSemiCondensed-SemiBold.ttf"),
         ),
         (
             "michroma",
             FontFamily::Name(WORDMARK.into()),
-            include_bytes!("fonts/Michroma-Regular.ttf"),
+            include_bytes!("../../resources/fonts/Michroma-Regular.ttf"),
         ),
     ];
     // Hinting swallows the gap under the dot of Barlow's i at label sizes.

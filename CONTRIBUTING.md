@@ -42,18 +42,14 @@ The `tests/rt_alloc.rs` tests guard allocation behaviour in the processor.
   - `src/snapshot.rs` — parameter-to-DSP mapping for each block
   - `src/dsp/` — signal processing
   - `src/gui/` — egui editor and widgets
-  - `src/presets/` — preset format, factory presets and library
+  - `src/presets/` — preset format and library; the factory presets are in `resources/presets/`
   - `src/spectrum.rs` — GUI-thread FFT analyzer
 - Add or update tests when behaviour changes. Regression tests live under `tests/`; inline
   unit tests live next to the code with `#[cfg(test)]`.
 - Never report a plugin change as done from `cargo build` alone. Run
   `cargo xtask bundle spectral_orgasm --release` and confirm `target/bundled/` updated.
 - Update documentation when you change DSP stages, parameters, signal flow, build
-  commands or UI behaviour. The living documentation is in `knowledge/` (Obsidian-style
-  vault; start at `knowledge/00 - Dashboard/Home.md`). The docs index is in
-  `docs/README.md`.
-- Record significant architectural decisions as an ADR in
-  `knowledge/08 - Decisions/` using the existing template.
+  commands or UI behaviour. The docs index is in [docs/README.md](docs/README.md).
 
 ## Submitting a Pull Request
 
