@@ -51,12 +51,17 @@ fn gain_db_parser() -> GainDbParser {
     Arc::new(|text| {
         let trimmed = text.trim();
         // The host may or may not append the unit.
-        let without_unit =
-            if trimmed.len() >= 2 && trimmed[trimmed.len() - 2..].eq_ignore_ascii_case("db") {
-                trimmed[..trimmed.len() - 2].trim()
-            } else {
-                trimmed
-            };
+        // `get`, not a byte slice: typed text may end in a multi-byte character.
+        let without_unit = match trimmed.len().checked_sub(2) {
+            Some(end)
+                if trimmed
+                    .get(end..)
+                    .is_some_and(|unit| unit.eq_ignore_ascii_case("db")) =>
+            {
+                trimmed[..end].trim()
+            }
+            _ => trimmed,
+        };
         let lower = without_unit.to_ascii_lowercase();
         if matches!(lower.as_str(), "-inf" | "-infinity" | "mute" | "off") {
             return Some(GAIN_MIN_DB);

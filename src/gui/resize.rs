@@ -14,10 +14,10 @@
 // Sizes called "window units" are DPI-logical pixels (points x zoom). Unlike points, they do
 // not change meaning while the zoom changes.
 
-use egui::{CornerRadius, Pos2, Rect, Sense, Vec2, ViewportCommand};
+use egui::{Pos2, Rect, Sense, Vec2, ViewportCommand};
 
 use super::settings::UiSettings;
-use super::theme as th;
+use super::{skin, theme as th};
 use super::{BASE_HEIGHT, BASE_WIDTH};
 
 const BASE: Vec2 = Vec2::new(BASE_WIDTH, BASE_HEIGHT);
@@ -166,21 +166,8 @@ fn paint_grip(painter: &egui::Painter, window: Rect, hot: bool) {
         window.max - Vec2::splat(GRIP_SIZE + 2.0),
         Vec2::splat(GRIP_SIZE),
     );
-    let color = if hot { th::ACCENT } else { th::TEXT_MUTED };
-    painter.rect_filled(rect, CornerRadius::same(th::HUD_RADIUS), th::BG_INSET);
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same(th::HUD_RADIUS),
-        egui::Stroke::new(
-            1.0,
-            if hot {
-                th::ACCENT.linear_multiply(0.6)
-            } else {
-                th::NEON_BORDER
-            },
-        ),
-        egui::StrokeKind::Inside,
-    );
+    let color = if hot { th::CYAN } else { th::ICE };
+    skin::well(painter, rect, color.gamma_multiply(0.6));
     let corner = rect.right_bottom() - Vec2::splat(3.0);
     let mut w = 4.0;
     while w <= GRIP_SIZE - 4.0 {

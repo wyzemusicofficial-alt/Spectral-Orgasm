@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 authors = ["Wyz3Music <wyzemusicofficial@gmail.com>"]
 license = "GPL-3.0-only"
+build = "src/build.rs"
 homepage = "https://www.youtube.com/@wyzemusic_official"
 description = "a plugin that makes you feel orgasm from any sound by using this effect"
 
@@ -14,6 +15,8 @@ crate-type = ["cdylib", "rlib"]
 nice-plug = { version = "0.3", features = ["unsafe_flush_denormals"] }
 nice-plug-egui = "0.4"
 egui = { version = "0.36", features = ["default_fonts"] }
+# Already in the tree through `baseview`; used to read the editor's HWND.
+raw-window-handle = "0.6"
 realfft = "3.5"
 atomic_float = "1.1"
 rtrb = "0.3.3"
@@ -23,6 +26,7 @@ rfd = "0.14"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 anyhow = "1.0"
+prost = "0.14.6"
 
 [profile.release]
 lto = "thin"
@@ -46,3 +50,7 @@ criterion = "0.8.2"
 # `activate`. See vendor/nice-plug-0.3.0/PATCHES.md.
 [patch.crates-io]
 nice-plug = { path = "vendor/nice-plug-0.3.0" }
+
+[build-dependencies]
+prost-build = "0.14.6"
+protox = "0.10.0"

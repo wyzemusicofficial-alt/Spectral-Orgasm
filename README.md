@@ -23,7 +23,8 @@ and an integrated `realfft` spectrum analyzer.
 - **Stereo detection modes** — Independent, Linked and Mid/Side processing.
 - **Editor** — live FFT spectrum analyzer, crossover response overlay, preset bar,
    resizable window with 50–200% GUI scale.
-- **Presets** — JSON presets, factory presets, import and preset-folder access.
+- **Presets** — `.sopreset` files (protobuf), factory presets, import and preset-folder access.
+  JSON presets from earlier versions are converted automatically.
 - **Single binary, both formats** — one `cdylib` exports both CLAP and VST3.
 
 ## Requirements

@@ -2,7 +2,7 @@
 //
 // Preset management for Spectral Orgasm.
 //
-// `format` owns the JSON preset format (values, serialization, parameter mapping);
+// `format` owns the `.sopreset` preset format (values, serialization, parameter mapping);
 // `library` owns the preset directory, the list and the selection.
 
 mod factory;

@@ -1,49 +1,28 @@
 // src/gui/widgets/badge.rs
 //
-// Recessed value badges and the draggable pill under a knob.
+// Recessed value readouts and the draggable pill under a knob.
 
-use egui::{Color32, CornerRadius, Id, PointerButton, Rect, Sense, Ui};
+use egui::{Color32, Id, PointerButton, Rect, Sense, Ui};
 use nice_plug::context::gui::ParamSetter;
 use nice_plug::prelude::FloatParam;
 
-use super::super::theme as th;
-use super::{drag_norm, reset_to_default, set_normalized};
+use super::super::{skin, theme as th};
+use super::{drag_norm, reset_to_default, set_normalized, value_box, ValueBox};
 
-// ── Value readouts ────────────────────────────────────────────────────────────
-
-/// Paint a recessed value badge with no interaction of its own.
-pub fn paint_badge(ui: &Ui, rect: Rect, text: &str, border: Color32) {
-    paint_badge_colored(ui, rect, text, border, th::TEXT_PRIMARY);
-}
-
-/// Paint a recessed value badge with an explicit text colour (disabled readouts).
-pub(super) fn paint_badge_colored(
-    ui: &Ui,
-    rect: Rect,
-    text: &str,
-    border: Color32,
-    text_color: Color32,
-) {
+/// Paint a recessed value readout with no interaction of its own.
+pub(super) fn readout(ui: &Ui, rect: Rect, text: &str, edge: Color32, color: Color32) {
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, CornerRadius::same(th::HUD_RADIUS), th::BG_INSET);
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same(th::HUD_RADIUS),
-        egui::Stroke::new(1.0, border),
-        egui::StrokeKind::Inside,
-    );
+    skin::well(&painter, rect, edge);
     th::paint_text(
         ui,
         &painter,
         rect.center(),
         egui::Align2::CENTER_CENTER,
-        egui::RichText::new(text)
-            .size(th::FONT_LABEL)
-            .color(text_color),
+        th::text(text, th::FONT_LABEL, color),
     );
 }
 
-/// Value badge below a knob: also draggable and resettable, like the knob above it.
+/// Value readout below a knob: click to type, and draggable and resettable like the knob.
 pub fn value_pill(
     ui: &Ui,
     rect: Rect,
@@ -53,7 +32,18 @@ pub fn value_pill(
     setter: &ParamSetter,
     accent: Color32,
 ) {
-    let response = ui.interact(rect, id, Sense::click_and_drag());
+    let config = ValueBox {
+        param,
+        setter,
+        sense: Sense::click_and_drag(),
+        enabled: true,
+        reset_on_double_click: true,
+        font_size: th::FONT_LABEL,
+        limits: None,
+    };
+    let Some(response) = value_box(ui, rect, id, text, &config) else {
+        return;
+    };
 
     if response.secondary_clicked() || response.double_clicked() {
         reset_to_default(setter, param);
@@ -63,12 +53,12 @@ pub fn value_pill(
         set_normalized(setter, param, drag_norm(ui, &response, current));
     }
 
-    let border = th::state_color(
-        accent.linear_multiply(0.25),
-        accent.linear_multiply(0.55),
-        accent.linear_multiply(0.8),
-        response.hovered() || response.dragged(),
-        response.is_pointer_button_down_on(),
-    );
-    paint_badge(ui, rect, text, border);
+    let strength = if response.is_pointer_button_down_on() {
+        1.0
+    } else if response.hovered() || response.dragged() {
+        0.75
+    } else {
+        0.4
+    };
+    readout(ui, rect, text, accent.gamma_multiply(strength), th::TEXT);
 }

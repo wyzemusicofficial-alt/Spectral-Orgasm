@@ -24,7 +24,8 @@ Declared dependencies (`Cargo.toml`) with locked versions (`Cargo.lock`, 2026-11
 | `num-complex` | 0.4 | 0.4.6 | `Complex<f32>` bins for FFT output | Version must stay compatible with realfft's `num-complex` major. |
 | `directories` | 5.0 | 5.0.1 | platform data dir for presets (`com.Wyz3Music.Spectral Orgasm`) | Preset path depends on it — changing major moves the user's preset folder. |
 | `rfd` | 0.14 | 0.14.1 | native file dialog (preset import) | GUI thread only (blocking dialog is fine there). |
-| `serde` + `serde_json` | 1.0 / 1.0 | 1.0.228 / 1.0.145 | preset JSON (derive, pretty) | Preset format stability relies on serde's JSON layout only loosely (parsed by structure). |
+| `serde` + `serde_json` | 1.0 / 1.0 | 1.0.228 / 1.0.145 | `ui.json` and reading legacy JSON presets | No longer writes presets. |
+| `prost` | 0.14 | 0.14.6 | `.sopreset` encode/decode | Passively maintained upstream (bug and security fixes only). Wire compatibility is set by `src/presets/preset.proto` ([[ADR-0023 Protobuf Preset Files]]). |
 | `anyhow` | 1.0 | 1.0.104 | error plumbing in presets/preview | |
 
 ## Dev dependencies / tooling
@@ -32,11 +33,13 @@ Declared dependencies (`Cargo.toml`) with locked versions (`Cargo.lock`, 2026-11
 | Crate | Locked | Role |
 |---|---|---|
 | `criterion` | 0.8.2 | `benches/dsp_benchmarks.rs` (`harness = false`) |
+| `prost-build` | 0.14.6 | build dependency: Rust types from the preset schema |
+| `protox` | 0.10.0 | build dependency: compiles `.proto` in Rust, so no `protoc` install |
 | `xtask` (separate crate, no deps) | — | bundler CLI, own `Cargo.lock`/`target/` |
 
 **Notable absences (verified):** no `assert_no_alloc` (older notes claim it — stale),
 no `ringbuf` (replaced by `rtrb`), no `plotters`/`spectrum-analyzer` (analyzer draws with
-raw egui), no `slint*` anywhere, no `build.rs`. See [[Documentation Discrepancy Log]].
+raw egui), no `slint*` anywhere. See [[Documentation Discrepancy Log]].
 
 ## Profiles (verified from `Cargo.toml`)
 

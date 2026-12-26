@@ -1,7 +1,7 @@
 //! A stand-in host that drives the real `SpectralOrgasm` plugin: `activate`, parameter
 //! changes through `param_map()`, and `process()` on host-style buffers.
 //!
-//! Creating the plugin creates the user preset folder and `Clean.json` if they are missing.
+//! Creating the plugin creates the user preset folder and adds any shipped preset not yet added.
 
 #![allow(dead_code)]
 

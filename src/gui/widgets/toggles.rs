@@ -1,16 +1,17 @@
 // src/gui/widgets/toggles.rs
 //
-// On/off toggle buttons and the accordion disclosure header.
+// On/off keys and the segmented selector.
 
-use egui::{Color32, CornerRadius, Id, Pos2, Rect, Sense, Ui, Vec2};
+use egui::{Color32, Id, Pos2, Rect, Sense, Ui};
 use nice_plug::context::gui::ParamSetter;
 use nice_plug::prelude::{BoolParam, IntParam};
 
+use super::super::skin::{self, Press};
 use super::super::theme as th;
 
-// ── Toggle button ─────────────────────────────────────────────────────────────
+// ── Toggle keys ───────────────────────────────────────────────────────────────
 
-/// Compact square on/off chip for tight headers (band-card S / B buttons).
+/// Compact on/off key for title bars (a band's S / B).
 #[allow(clippy::too_many_arguments)]
 pub fn mini_toggle(
     ui: &Ui,
@@ -22,86 +23,20 @@ pub fn mini_toggle(
     accent: Color32,
     tooltip: &str,
 ) {
-    let active = param.value();
     let response = ui.interact(rect, id, Sense::click());
-    if response.is_pointer_button_down_on() || response.clicked() {
-        response.request_focus();
-    }
-
-    if response.clicked() || keyboard_activated(ui, &response) {
-        setter.begin_set_parameter(param);
-        setter.set_parameter(param, !active);
-        setter.end_set_parameter(param);
-    }
-
-    let painter = ui.painter_at(rect);
-    if response.has_focus() {
-        paint_focus_ring(&painter, rect.expand(2.0), accent);
-    }
-    let hot = response.hovered();
-    let pressed = response.is_pointer_button_down_on();
-    let bg = if active {
-        th::state_color(
-            accent.linear_multiply(0.22),
-            accent.linear_multiply(0.30),
-            accent.linear_multiply(0.38),
-            hot,
-            pressed,
-        )
-    } else {
-        th::state_color(
-            th::TOGGLE_OFF,
-            th::BG_INSET_HOT,
-            th::BG_INSET_PRESSED,
-            hot,
-            pressed,
-        )
-    };
-    let border = if active {
-        accent
-    } else {
-        th::state_color(
-            th::NEON_BORDER,
-            th::NEON_BORDER,
-            accent.linear_multiply(0.6),
-            hot,
-            pressed,
-        )
-    };
-    let text_col = if active {
-        accent
-    } else {
-        th::state_color(
-            th::TEXT_MUTED,
-            th::TEXT_MUTED,
-            th::TEXT_PRIMARY,
-            hot,
-            pressed,
-        )
-    };
-
-    painter.rect_filled(rect, CornerRadius::same(th::HUD_RADIUS), bg);
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same(th::HUD_RADIUS),
-        egui::Stroke::new(1.0, border),
-        egui::StrokeKind::Inside,
-    );
-    th::paint_text(
+    flip_on_activate(ui, &response, param, setter);
+    paint_key(
         ui,
-        &painter,
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        egui::RichText::new(label)
-            .size(th::FONT_SMALL)
-            .strong()
-            .color(text_col),
+        &response,
+        rect,
+        param.value().then_some(accent),
+        Press::of(&response, true),
+        th::bold(label, th::FONT_LABEL, th::TEXT),
     );
-
     response.on_hover_text(tooltip);
 }
 
-/// Rectangular on/off toggle, painted directly so it lines up with the slider columns.
+/// A wide on/off key that spells out its state.
 /// `enabled == false` dims the control and ignores pointer input.
 #[allow(clippy::too_many_arguments)]
 pub fn toggle_in(
@@ -114,7 +49,6 @@ pub fn toggle_in(
     accent: Color32,
     enabled: bool,
 ) {
-    let active = param.value();
     let response = ui.interact(
         rect,
         id,
@@ -124,104 +58,143 @@ pub fn toggle_in(
             Sense::hover()
         },
     );
-    if enabled && (response.is_pointer_button_down_on() || response.clicked()) {
-        response.request_focus();
+    if enabled {
+        flip_on_activate(ui, &response, param, setter);
     }
 
-    if enabled && (response.clicked() || keyboard_activated(ui, &response)) {
-        setter.begin_set_parameter(param);
-        setter.set_parameter(param, !active);
-        setter.end_set_parameter(param);
-    }
-
-    let painter = ui.painter_at(rect);
-    if enabled && response.has_focus() {
-        paint_focus_ring(&painter, rect.expand(2.0), accent);
-    }
-    let hot = enabled && response.hovered();
-    let pressed = enabled && response.is_pointer_button_down_on();
-
-    let bg = if !enabled {
-        th::TOGGLE_OFF
-    } else if active {
-        th::state_color(
-            accent.linear_multiply(0.18),
-            accent.linear_multiply(0.26),
-            accent.linear_multiply(0.34),
-            hot,
-            pressed,
-        )
-    } else {
-        th::state_color(
-            th::TOGGLE_OFF,
-            th::BG_INSET_HOT,
-            th::BG_INSET_PRESSED,
-            hot,
-            pressed,
-        )
-    };
-    let border = if !enabled {
-        th::BORDER_DIVIDER
-    } else if active {
-        th::state_color(
-            accent.linear_multiply(0.5),
-            accent.linear_multiply(0.75),
-            accent.linear_multiply(0.95),
-            hot,
-            pressed,
-        )
-    } else {
-        th::state_color(
-            th::NEON_BORDER,
-            th::NEON_BORDER,
-            accent.linear_multiply(0.6),
-            hot,
-            pressed,
-        )
-    };
-    let text_col = if !enabled {
-        th::TEXT_DIM
-    } else if active {
-        accent
-    } else {
-        th::state_color(
-            th::TEXT_MUTED,
-            th::TEXT_MUTED,
-            th::TEXT_PRIMARY,
-            hot,
-            pressed,
-        )
-    };
-
-    painter.rect_filled(rect, CornerRadius::same(th::HUD_RADIUS), bg);
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same(th::HUD_RADIUS),
-        egui::Stroke::new(1.0, border),
-        egui::StrokeKind::Inside,
-    );
-
-    let text = if active {
-        format!("{label}: ON")
-    } else {
-        format!("{label}: OFF")
-    };
-    th::paint_text(
+    let active = param.value();
+    let state = if active { "ON" } else { "OFF" };
+    paint_key(
         ui,
-        &painter,
-        rect.center(),
-        egui::Align2::CENTER_CENTER,
-        egui::RichText::new(text)
-            .size(th::FONT_BODY)
-            .strong()
-            .color(text_col),
+        &response,
+        rect,
+        active.then_some(accent),
+        Press::of(&response, enabled),
+        th::bold(format!("{label}: {state}"), th::FONT_LABEL, th::TEXT),
     );
 }
 
-/// Segmented integer selector (used for the three stereo detection modes).
-/// Click a segment or use the arrow keys / Home / End while focused.
-#[allow(clippy::too_many_arguments)]
+/// Take focus on press, and flip the parameter on a click or on Space/Enter.
+fn flip_on_activate(ui: &Ui, response: &egui::Response, param: &BoolParam, setter: &ParamSetter) {
+    if response.is_pointer_button_down_on() || response.clicked() {
+        response.request_focus();
+    }
+    let keyed = response.has_focus()
+        && ui.input(|i| i.key_pressed(egui::Key::Space) || i.key_pressed(egui::Key::Enter));
+    if response.clicked() || keyed {
+        setter.begin_set_parameter(param);
+        setter.set_parameter(param, !param.value());
+        setter.end_set_parameter(param);
+    }
+}
+
+fn paint_key(
+    ui: &Ui,
+    response: &egui::Response,
+    rect: Rect,
+    lit: Option<Color32>,
+    press: Press,
+    label: egui::RichText,
+) {
+    let painter = ui.painter_at(rect.expand(3.0));
+    let (face, ink) = skin::key(&painter, rect, lit, press);
+    th::paint_text(
+        ui,
+        &painter,
+        face.center(),
+        egui::Align2::CENTER_CENTER,
+        label.color(ink),
+    );
+    if press != Press::Disabled && response.has_focus() {
+        skin::focus_ring(&painter, rect);
+    }
+}
+
+// ── Segmented selector ────────────────────────────────────────────────────────
+
+/// A row of choices, one of them lit. Click a segment or use the arrow keys / Home / End
+/// while focused. Returns the newly chosen index.
 pub fn segmented(
+    ui: &Ui,
+    rect: Rect,
+    id: Id,
+    labels: &[&str],
+    current: usize,
+    accent: Color32,
+) -> Option<usize> {
+    let response = ui.interact(rect, id, Sense::click());
+    if response.is_pointer_button_down_on() || response.clicked() {
+        response.request_focus();
+    }
+
+    let last = labels.len().saturating_sub(1);
+    let seg_w = rect.width() / labels.len().max(1) as f32;
+    let segment_at = |pos: Pos2| (((pos.x - rect.left()) / seg_w).max(0.0) as usize).min(last);
+
+    let mut selected = current;
+    if response.clicked() {
+        if let Some(pos) = response.interact_pointer_pos() {
+            selected = segment_at(pos);
+        }
+    }
+    if response.has_focus() {
+        ui.memory_mut(|m| {
+            m.set_focus_lock_filter(
+                response.id,
+                egui::EventFilter {
+                    horizontal_arrows: true,
+                    vertical_arrows: true,
+                    ..Default::default()
+                },
+            );
+        });
+        ui.input(|i| {
+            if i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::ArrowDown) {
+                selected = current.saturating_sub(1);
+            } else if i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::ArrowUp) {
+                selected = (current + 1).min(last);
+            } else if i.key_pressed(egui::Key::Home) {
+                selected = 0;
+            } else if i.key_pressed(egui::Key::End) {
+                selected = last;
+            }
+        });
+    }
+
+    let painter = ui.painter_at(rect.expand(3.0));
+    skin::well(&painter, rect, th::ICE.gamma_multiply(0.4));
+    let hovered = response.hover_pos().map(segment_at);
+    for (i, label) in labels.iter().enumerate() {
+        let seg = Rect::from_min_size(
+            Pos2::new(rect.left() + i as f32 * seg_w, rect.top()),
+            egui::Vec2::new(seg_w, rect.height()),
+        )
+        .shrink(2.0);
+        let color = if i == current {
+            skin::key(&painter, seg, Some(accent), Press::of(&response, true)).1
+        } else if hovered == Some(i) {
+            painter.rect_filled(seg, f32::from(th::RADIUS), th::KEY);
+            th::TEXT
+        } else {
+            th::TEXT_SOFT
+        };
+        th::paint_text(
+            ui,
+            &painter,
+            seg.center(),
+            egui::Align2::CENTER_CENTER,
+            th::bold(*label, th::FONT_LABEL, color),
+        );
+    }
+    if response.has_focus() {
+        skin::focus_ring(&painter, rect);
+    }
+
+    (selected != current).then_some(selected)
+}
+
+/// [`segmented`] bound to an integer parameter whose values count up from 0.
+pub fn int_selector(
     ui: &Ui,
     rect: Rect,
     id: Id,
@@ -229,250 +202,16 @@ pub fn segmented(
     param: &IntParam,
     setter: &ParamSetter,
     accent: Color32,
-    enabled: bool,
 ) {
-    let count = labels.len().max(1) as i32;
-    let current = param.value().clamp(0, count - 1);
-    let response = ui.interact(
-        rect,
-        id,
-        if enabled {
-            Sense::click()
-        } else {
-            Sense::hover()
-        },
-    );
-    if enabled && (response.is_pointer_button_down_on() || response.clicked()) {
-        response.request_focus();
-    }
-
-    let mut selected = current;
-    if enabled {
-        if response.clicked() {
-            if let Some(pos) = response.interact_pointer_pos() {
-                let t = ((pos.x - rect.left()) / rect.width()).clamp(0.0, 0.999_9);
-                selected = (t * count as f32) as i32;
-            }
-        }
-        if response.has_focus() {
-            ui.memory_mut(|m| {
-                m.set_focus_lock_filter(
-                    response.id,
-                    egui::EventFilter {
-                        horizontal_arrows: true,
-                        vertical_arrows: true,
-                        ..Default::default()
-                    },
-                );
-            });
-            let key_selected = ui.input(|i| {
-                if i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::ArrowDown) {
-                    Some((current - 1).max(0))
-                } else if i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::ArrowUp)
-                {
-                    Some((current + 1).min(count - 1))
-                } else if i.key_pressed(egui::Key::Home) {
-                    Some(0)
-                } else if i.key_pressed(egui::Key::End) {
-                    Some(count - 1)
-                } else {
-                    None
-                }
-            });
-            if let Some(key_selection) = key_selected {
-                selected = key_selection;
-            }
-        }
-    }
-    if enabled && selected != current {
+    let current = param.value().max(0) as usize;
+    if let Some(next) = segmented(ui, rect, id, labels, current, accent) {
         setter.begin_set_parameter(param);
-        setter.set_parameter(param, selected);
+        setter.set_parameter(param, next as i32);
         setter.end_set_parameter(param);
     }
-
-    let painter = ui.painter_at(rect);
-    if enabled && response.has_focus() {
-        paint_focus_ring(&painter, rect.expand(2.0), accent);
-    }
-    let hot = enabled && response.hovered();
-    painter.rect_filled(
-        rect,
-        CornerRadius::same(th::HUD_RADIUS),
-        if enabled {
-            th::TOGGLE_OFF
-        } else {
-            th::BG_PANEL
-        },
-    );
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same(th::HUD_RADIUS),
-        egui::Stroke::new(
-            1.0,
-            if !enabled {
-                th::BORDER_DIVIDER
-            } else if hot {
-                accent.linear_multiply(0.75)
-            } else {
-                th::NEON_BORDER
-            },
-        ),
-        egui::StrokeKind::Inside,
-    );
-
-    let seg_w = rect.width() / count as f32;
-    for (i, label) in labels.iter().enumerate() {
-        let seg = Rect::from_min_max(
-            Pos2::new(rect.left() + i as f32 * seg_w, rect.top()),
-            Pos2::new(rect.left() + (i + 1) as f32 * seg_w, rect.bottom()),
-        );
-        let active = i as i32 == current;
-        if active && enabled {
-            painter.rect_filled(
-                seg.shrink(2.0),
-                CornerRadius::same(th::HUD_RADIUS),
-                accent.linear_multiply(if response.is_pointer_button_down_on() {
-                    0.34
-                } else {
-                    0.22
-                }),
-            );
-        }
-        if i > 0 {
-            painter.line_segment(
-                [
-                    Pos2::new(seg.left(), rect.top() + 5.0),
-                    Pos2::new(seg.left(), rect.bottom() - 5.0),
-                ],
-                egui::Stroke::new(1.0, th::BORDER_DIVIDER),
-            );
-        }
-        th::paint_text(
-            ui,
-            &painter,
-            seg.center(),
-            egui::Align2::CENTER_CENTER,
-            egui::RichText::new(*label)
-                .size(th::FONT_SMALL)
-                .strong()
-                .color(if !enabled {
-                    th::TEXT_DIM
-                } else if active {
-                    accent
-                } else {
-                    th::TEXT_MUTED
-                }),
-        );
-    }
 }
-
-// ── Accordion header ──────────────────────────────────────────────────────────
-
-/// Height of an accordion disclosure row.
-pub const HEADER_H: f32 = 30.0;
-
-/// Full-width clickable disclosure row. Returns the header rect so the body can attach
-/// directly beneath it with matching corners.
-pub fn accordion_header(
-    ui: &mut Ui,
-    id: Id,
-    title: &str,
-    open: bool,
-    accent: Color32,
-    open_state: &mut bool,
-) -> Rect {
-    let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, HEADER_H), Sense::hover());
-
-    let response = ui.interact(rect, id, Sense::click());
-    if response.is_pointer_button_down_on() || response.clicked() {
-        response.request_focus();
-    }
-    if response.clicked() || keyboard_activated(ui, &response) {
-        *open_state = !*open_state;
-    }
-    if response.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
-
-    let painter = ui.painter_at(rect);
-    if response.has_focus() {
-        paint_focus_ring(&painter, rect.expand(1.0), accent);
-    }
-    let rounding = if open {
-        CornerRadius {
-            nw: th::HUD_RADIUS,
-            ne: th::HUD_RADIUS,
-            sw: 0,
-            se: 0,
-        }
-    } else {
-        CornerRadius::same(th::HUD_RADIUS)
-    };
-
-    let pressed = response.is_pointer_button_down_on();
-    let fill = th::state_color(
-        th::BG_HEADER,
-        th::BG_HEADER_HOT,
-        th::BG_HEADER_PRESSED,
-        response.hovered(),
-        pressed,
-    );
-    painter.rect_filled(rect, rounding, fill);
-    th::hud_surface_with_radius(&painter, rect, rounding, th::NEON_BORDER, accent);
-    if !open {
-        th::corner_brackets(&painter, rect, accent.linear_multiply(0.35));
-    }
-
-    let cy = rect.center().y;
-    let text_color = if open {
-        accent
-    } else {
-        th::state_color(
-            th::TEXT_MUTED,
-            th::TEXT_MUTED,
-            th::TEXT_PRIMARY,
-            response.hovered(),
-            pressed,
-        )
-    };
-    th::chevron(
-        &painter,
-        egui::Pos2::new(rect.left() + 15.0, cy),
-        5.0,
-        open,
-        if open { accent } else { th::TEXT_DIM },
-    );
-    th::paint_text(
-        ui,
-        &painter,
-        egui::Pos2::new(rect.left() + 30.0, cy),
-        egui::Align2::LEFT_CENTER,
-        th::caps(title, th::FONT_HEADING).strong().color(text_color),
-    );
-
-    rect
-}
-
-/// Space/Enter activates a focused toggle or disclosure header.
-fn keyboard_activated(ui: &Ui, response: &egui::Response) -> bool {
-    response.has_focus()
-        && ui.input(|i| i.key_pressed(egui::Key::Space) || i.key_pressed(egui::Key::Enter))
-}
-
-/// Visible focus outline for keyboard users on toggles and accordion headers.
-fn paint_focus_ring(painter: &egui::Painter, rect: Rect, accent: Color32) {
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same(th::HUD_RADIUS),
-        egui::Stroke::new(1.0, accent),
-        egui::StrokeKind::Inside,
-    );
-}
-
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
     use std::sync::Arc;
 
     use egui::{Event, Id, Pos2, RawInput, Rect, Vec2};
@@ -480,7 +219,7 @@ mod tests {
     use nice_plug::prelude::BoolParam;
 
     use super::super::test_support::{button_event, TestHost};
-    use super::{accordion_header, toggle_in};
+    use super::{int_selector, toggle_in};
     use crate::gui::theme as th;
 
     fn space_event() -> Event {
@@ -514,49 +253,29 @@ mod tests {
     }
 
     #[test]
-    fn focused_toggle_and_accordion_activate_with_space() {
-        let ctx = egui::Context::default();
+    fn focused_toggle_activates_with_space() {
+        let ctx = th::test_context();
         let host = GuiContext::new(Arc::new(TestHost));
         let param = BoolParam::new("Test", false);
-        let mut open = false;
         let toggle_id = Id::new("toggle-under-test");
-        let header_id = Id::new("header-under-test");
 
-        let mut panel = |ui: &mut egui::Ui| {
+        let panel = |ui: &mut egui::Ui| {
             let setter = host.param_setter();
             let rect = Rect::from_min_size(Pos2::new(10.0, 10.0), Vec2::new(120.0, 24.0));
-            toggle_in(
-                ui,
-                rect,
-                toggle_id,
-                "TEST",
-                &param,
-                &setter,
-                th::ACCENT,
-                true,
-            );
-            // Keep the accordion rect disjoint from the toggle.
-            ui.add_space(40.0);
-            let is_open = open;
-            accordion_header(ui, header_id, "HEADER", is_open, th::ACCENT, &mut open);
+            toggle_in(ui, rect, toggle_id, "TEST", &param, &setter, th::ICE, true);
         };
 
         run_key_frame(&ctx, vec![], |ui| panel(ui));
         ctx.memory_mut(|m| m.request_focus(toggle_id));
         run_key_frame(&ctx, vec![space_event()], |ui| panel(ui));
         assert!(param.value(), "Space should toggle the focused toggle");
-
-        ctx.memory_mut(|m| m.request_focus(header_id));
-        run_key_frame(&ctx, vec![space_event()], |ui| panel(ui));
-        assert!(open, "Space should open the focused accordion header");
     }
 
     #[test]
     fn segmented_selects_by_click_and_arrow_keys() {
-        use super::segmented;
         use nice_plug::prelude::{IntParam, IntRange};
 
-        let ctx = egui::Context::default();
+        let ctx = th::test_context();
         let host = GuiContext::new(Arc::new(TestHost));
         let param = IntParam::new("Mode", 0, IntRange::Linear { min: 0, max: 2 });
         let id = Id::new("segmented-under-test");
@@ -565,7 +284,7 @@ mod tests {
 
         let panel = |ui: &mut egui::Ui| {
             let setter = host.param_setter();
-            segmented(ui, rect, id, &labels, &param, &setter, th::ACCENT, true);
+            int_selector(ui, rect, id, &labels, &param, &setter, th::ICE);
         };
 
         run_frame(&ctx, vec![], 10.0, |ui| panel(ui));
@@ -621,14 +340,11 @@ mod tests {
     }
 
     #[test]
-    fn pointer_click_focuses_toggle_and_header_for_keyboard() {
-        let ctx = egui::Context::default();
+    fn pointer_click_focuses_toggle_for_keyboard() {
+        let ctx = th::test_context();
         let host = GuiContext::new(Arc::new(TestHost));
         let param = BoolParam::new("Test", false);
-        let open = Cell::new(false);
-        let header_pos = Cell::new(Pos2::ZERO);
         let toggle_id = Id::new("toggle-click-focus");
-        let header_id = Id::new("header-click-focus");
         let toggle_rect = Rect::from_min_size(Pos2::new(10.0, 10.0), Vec2::new(120.0, 24.0));
 
         let panel = |ui: &mut egui::Ui| {
@@ -640,14 +356,9 @@ mod tests {
                 "TEST",
                 &param,
                 &setter,
-                th::ACCENT,
+                th::ICE,
                 true,
             );
-            ui.add_space(40.0);
-            let mut is_open = open.get();
-            let rect = accordion_header(ui, header_id, "HEADER", is_open, th::ACCENT, &mut is_open);
-            open.set(is_open);
-            header_pos.set(rect.center());
         };
 
         run_frame(&ctx, vec![], 10.0, |ui| panel(ui));
@@ -682,34 +393,6 @@ mod tests {
         assert!(
             !param.value(),
             "Space should toggle the click-focused control without manual focus"
-        );
-
-        // Click the accordion header, then close it with Space.
-        let hpos = header_pos.get();
-        run_frame(
-            &ctx,
-            vec![
-                Event::PointerMoved(hpos),
-                button_event(hpos, egui::PointerButton::Primary, true),
-            ],
-            11.2,
-            |ui| panel(ui),
-        );
-        run_frame(
-            &ctx,
-            vec![button_event(hpos, egui::PointerButton::Primary, false)],
-            11.22,
-            |ui| panel(ui),
-        );
-        assert!(open.get(), "click should open the accordion");
-        assert!(
-            ctx.memory(|m| m.has_focus(header_id)),
-            "header should keep focus after click"
-        );
-        run_frame(&ctx, vec![space_event()], 12.0, |ui| panel(ui));
-        assert!(
-            !open.get(),
-            "Space should close the click-focused accordion header"
         );
     }
 }

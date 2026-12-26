@@ -2,9 +2,10 @@
 //
 // GUI scale menu anchored under the wordmark, and the state it owns.
 
-use egui::{CornerRadius, Pos2, Rect, Sense, Vec2};
+use egui::{Pos2, Rect, Sense, Vec2};
 
 use super::settings::{self, UiSettings};
+use super::skin::{self, Press};
 use super::theme as th;
 
 /// State owned by the title's GUI-scale menu.
@@ -44,27 +45,16 @@ impl ScaleMenuState {
             .fixed_pos(Pos2::new(anchor.center().x - 92.0, anchor.bottom() + 4.0))
             .show(ui.ctx(), |ui| {
                 egui::Frame::new()
-                    .fill(th::BG_PANEL)
-                    .stroke(egui::Stroke::new(1.0, th::NEON_BORDER))
-                    .corner_radius(th::HUD_RADIUS)
+                    .fill(skin::mix(th::SPACE, th::KEY, 0.7))
+                    .stroke(egui::Stroke::new(1.0, th::ICE))
+                    .corner_radius(th::WINDOW_RADIUS)
+                    .shadow(skin::LIFT)
                     .inner_margin(egui::Margin::same(8))
                     .show(ui, |ui| {
                         ui.set_width(168.0);
-                        ui.spacing_mut().item_spacing.y = 2.0;
+                        ui.spacing_mut().item_spacing.y = 3.0;
 
-                        let heading = ui.label(
-                            th::caps("GUI SCALE", th::FONT_SMALL)
-                                .strong()
-                                .color(th::TEXT_DIM),
-                        );
-                        // Short accent tick under the heading, echoing the footer rule.
-                        ui.painter().line_segment(
-                            [
-                                Pos2::new(heading.rect.left(), heading.rect.bottom() + 1.0),
-                                Pos2::new(heading.rect.left() + 28.0, heading.rect.bottom() + 1.0),
-                            ],
-                            egui::Stroke::new(1.0, th::ACCENT.linear_multiply(0.6)),
-                        );
+                        ui.label(th::bold("GUI SCALE", th::FONT_LABEL, th::TEXT_SOFT));
                         ui.add_space(2.0);
 
                         for step in settings::UI_SCALE_STEPS {
@@ -86,7 +76,7 @@ impl ScaleMenuState {
                                 Pos2::new(divider.left(), divider.center().y),
                                 Pos2::new(divider.right(), divider.center().y),
                             ],
-                            egui::Stroke::new(1.0, th::BORDER_DIVIDER),
+                            egui::Stroke::new(1.0, th::GRID_STRONG),
                         );
 
                         let is_default = (current - self.default_scale).abs() < 0.005;
@@ -118,8 +108,8 @@ impl ScaleMenuState {
     }
 }
 
-/// One 22 px menu row, painted instead of using a stock `Button` so the popup keeps the
-/// HUD radius, border and typography (stock buttons use egui's theme padding/rounding).
+/// One 22 px menu row, drawn as a key instead of a stock `Button` so the popup keeps the
+/// editor's shape and typography.
 fn scale_menu_row(
     ui: &mut egui::Ui,
     label: String,
@@ -134,47 +124,19 @@ fn scale_menu_row(
             Sense::hover()
         },
     );
-    let hot = resp.hovered() && enabled;
-
-    let fill = if selected {
-        th::ACCENT.linear_multiply(0.12)
-    } else if hot {
-        th::BG_INSET_HOT
-    } else {
-        th::BG_INSET
-    };
-    let border = if selected {
-        th::ACCENT.linear_multiply(0.45)
-    } else {
-        th::NEON_BORDER
-    };
-    let color = if !enabled {
-        th::TEXT_DIM
-    } else if selected {
-        th::ACCENT
-    } else if hot {
-        th::TEXT_PRIMARY
-    } else {
-        th::TEXT_MUTED
-    };
 
     let painter = ui.painter();
-    painter.rect_filled(rect, CornerRadius::same(th::HUD_RADIUS), fill);
-    painter.rect_stroke(
-        rect,
-        CornerRadius::same(th::HUD_RADIUS),
-        egui::Stroke::new(1.0, border),
-        egui::StrokeKind::Inside,
-    );
+    let press = Press::of(&resp, enabled);
+    let (face, ink) = skin::key(painter, rect, selected.then_some(th::ICE), press);
     th::paint_text(
         ui,
         painter,
-        Pos2::new(rect.left() + 8.0, rect.center().y),
+        Pos2::new(face.left() + 8.0, face.center().y),
         egui::Align2::LEFT_CENTER,
-        egui::RichText::new(label).size(th::FONT_BODY).color(color),
+        th::text(label, th::FONT_LABEL, ink),
     );
 
-    if hot {
+    if resp.hovered() && enabled {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     resp

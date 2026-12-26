@@ -3,10 +3,17 @@
 // Editor layout for Spectral Orgasm.
 //
 // The UI is split into four layers:
-//   theme.rs       palette, spacing, panel framing, text helpers
-//   widgets.rs     knobs, sliders, toggles, accordion headers, band cards
-//   analyzer.rs    spectrum plot + interactive crossover handles
-//   this file      section order and the page-level layout
+//   theme.rs, skin.rs  palette, metrics, fonts and the drawn parts
+//   pbr.rs, sprites.rs the renderer and the chrome/gel parts it shades once
+//   widgets/           knobs, sliders, toggles, selectors, band windows
+//   analyzer.rs        spectrum plot + interactive crossover handles
+//   this file          the page-level layout
+//
+// Page sections, top to bottom:
+//   header.rs     wordmark and preset strip
+//   analyzer.rs   (below the band windows)
+//   rack.rs       timing, output and modes
+//   panel.rs      tabbed envelope / web / advanced controls
 //
 // Section state modules:
 //   preset_bar.rs  preset strip drawing
@@ -21,10 +28,17 @@
 
 mod analyzer;
 mod desktop;
+mod header;
+mod host_focus;
+mod panel;
+mod pbr;
 mod preset_bar;
+mod rack;
 mod resize;
 mod scale_menu;
 pub mod settings;
+mod skin;
+mod sprites;
 mod theme;
 mod widgets;
 
@@ -37,7 +51,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use atomic_float::AtomicF32;
-use egui::{CornerRadius, Pos2, Rect, Sense, Vec2};
+use egui::{Pos2, Rect, Vec2};
 use nice_plug::context::gui::{GuiContext, ParamSetter};
 use nice_plug_egui::baseview::HandlerError;
 use nice_plug_egui::{Frame, NiceEguiApp};
@@ -50,9 +64,6 @@ use self::theme as th;
 use self::widgets as w;
 use crate::params::SpectralOrgasmParams;
 use crate::spectrum::SpectrumAnalyzer;
-
-/// Height of the utility rack (envelope / output / modes).
-const RACK_H: f32 = 116.0;
 
 // ═══════════════════════════════════════════════════════════════════════════════
 //  Editor
@@ -69,12 +80,8 @@ pub struct SpectralOrgasmEditor {
     gui_ctx: Option<GuiContext>,
     /// Preset strip state (library, open list, name field, import window).
     presets: PresetBarState,
-    /// Whether the Envelope Shaping section is expanded.
-    envelope_open: bool,
-    /// Whether the Web-mode comb section is expanded.
-    web_open: bool,
-    /// Whether the advanced (safety clip / DC blocker) section is expanded.
-    advanced_open: bool,
+    /// Selected tab of the bottom window.
+    tab: usize,
     /// Crossover handle currently being dragged in the analyzer.
     dragging_crossover: Option<CrossoverHandle>,
     /// Title's GUI-scale menu state (open flag + persisted default scale).
@@ -96,9 +103,7 @@ impl SpectralOrgasmEditor {
             sample_rate,
             gui_ctx: None,
             presets: PresetBarState::new(None),
-            envelope_open: false,
-            web_open: false,
-            advanced_open: false,
+            tab: 0,
             dragging_crossover: None,
             scale_menu: ScaleMenuState::new(ui_scale),
             resize: ResizeState::default(),
@@ -143,806 +148,310 @@ impl NiceEguiApp for SpectralOrgasmEditor {
             .begin_pass(ui.ctx(), physical / size.scale_factor as f32);
         ui.set_clip_rect(window);
 
-        th::vertical_gradient(ui.painter(), window, th::BG_TOP, th::BG_BOTTOM);
-        // Very faint chassis texture. Panels paint over it, so it only shows in the gutters.
-        th::scanlines(ui.painter(), window);
+        skin::backdrop(ui.painter(), window);
 
         // ~60 Hz updates keep the analyzer smooth without free-running the CPU.
         ui.ctx().request_repaint_after(Duration::from_millis(16));
 
-        ui.spacing_mut().item_spacing = Vec2::new(th::GAP, 0.0);
-        // Layout budget: the page must fit the default window without a scrollbar.
-        // At 100 % the content viewport ends at y = 806 (BASE_HEIGHT minus window chrome
-        // and ROOT_MARGIN), so the footer bottom must stay at or above that. Vertical
-        // rhythm comes from explicit `add_space` calls because item_spacing.y is 0.
-
-        // Clone so the parameter setter no longer borrows `self`; widgets then borrow
-        // individual fields freely.
-        let gui = self.gui_ctx.clone();
-
         // Fixed-size page: a window of another shape gets background around it, not reflow.
-        let mut page = ui.new_child(egui::UiBuilder::new().max_rect(resize::page_rect(window)));
-        egui::Frame::new()
-            .inner_margin(egui::Margin::same(th::ROOT_MARGIN))
-            .show(&mut page, |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    header(ui, self);
+        let page_rect = resize::page_rect(window);
+        let mut page = ui.new_child(egui::UiBuilder::new().max_rect(page_rect));
+        let handle = frame.baseview_window().platform_handle();
+        host_focus::begin_pass(ui.ctx(), &handle);
+        self.page(&mut page, page_rect.shrink(th::MARGIN));
 
-                    let Some(gui) = gui else { return };
-                    let setter = gui.param_setter();
-
-                    let low_freq = self.params.low_freq.value();
-                    let high_freq = self.params.high_freq.value();
-
-                    // 1. Band cards.
-                    ui.add_space(th::SECTION_GAP);
-                    band_cards(ui, &self.params, &setter, low_freq, high_freq);
-
-                    // 2. Integrated spectrum & crossover.
-                    ui.add_space(th::SECTION_GAP);
-                    let salt = ui.id().with("analyzer");
-                    analyzer::show(
-                        ui,
-                        salt,
-                        &mut self.dragging_crossover,
-                        analyzer::AnalyzerInput {
-                            db_bins: &self.analyzer.db_bins,
-                            sample_rate: self.sample_rate.load(Ordering::Relaxed),
-                            setter: &setter,
-                            low: &self.params.low_freq,
-                            high: &self.params.high_freq,
-                            low_freq,
-                            high_freq,
-                        },
-                    );
-
-                    // 3. Utility rack.
-                    ui.add_space(th::SECTION_GAP);
-                    rack(ui, &self.params, &setter);
-
-                    // 4. Envelope shaping (global scales + per-band multipliers).
-                    ui.add_space(th::SECTION_GAP);
-                    let salt = ui.id().with("acc_envelope");
-                    let header_rect = w::accordion_header(
-                        ui,
-                        salt,
-                        "ENVELOPE SHAPING",
-                        self.envelope_open,
-                        th::ACCENT,
-                        &mut self.envelope_open,
-                    );
-                    if self.envelope_open {
-                        let body_rect = envelope_body(ui, &self.params, &setter);
-                        th::seam_blend(ui.painter(), header_rect, body_rect);
-                    }
-
-                    // 5. Web-mode comb controls.
-                    ui.add_space(th::SECTION_GAP);
-                    let salt = ui.id().with("acc_web");
-                    let header_rect = w::accordion_header(
-                        ui,
-                        salt,
-                        "WEB MODE CONTROLS",
-                        self.web_open,
-                        th::ACCENT_WEB,
-                        &mut self.web_open,
-                    );
-                    if self.web_open {
-                        let body_rect = web_body(ui, &self.params, &setter);
-                        th::seam_blend(ui.painter(), header_rect, body_rect);
-                    }
-
-                    // 6. Advanced.
-                    ui.add_space(6.0);
-                    let salt = ui.id().with("acc_advanced");
-                    let header_rect = w::accordion_header(
-                        ui,
-                        salt,
-                        "ADVANCED",
-                        self.advanced_open,
-                        th::ACCENT,
-                        &mut self.advanced_open,
-                    );
-                    if self.advanced_open {
-                        let body_rect = advanced_body(
-                            ui,
-                            &self.params,
-                            &setter,
-                            self.sample_rate.load(Ordering::Relaxed),
-                        );
-                        th::seam_blend(ui.painter(), header_rect, body_rect);
-                    }
-
-                    ui.add_space(th::SECTION_GAP);
-                    footer(ui);
-                });
-            });
-
-        // The grip lives outside the scroll area so it stays pinned to the window corner.
         self.resize.grip(ui, window);
+        host_focus::end_pass(ui.ctx(), &handle);
     }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
-//  Header
+//  Page
 // ═══════════════════════════════════════════════════════════════════════════════
 
-fn header(ui: &mut egui::Ui, editor: &mut SpectralOrgasmEditor) {
-    const H: f32 = 48.0;
-    let (rect, _response) =
-        ui.allocate_exact_size(Vec2::new(ui.available_width(), H), Sense::hover());
-    let painter = ui.painter_at(rect);
+impl SpectralOrgasmEditor {
+    /// Stack the sections inside `content`.
+    fn page(&mut self, ui: &mut egui::Ui, content: Rect) {
+        let mut top = content.top();
+        let mut row = |height: f32| {
+            let size = Vec2::new(content.width(), height);
+            let rect = Rect::from_min_size(Pos2::new(content.left(), top), size);
+            top += height + th::GAP;
+            rect
+        };
+        let header_rect = row(th::HEADER_H);
+        let bands_rect = row(th::BANDS_H);
+        let analyzer_rect = row(th::ANALYZER_H);
+        let rack_rect = row(th::UTILITY_H);
+        let panel_rect = content.with_min_y(top);
 
-    // Brand block, left aligned. The wordmark doubles as the GUI-scale menu button
-    // (Serum's logo menu equivalent), so the click target hugs the drawn text.
-    let text_rect = th::glow_text(
-        ui,
-        &painter,
-        Pos2::new(rect.left() + 2.0, rect.center().y - 7.0),
-        egui::Align2::LEFT_CENTER,
-        egui::RichText::new("SPECTRAL ORGASM")
-            .size(th::FONT_WORDMARK)
-            .strong()
-            .color(th::ACCENT),
-        th::ACCENT.linear_multiply(th::TITLE_GLOW_ALPHA),
-    );
-    let title_rect = text_rect.expand2(Vec2::new(10.0, 7.0));
-    let title_resp = ui.interact(title_rect, ui.id().with("gui_scale_button"), Sense::click());
-    if title_resp.clicked() {
-        editor.scale_menu.toggle();
-    }
-    if title_resp.hovered() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-    }
+        header::show(ui, header_rect, self);
 
-    th::chevron(
-        &painter,
-        Pos2::new(text_rect.right() + 10.0, text_rect.center().y),
-        4.5,
-        editor.scale_menu.is_open(),
-        if title_resp.hovered() {
-            th::ACCENT
-        } else {
-            th::TEXT_DIM
-        },
-    );
-    th::paint_text(
-        ui,
-        &painter,
-        Pos2::new(rect.left() + 2.0, rect.center().y + 12.0),
-        egui::Align2::LEFT_CENTER,
-        egui::RichText::new("3-Band Transient Shaper • by J-HYE")
-            .size(th::FONT_LABEL)
-            .color(th::TEXT_MUTED),
-    );
+        // Clone so the parameter setter no longer borrows `self`; widgets then borrow
+        // individual fields freely.
+        let Some(gui) = self.gui_ctx.clone() else {
+            return;
+        };
+        let setter = gui.param_setter();
+        let low_freq = self.params.low_freq.value();
+        let high_freq = self.params.high_freq.value();
+        let sample_rate = self.sample_rate.load(Ordering::Relaxed);
 
-    // The preset strip shares the row with the brand, so the header costs one 48 px band
-    // instead of a title band plus a separate bar.
-    let preset_left = (text_rect.right() + 26.0)
-        .max(rect.left() + 250.0)
-        .min(rect.right() - 360.0);
-    let preset_rect = Rect::from_min_max(
-        Pos2::new(preset_left, rect.top() + (H - 36.0) * 0.5),
-        Pos2::new(rect.right(), rect.top() + (H + 36.0) * 0.5),
-    );
-    editor
-        .presets
-        .show(ui, preset_rect, &editor.params, editor.gui_ctx.as_ref());
+        band_cards(ui, bands_rect, &self.params, &setter, low_freq, high_freq);
 
-    if editor.scale_menu.is_open() {
-        editor.scale_menu.show(ui, &title_rect);
+        let salt = ui.id().with("analyzer");
+        analyzer::show(
+            ui,
+            analyzer_rect,
+            salt,
+            &mut self.dragging_crossover,
+            analyzer::AnalyzerInput {
+                db_bins: &self.analyzer.db_bins,
+                sample_rate,
+                setter: &setter,
+                low: &self.params.low_freq,
+                high: &self.params.high_freq,
+                low_freq,
+                high_freq,
+            },
+        );
+
+        rack::show(ui, rack_rect, &self.params, &setter);
+        panel::show(
+            ui,
+            panel_rect,
+            &mut self.tab,
+            &self.params,
+            &setter,
+            sample_rate,
+        );
     }
 }
 
 fn band_cards(
-    ui: &mut egui::Ui,
+    ui: &egui::Ui,
+    rect: Rect,
     params: &SpectralOrgasmParams,
     setter: &ParamSetter,
     low_freq: f32,
     high_freq: f32,
 ) {
-    let card_w = ((ui.available_width() - th::GAP * 2.0) / 3.0).floor();
+    let card_w = (rect.width() - th::GAP * 2.0) / 3.0;
     let cards = [
-        ("low", &th::LOW_BAND, format!("20 - {low_freq:.0} Hz")),
-        (
-            "mid",
-            &th::MID_BAND,
-            format!("{low_freq:.0} - {high_freq:.0} Hz"),
-        ),
-        ("high", &th::HIGH_BAND, format!("{high_freq:.0} - 20k Hz")),
+        ("low", format!("20 – {low_freq:.0} Hz")),
+        ("mid", format!("{low_freq:.0} – {high_freq:.0} Hz")),
+        ("high", format!("{high_freq:.0} – 20k Hz")),
     ];
-
-    ui.horizontal(|ui| {
-        ui.spacing_mut().item_spacing.x = th::GAP;
-
-        for (band, (key, theme, range)) in params.bands().into_iter().zip(cards) {
-            let (rect, _) =
-                ui.allocate_exact_size(Vec2::new(card_w, w::BAND_CARD_H), Sense::hover());
-            let salt = ui.id().with(key);
-            w::band_card(ui, rect, salt, theme, &range, band, setter);
-        }
-    });
-}
-// ═══════════════════════════════════════════════════════════════════════════════
-//  Utility rack
-// ═══════════════════════════════════════════════════════════════════════════════
-
-/// Envelope, output and mode toggles in one framed, three-column strip.
-fn rack(ui: &mut egui::Ui, params: &SpectralOrgasmParams, setter: &ParamSetter) {
-    let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, RACK_H), Sense::hover());
-
-    let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, CornerRadius::same(th::HUD_RADIUS), th::BG_PANEL);
-    th::hud_surface(
-        &painter,
-        rect,
-        th::NEON_BORDER,
-        th::ACCENT,
-        th::ACCENT.linear_multiply(0.4),
-    );
-
-    let margin = th::MARGIN as f32;
-    let inner_top = rect.top() + margin;
-    let inner_w = rect.width() - margin * 2.0;
-    let col_w = (inner_w - w::COLUMN_GAP * 2.0) / 3.0;
-    let col_h = RACK_H - margin * 2.0;
-
-    let columns = [0usize, 1, 2].map(|i| {
-        Rect::from_min_size(
-            Pos2::new(
-                rect.left() + margin + i as f32 * (col_w + w::COLUMN_GAP),
-                inner_top,
-            ),
-            Vec2::new(col_w, col_h),
-        )
-    });
-
-    // Dividers between columns.
-    for i in 1..3 {
-        let x = rect.left() + margin + i as f32 * (col_w + w::COLUMN_GAP) - w::COLUMN_GAP * 0.5;
-        painter.line_segment(
-            [
-                Pos2::new(x, inner_top + 2.0),
-                Pos2::new(x, rect.bottom() - margin - 2.0),
-            ],
-            egui::Stroke::new(1.0, th::BORDER_DIVIDER),
+    for (i, (band, (key, range))) in params.bands().into_iter().zip(cards).enumerate() {
+        let card = Rect::from_min_size(
+            Pos2::new(rect.left() + i as f32 * (card_w + th::GAP), rect.top()),
+            Vec2::new(card_w, rect.height()),
         );
+        w::band_card(ui, card, ui.id().with(key), i, &range, band, setter);
+    }
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
+//  Value boxes on the real page
+// ═══════════════════════════════════════════════════════════════════════════════
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use egui::{Event, Key, Modifiers, PointerButton, RawInput};
+    use nice_plug::context::gui::{GuiContextInner, ParamSetter};
+    use nice_plug::context::PluginApi;
+    use nice_plug::params::internals::ParamPtr;
+    use nice_plug::plugin::PluginState;
+    use nice_plug::prelude::{FloatParam, Param, Params};
+
+    use super::widgets::value_box::{self, registry};
+    use super::*;
+
+    struct Host;
+
+    impl GuiContextInner for Host {
+        fn plugin_api(&self) -> PluginApi {
+            PluginApi::Standalone
+        }
+        unsafe fn raw_begin_set_parameter(&self, _param: ParamPtr) {}
+        unsafe fn raw_set_parameter_normalized(&self, param: ParamPtr, normalized: f32) {
+            unsafe {
+                param._internal_set_normalized_value(normalized);
+            }
+        }
+        unsafe fn raw_end_set_parameter(&self, _param: ParamPtr) {}
+        fn get_state(&self) -> PluginState {
+            PluginState {
+                version: String::new(),
+                params: Default::default(),
+                fields: Default::default(),
+            }
+        }
+        fn set_state(&self, _state: PluginState) {}
     }
 
-    w::slider_column(
-        ui,
-        columns[0],
-        ui.id().with("env"),
-        Some(heading("ENVELOPE")),
-        &[
-            w::Row {
-                label: "Attack",
-                label_w: 56.0,
-                param: &params.attack_time,
-                badge_w: 62.0,
-                gain_db: false,
-            },
-            w::Row {
-                label: "Release",
-                label_w: 56.0,
-                param: &params.release_time,
-                badge_w: 62.0,
-                gain_db: false,
-            },
-        ],
-        setter,
-        th::ACCENT,
-    );
+    struct Page {
+        editor: SpectralOrgasmEditor,
+        ctx: egui::Context,
+        time: f64,
+    }
 
-    w::slider_column(
-        ui,
-        columns[1],
-        ui.id().with("out"),
-        Some(heading("OUTPUT")),
-        &[
-            w::Row {
-                label: "In",
-                label_w: 56.0,
-                param: &params.input_gain,
-                badge_w: 62.0,
-                gain_db: true,
-            },
-            w::Row {
-                label: "Out",
-                label_w: 56.0,
-                param: &params.output_gain,
-                badge_w: 62.0,
-                gain_db: true,
-            },
-            w::Row {
-                label: "Mix",
-                label_w: 56.0,
-                param: &params.mix,
-                badge_w: 62.0,
-                gain_db: false,
-            },
-        ],
-        setter,
-        th::ACCENT,
-    );
-
-    // Modes column: two toggles side by side.
-    let col = columns[2];
-    th::paint_text(
-        ui,
-        &painter,
-        Pos2::new(col.left(), col.top() + 7.0),
-        egui::Align2::LEFT_CENTER,
-        heading("MODES"),
-    );
-
-    let btn_y = col.top() + w::HEADING_H;
-    let btn_w = (col.width() - 8.0) * 0.5;
-    w::toggle_in(
-        ui,
-        Rect::from_min_size(Pos2::new(col.left(), btn_y), Vec2::new(btn_w, 24.0)),
-        ui.id().with("web_toggle"),
-        "WEB",
-        &params.web_mode,
-        setter,
-        th::ACCENT_WEB,
-        true,
-    );
-    w::toggle_in(
-        ui,
-        Rect::from_min_size(
-            Pos2::new(col.left() + btn_w + 8.0, btn_y),
-            Vec2::new(btn_w, 24.0),
-        ),
-        ui.id().with("delta_toggle"),
-        "Δ",
-        &params.delta,
-        setter,
-        th::ACCENT,
-        true,
-    );
-
-    // Faint captions: fills the column's empty lower half and says what the modes do.
-    let caption_y = btn_y + 32.0;
-    th::paint_text(
-        ui,
-        &painter,
-        Pos2::new(col.left(), caption_y),
-        egui::Align2::LEFT_TOP,
-        egui::RichText::new("WEB - 3-band comb network")
-            .size(th::FONT_MICRO)
-            .color(th::TEXT_DIM),
-    );
-    th::paint_text(
-        ui,
-        &painter,
-        Pos2::new(col.left(), caption_y + 12.0),
-        egui::Align2::LEFT_TOP,
-        egui::RichText::new("Δ - outputs wet - dry only")
-            .size(th::FONT_MICRO)
-            .color(th::TEXT_DIM),
-    );
-}
-
-// ═══════════════════════════════════════════════════════════════════════════════
-//  Collapsible sections
-// ═══════════════════════════════════════════════════════════════════════════════
-
-/// Global envelope shaping: time/slow scales, curve, and the 12 per-band multipliers (U-4).
-fn envelope_body(
-    ui: &mut egui::Ui,
-    params: &SpectralOrgasmParams,
-    setter: &ParamSetter,
-) -> egui::Rect {
-    th::attached_bottom()
-        .show(ui, |ui| {
-            // Row 1: global controls.
-            let global_h = w::HEADING_H + w::SLIDER_ROW_H;
-            let columns = w::three_columns(ui, global_h);
-            w::slider_column(
-                ui,
-                columns[0],
-                ui.id().with("env_global_time"),
-                Some(heading("GLOBAL")),
-                &[w::Row {
-                    label: "Time Scale",
-                    label_w: 72.0,
-                    param: &params.env_time_scale,
-                    badge_w: 62.0,
-                    gain_db: false,
-                }],
-                setter,
-                th::ACCENT,
-            );
-            w::slider_column(
-                ui,
-                columns[1],
-                ui.id().with("env_global_slow"),
-                Some(heading_colored("SLOW ENVELOPE", th::ACCENT)),
-                &[w::Row {
-                    label: "Slow Scale",
-                    label_w: 72.0,
-                    param: &params.env_slow_scale,
-                    badge_w: 62.0,
-                    gain_db: false,
-                }],
-                setter,
-                th::ACCENT,
-            );
-            w::slider_column(
-                ui,
-                columns[2],
-                ui.id().with("env_global_curve"),
-                Some(heading_colored("FOLLOWER CURVE", th::ACCENT)),
-                &[w::Row {
-                    label: "Curve",
-                    label_w: 72.0,
-                    param: &params.env_curve,
-                    badge_w: 62.0,
-                    gain_db: false,
-                }],
-                setter,
-                th::ACCENT,
-            );
-
-            ui.add_space(6.0);
-
-            // Row 2: per-band envelope multipliers and band gain.
-            let mult_h = w::HEADING_H + w::ROW_PITCH * 4.0 + w::SLIDER_ROW_H;
-            let columns = w::three_columns(ui, mult_h);
-            let titles = [
-                ("LOW BAND", th::LOW_BAND.accent),
-                ("MID BAND", th::MID_BAND.accent),
-                ("HIGH BAND", th::HIGH_BAND.accent),
-            ];
-            for (i, (band, (title, accent))) in params.bands().into_iter().zip(titles).enumerate() {
-                w::slider_column(
-                    ui,
-                    columns[i],
-                    ui.id().with(("env_mult", i)),
-                    Some(heading_colored(title, accent)),
-                    &[
-                        w::Row {
-                            label: "Fast Atk",
-                            label_w: 62.0,
-                            param: band.fast_attack_mult,
-                            badge_w: 62.0,
-                            gain_db: false,
-                        },
-                        w::Row {
-                            label: "Fast Rel",
-                            label_w: 62.0,
-                            param: band.fast_release_mult,
-                            badge_w: 62.0,
-                            gain_db: false,
-                        },
-                        w::Row {
-                            label: "Slow Atk",
-                            label_w: 62.0,
-                            param: band.slow_attack_mult,
-                            badge_w: 62.0,
-                            gain_db: false,
-                        },
-                        w::Row {
-                            label: "Slow Rel",
-                            label_w: 62.0,
-                            param: band.slow_release_mult,
-                            badge_w: 62.0,
-                            gain_db: false,
-                        },
-                        w::Row {
-                            label: "Gain",
-                            label_w: 62.0,
-                            param: band.gain,
-                            badge_w: 62.0,
-                            gain_db: false,
-                        },
-                    ],
-                    setter,
-                    accent,
-                );
-            }
-        })
-        .response
-        .rect
-}
-
-fn web_body(ui: &mut egui::Ui, params: &SpectralOrgasmParams, setter: &ParamSetter) -> egui::Rect {
-    th::attached_bottom()
-        .show(ui, |ui| {
-            let height = w::HEADING_H + w::ROW_PITCH * 2.0 + w::SLIDER_ROW_H;
-            let columns = w::three_columns(ui, height);
-
-            let titles = [
-                ("LOW COMB", th::LOW_BAND.accent),
-                ("MID COMB", th::MID_BAND.accent),
-                ("HIGH COMB", th::HIGH_BAND.accent),
-            ];
-            for (i, (band, (title, accent))) in params.bands().into_iter().zip(titles).enumerate() {
-                let salt = ui.id().with(("comb", i));
-                w::slider_column(
-                    ui,
-                    columns[i],
-                    salt,
-                    Some(heading_colored(title, accent)),
-                    &[
-                        w::Row {
-                            label: "Delay",
-                            label_w: 56.0,
-                            param: band.comb_delay,
-                            badge_w: 62.0,
-                            gain_db: false,
-                        },
-                        w::Row {
-                            label: "Feedback",
-                            label_w: 56.0,
-                            param: band.comb_feedback,
-                            badge_w: 62.0,
-                            gain_db: false,
-                        },
-                        w::Row {
-                            label: "Mix",
-                            label_w: 56.0,
-                            param: band.comb_mix,
-                            badge_w: 62.0,
-                            gain_db: false,
-                        },
-                    ],
-                    setter,
-                    accent,
-                );
-            }
-        })
-        .response
-        .rect
-}
-
-fn advanced_body(
-    ui: &mut egui::Ui,
-    params: &SpectralOrgasmParams,
-    setter: &ParamSetter,
-    host_sample_rate: f32,
-) -> egui::Rect {
-    th::attached_bottom()
-        .show(ui, |ui| {
-            let width = ui.available_width();
-            let (rect, _) = ui.allocate_exact_size(Vec2::new(width, 124.0), Sense::hover());
-            let clip_enabled = params.safety_clip.value();
-
-            // Row 1: master toggles keep their original positions.
-            let btn_w = 140.0;
-            w::toggle_in(
-                ui,
-                Rect::from_min_size(rect.left_top(), Vec2::new(btn_w, 24.0)),
-                ui.id().with("safety"),
-                "SAFETY CLIP",
-                &params.safety_clip,
-                setter,
-                th::ACCENT,
-                true,
-            );
-            w::toggle_in(
-                ui,
-                Rect::from_min_size(
-                    Pos2::new(rect.left() + btn_w + 8.0, rect.top()),
-                    Vec2::new(btn_w, 24.0),
-                ),
-                ui.id().with("dc"),
-                "DC BLOCKER",
-                &params.dc_blocker,
-                setter,
-                th::ACCENT,
-                true,
-            );
-
-            th::paint_text(
-                ui,
-                &ui.painter_at(rect),
-                Pos2::new(rect.right(), rect.top() + 13.0),
-                egui::Align2::RIGHT_CENTER,
-                egui::RichText::new("DC blocker at input  •  safety clip curve at output.")
-                    .size(th::FONT_LABEL)
-                    .color(th::TEXT_DIM),
-            );
-
-            // Row 2: safety-clip curve controls, dimmed while safety clip is off.
-            let clip_y = rect.top() + 34.0;
-            w::toggle_in(
-                ui,
-                Rect::from_min_size(Pos2::new(rect.left(), clip_y), Vec2::new(btn_w, 24.0)),
-                ui.id().with("soft_clip"),
-                "SOFT CLIP",
-                &params.clip_soft,
-                setter,
-                th::ACCENT,
-                clip_enabled,
-            );
-
-            let gap = 16.0;
-            let start_x = rect.left() + btn_w + 8.0;
-            let cell_w = (rect.right() - start_x - gap * 2.0) / 3.0;
-            for (i, (label, param)) in [
-                ("Threshold", &params.clip_threshold),
-                ("Knee", &params.clip_knee),
-                ("Ceiling", &params.clip_ceiling),
-            ]
-            .into_iter()
-            .enumerate()
-            {
-                let row = Rect::from_min_size(
-                    Pos2::new(start_x + i as f32 * (cell_w + gap), clip_y),
-                    Vec2::new(cell_w, 24.0),
-                );
-                let label_w = 62.0;
-                let badge_w = 62.0;
-                let config = w::SliderConfig {
-                    label,
-                    label_w,
-                    param,
-                    track_w: (cell_w - label_w - badge_w - 16.0).max(40.0),
-                    badge_w,
-                    gain_db: false,
-                    enabled: clip_enabled,
-                };
-                w::slider(
-                    ui,
-                    row,
-                    ui.id().with(("clip_slider", i)),
-                    &config,
-                    setter,
-                    th::ACCENT,
-                );
-            }
-
-            // Row 3: stereo detection routing (independent / linked / mid-side + link).
-            let stereo_y = rect.top() + 64.0;
-            let seg_x = rect.left() + 104.0;
-            let seg_w = 330.0;
-            th::paint_text(
-                ui,
-                &ui.painter_at(rect),
-                Pos2::new(rect.left(), stereo_y + 12.0),
-                egui::Align2::LEFT_CENTER,
-                egui::RichText::new("STEREO DETECTION")
-                    .size(th::FONT_LABEL)
-                    .color(th::TEXT_MUTED),
-            );
-            w::segmented(
-                ui,
-                Rect::from_min_size(Pos2::new(seg_x, stereo_y), Vec2::new(seg_w, 24.0)),
-                ui.id().with("stereo_mode"),
-                &["INDEPENDENT", "LINKED", "MID/SIDE"],
-                &params.stereo_mode,
-                setter,
-                th::ACCENT,
-                true,
-            );
-            let linked = params.stereo_mode.value() == 1;
-            let link_x = seg_x + seg_w + 18.0;
-            let link_w = rect.right() - link_x;
-            let link_row = Rect::from_min_size(
-                Pos2::new(link_x, stereo_y),
-                Vec2::new(link_w.max(120.0), 24.0),
-            );
-            let label_w = 46.0;
-            let badge_w = 62.0;
-            let config = w::SliderConfig {
-                label: "Link",
-                label_w,
-                param: &params.stereo_link,
-                track_w: (link_row.width() - label_w - badge_w - 16.0).max(40.0),
-                badge_w,
-                gain_db: false,
-                enabled: linked,
+    impl Page {
+        fn new() -> Self {
+            let params = Arc::new(SpectralOrgasmParams::default());
+            let (_, consumer) = rtrb::RingBuffer::new(16);
+            let mut editor = SpectralOrgasmEditor {
+                params: params.clone(),
+                analyzer: SpectrumAnalyzer::new(consumer),
+                sample_rate: Arc::new(AtomicF32::new(48_000.0)),
+                gui_ctx: None,
+                presets: PresetBarState::without_library(),
+                tab: 0,
+                dragging_crossover: None,
+                scale_menu: ScaleMenuState::new(1.0),
+                resize: ResizeState::default(),
             };
-            w::slider(
-                ui,
-                link_row,
-                ui.id().with("stereo_link"),
-                &config,
-                setter,
-                th::ACCENT,
-            );
+            let gui = GuiContext::new(Arc::new(Host));
+            // Enable the controls that are dimmed by default.
+            let setter: ParamSetter = gui.param_setter();
+            setter.set_parameter(&params.safety_clip, true);
+            setter.set_parameter(&params.stereo_mode, 1);
+            editor.gui_ctx = Some(gui);
+            Self {
+                editor,
+                ctx: theme::test_context(),
+                time: 10.0,
+            }
+        }
 
-            // Row 4: optional 2x / 4x oversampling + reported host latency.
-            let over_y = rect.top() + 94.0;
-            th::paint_text(
-                ui,
-                &ui.painter_at(rect),
-                Pos2::new(rect.left(), over_y + 12.0),
-                egui::Align2::LEFT_CENTER,
-                egui::RichText::new("OVERSAMPLING")
-                    .size(th::FONT_LABEL)
-                    .color(th::TEXT_MUTED),
-            );
-            let over_w = 240.0;
-            w::segmented(
-                ui,
-                Rect::from_min_size(Pos2::new(seg_x, over_y), Vec2::new(over_w, 24.0)),
-                ui.id().with("oversample"),
-                &["OFF", "2X", "4X"],
-                &params.oversample,
-                setter,
-                th::ACCENT,
-                true,
-            );
-            let latency = crate::dsp::oversample::latency_for_param(
-                params.oversample.value().clamp(0, 2) as u8,
-                host_sample_rate,
-            );
-            th::paint_text(
-                ui,
-                &ui.painter_at(rect),
-                Pos2::new(seg_x + over_w + 18.0, over_y + 12.0),
-                egui::Align2::LEFT_CENTER,
-                egui::RichText::new(format!("Latency: {latency} samples"))
-                    .size(th::FONT_LABEL)
-                    .color(th::TEXT_DIM),
-            );
-        })
-        .response
-        .rect
-}
+        /// One frame; returns the boxes drawn in it.
+        fn frame(&mut self, events: Vec<Event>) -> Vec<(usize, Rect)> {
+            self.time += 0.05;
+            let window = Rect::from_min_size(Pos2::ZERO, Vec2::new(BASE_WIDTH, BASE_HEIGHT));
+            let input = RawInput {
+                screen_rect: Some(window),
+                time: Some(self.time),
+                events,
+                ..Default::default()
+            };
+            let editor = &mut self.editor;
+            let mut output = self.ctx.run_ui(input, |ui| {
+                registry::take(ui.ctx());
+                editor.page(ui, window.shrink(th::MARGIN));
+                value_box::end_pass(ui.ctx());
+            });
+            output.textures_delta.clear();
+            registry::take(&self.ctx)
+        }
 
-// ═══════════════════════════════════════════════════════════════════════════════
-//  Footer
-// ═══════════════════════════════════════════════════════════════════════════════
+        fn button(&mut self, pos: Pos2, pressed: bool) {
+            self.frame(vec![
+                Event::PointerMoved(pos),
+                Event::PointerButton {
+                    pos,
+                    button: PointerButton::Primary,
+                    pressed,
+                    modifiers: Modifiers::NONE,
+                },
+            ]);
+        }
 
-fn footer(ui: &mut egui::Ui) {
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 20.0), Sense::hover());
-    let painter = ui.painter_at(rect);
+        fn type_and_enter(&mut self, rect: Rect, text: &str) {
+            self.time += 1.0;
+            self.button(rect.center(), true);
+            self.button(rect.center(), false);
+            self.frame(vec![]);
+            assert!(value_box::is_editing(&self.ctx), "no field at {rect:?}");
+            self.frame(vec![Event::Text(text.to_string())]);
+            self.frame(vec![Event::Key {
+                key: Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }]);
+            assert!(!value_box::is_editing(&self.ctx));
+        }
+    }
 
-    // Neon finish: a hairline rule along the top edge, with a short accent tick at the
-    // start. Both live inside the footer's own 20 px band; the text is untouched.
-    // Half-pixel offset: a 1 px stroke centred on the clip edge would be cut in half.
-    let rule_y = rect.top() + 0.5;
-    painter.line_segment(
-        [
-            Pos2::new(rect.left(), rule_y),
-            Pos2::new(rect.right(), rule_y),
-        ],
-        egui::Stroke::new(1.0, th::NEON_BORDER),
-    );
-    painter.line_segment(
-        [
-            Pos2::new(rect.left(), rule_y),
-            Pos2::new(rect.left() + th::FOOTER_TICK_LEN, rule_y),
-        ],
-        egui::Stroke::new(1.0, th::ACCENT.linear_multiply(0.4)),
-    );
+    #[test]
+    fn every_value_box_on_every_tab_takes_typed_input() {
+        let mut page = Page::new();
+        let params = page.editor.params.clone();
+        let floats: Vec<*const FloatParam> = params
+            .param_map()
+            .into_iter()
+            .filter_map(|(_, ptr, _)| match ptr {
+                ParamPtr::FloatParam(ptr) => Some(ptr),
+                _ => None,
+            })
+            .collect();
+        let mut seen = BTreeSet::new();
 
-    th::paint_text(
-        ui,
-        &painter,
-        Pos2::new(rect.left(), rect.center().y),
-        egui::Align2::LEFT_CENTER,
-        egui::RichText::new(
-            "DRAG TO ADJUST   •   DOUBLE-CLICK TO RESET   •   SHIFT FOR FINE TUNE   •   DRAG CORNER TO SCALE",
-        )
-        .size(th::FONT_SMALL)
-        .color(th::TEXT_DIM),
-    );
-    th::paint_text(
-        ui,
-        &painter,
-        // Inset to clear the window's resize grip.
-        Pos2::new(rect.right() - 12.0, rect.center().y),
-        egui::Align2::RIGHT_CENTER,
-        egui::RichText::new(format!("v{}", env!("CARGO_PKG_VERSION")))
-            .size(th::FONT_SMALL)
-            .color(th::TEXT_DIM),
-    );
-}
+        for tab in 0..3 {
+            page.editor.tab = tab;
+            page.frame(vec![]);
+            for (address, rect) in page.frame(vec![]) {
+                if !seen.insert(address) {
+                    continue;
+                }
+                let param = floats
+                    .iter()
+                    // Safety: `params` owns every pointee and outlives the test.
+                    .map(|ptr| unsafe { &**ptr })
+                    .find(|p| *p as *const FloatParam as usize == address)
+                    .expect("a box for an unknown parameter");
+                let before = param.value();
+                page.type_and_enter(rect, "-1e9");
+                let low = param.modulated_normalized_value();
+                // The crossover labels move with their value, so find the box again.
+                let rect = page
+                    .frame(vec![])
+                    .into_iter()
+                    .find(|(a, _)| *a == address)
+                    .expect("box vanished")
+                    .1;
+                page.type_and_enter(rect, "1e9");
+                let high = param.modulated_normalized_value();
+                assert!(
+                    low < high,
+                    "{} did not follow typing: {low} then {high}",
+                    param.name()
+                );
+                let gui = page.editor.gui_ctx.clone().unwrap();
+                gui.param_setter().set_parameter(param, before);
+            }
+        }
 
-// ═══════════════════════════════════════════════════════════════════════════════
-//  Small helpers
-// ═══════════════════════════════════════════════════════════════════════════════
+        assert_eq!(seen.len(), floats.len());
+        assert_eq!(seen.len(), 47);
+    }
 
-fn heading(text: &str) -> egui::RichText {
-    th::caps(text, th::FONT_BODY).strong().color(th::TEXT_MUTED)
-}
+    #[test]
+    fn a_drag_starting_on_a_crossover_label_still_moves_the_crossover() {
+        let mut page = Page::new();
+        let params = page.editor.params.clone();
+        let address = &params.low_freq as *const FloatParam as usize;
+        page.frame(vec![]);
+        let rect = page
+            .frame(vec![])
+            .into_iter()
+            .find(|(a, _)| *a == address)
+            .unwrap()
+            .1;
+        let before = params.low_freq.value();
 
-fn heading_colored(text: &str, color: egui::Color32) -> egui::RichText {
-    th::caps(text, th::FONT_BODY).strong().color(color)
+        page.button(rect.center(), true);
+        for dx in [20.0, 60.0] {
+            page.frame(vec![Event::PointerMoved(
+                rect.center() + Vec2::new(dx, 0.0),
+            )]);
+        }
+        page.button(rect.center() + Vec2::new(60.0, 0.0), false);
+
+        assert!(!value_box::is_editing(&page.ctx));
+        assert!(params.low_freq.value() > before);
+    }
 }

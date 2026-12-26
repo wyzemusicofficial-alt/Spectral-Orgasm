@@ -1,7 +1,7 @@
 // src/gui/widgets/mod.rs
 //
 // Reusable control primitives: rotary knobs, horizontal sliders, value readouts, toggle
-// buttons, accordion headers and the band card.
+// keys, segmented selectors and the band window.
 //
 // Every widget draws into an explicitly allocated `Rect` instead of letting auto-layout
 // decide widths. That keeps columns aligned and stops long labels from pushing cards
@@ -12,15 +12,14 @@ mod band_card;
 mod knob;
 mod slider;
 mod toggles;
+pub mod value_box;
 
 pub use badge::value_pill;
-pub use band_card::{band_card, BAND_CARD_H};
-pub use knob::knob;
-pub use slider::{
-    slider, slider_column, three_columns, Row, SliderConfig, COLUMN_GAP, HEADING_H, ROW_PITCH,
-    SLIDER_ROW_H,
-};
-pub use toggles::{accordion_header, mini_toggle, segmented, toggle_in};
+pub use band_card::band_card;
+pub use knob::{knob, utility_knob};
+pub use slider::{slider, slider_column, split_columns, Row, SliderConfig};
+pub use toggles::{int_selector, mini_toggle, segmented, toggle_in};
+pub use value_box::{value_box, ValueBox};
 
 use egui::{Response, Ui, Vec2};
 use nice_plug::context::gui::ParamSetter;
@@ -30,9 +29,12 @@ use crate::params::format_gain_db;
 
 // ── Metrics ───────────────────────────────────────────────────────────────────
 
+/// The band knobs.
 pub const KNOB_SIZE: f32 = 76.0;
-pub(super) const KNOB_PILL_W: f32 = 72.0;
-pub(super) const PILL_H: f32 = 18.0;
+/// Knobs of the controls that belong to no band.
+pub const UTILITY_KNOB_SIZE: f32 = 58.0;
+pub(super) const KNOB_PILL_W: f32 = 76.0;
+pub(super) const PILL_H: f32 = 19.0;
 
 /// Pixels of vertical travel required for a knob to sweep its full range.
 pub(super) const KNOB_SPAN_PX: f32 = 170.0;
@@ -53,18 +55,62 @@ pub(super) fn reset_to_default(setter: &ParamSetter, param: &FloatParam) {
     setter.end_set_parameter(param);
 }
 
-/// Format a FloatParam value for display with 2 decimal places.
+/// A FloatParam value with 2 decimal places and its unit.
 pub(super) fn format_param_value(param: &FloatParam) -> String {
-    format!("{:.2}", param.value())
+    format!("{:.2}{}", param.value(), param.unit())
 }
 
-/// Slider value readout. Gain sliders share the host formatter's true-mute rule, so the
-/// bottom of Input/Output reads `-inf` instead of `-24.00`.
-pub(super) fn format_slider_value(param: &FloatParam, gain_db: bool) -> String {
+/// Readout for controls that may be gains. Those share the host formatter's true-mute rule,
+/// so the bottom of Input/Output reads `-inf` instead of `-24.00`.
+pub fn format_slider_value(param: &FloatParam, gain_db: bool) -> String {
     if gain_db {
-        format_gain_db(param.value(), 2)
+        format!("{}{}", format_gain_db(param.value(), 2), param.unit())
     } else {
         format_param_value(param)
+    }
+}
+
+// ── Keyboard ──────────────────────────────────────────────────────────────────
+
+/// Adjust a focused control: arrows step 1 % (Shift: 10 %), Home/End jump to the range ends.
+pub(super) fn keyboard_adjust(
+    ui: &Ui,
+    response: &Response,
+    param: &FloatParam,
+    setter: &ParamSetter,
+) {
+    if !response.has_focus() {
+        return;
+    }
+    // Claim the arrow keys so egui's directional focus navigation does not move focus to a
+    // neighbouring control while the user is adjusting this one.
+    ui.memory_mut(|m| {
+        m.set_focus_lock_filter(
+            response.id,
+            egui::EventFilter {
+                horizontal_arrows: true,
+                vertical_arrows: true,
+                ..Default::default()
+            },
+        );
+    });
+    let current = param.range().normalize(param.value());
+    let target = ui.input(|i| {
+        let step = if i.modifiers.shift { 0.1 } else { 0.01 };
+        if i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::ArrowUp) {
+            Some(current + step)
+        } else if i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::ArrowDown) {
+            Some(current - step)
+        } else if i.key_pressed(egui::Key::Home) {
+            Some(0.0)
+        } else if i.key_pressed(egui::Key::End) {
+            Some(1.0)
+        } else {
+            None
+        }
+    });
+    if let Some(target) = target {
+        set_normalized(setter, param, target);
     }
 }
 

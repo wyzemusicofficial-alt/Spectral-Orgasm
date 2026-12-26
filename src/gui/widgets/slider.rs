@@ -1,14 +1,18 @@
 // src/gui/widgets/slider.rs
 //
-// Horizontal slider rows, their configuration and the three-column stack layout.
+// Horizontal slider rows, their configuration and the column layout.
 
 use egui::{Color32, CornerRadius, Id, Pos2, Rect, Sense, Ui, Vec2};
 use nice_plug::context::gui::ParamSetter;
 use nice_plug::prelude::FloatParam;
 
-use super::super::theme as th;
-use super::badge::paint_badge_colored;
-use super::{format_slider_value, reset_to_default, set_normalized, PILL_H};
+use super::super::skin::{self, glow};
+use super::super::{sprites, theme as th};
+use super::badge::readout;
+use super::{
+    format_slider_value, keyboard_adjust, reset_to_default, set_normalized, value_box, ValueBox,
+    PILL_H,
+};
 
 // ── Horizontal slider ─────────────────────────────────────────────────────────
 
@@ -51,13 +55,15 @@ pub fn slider(
         &painter,
         Pos2::new(row.left(), cy),
         egui::Align2::LEFT_CENTER,
-        egui::RichText::new(config.label)
-            .size(th::FONT_LABEL)
-            .color(if config.enabled {
-                th::TEXT_MUTED
+        th::text(
+            config.label,
+            th::FONT_LABEL,
+            if config.enabled {
+                th::TEXT_SOFT
             } else {
-                th::TEXT_DIM
-            }),
+                th::TEXT_OFF
+            },
+        ),
     );
 
     let track = Rect::from_min_max(
@@ -97,153 +103,77 @@ pub fn slider(
     }
 
     // Keyboard adjustment when focused (Tab reaches the slider through `Sense::FOCUSABLE`).
-    // Arrows step 1 % (Shift: 10 %); Home/End jump to the range ends.
-    if config.enabled && response.has_focus() {
-        // Claim the arrow keys so egui's directional focus navigation does not move focus
-        // to a neighbouring control while the user is adjusting this slider.
-        ui.memory_mut(|m| {
-            m.set_focus_lock_filter(
-                response.id,
-                egui::EventFilter {
-                    horizontal_arrows: true,
-                    vertical_arrows: true,
-                    ..Default::default()
-                },
-            );
-        });
-        let current = config.param.range().normalize(config.param.value());
-        let step = if ui.input(|i| i.modifiers.shift) {
-            0.1
-        } else {
-            0.01
-        };
-        let target = ui.input(|i| {
-            if i.key_pressed(egui::Key::ArrowRight) || i.key_pressed(egui::Key::ArrowUp) {
-                Some((current + step).clamp(0.0, 1.0))
-            } else if i.key_pressed(egui::Key::ArrowLeft) || i.key_pressed(egui::Key::ArrowDown) {
-                Some((current - step).clamp(0.0, 1.0))
-            } else if i.key_pressed(egui::Key::Home) {
-                Some(0.0)
-            } else if i.key_pressed(egui::Key::End) {
-                Some(1.0)
-            } else {
-                None
-            }
-        });
-        if let Some(t) = target {
-            set_normalized(setter, config.param, t);
-        }
+    if config.enabled {
+        keyboard_adjust(ui, &response, config.param, setter);
     }
 
     let norm = config.param.range().normalize(config.param.value());
 
     // Visible focus outline for keyboard users.
     if config.enabled && response.has_focus() {
-        painter.rect_stroke(
-            track.expand(3.0),
-            CornerRadius::same(th::HUD_RADIUS),
-            egui::Stroke::new(1.0, accent),
-            egui::StrokeKind::Inside,
-        );
+        skin::focus_ring(&painter, track.shrink2(Vec2::new(0.0, 2.0)));
     }
 
-    let pressed = config.enabled && response.is_pointer_button_down_on();
-
-    // Track bed.
-    painter.rect_filled(
-        Rect::from_min_max(
-            Pos2::new(track.left(), cy - 2.5),
-            Pos2::new(track.right(), cy + 2.5),
-        ),
-        CornerRadius::same(th::HUD_RADIUS),
-        if config.enabled {
-            th::SLIDER_TRACK
-        } else {
-            th::BG_INSET
-        },
+    let handle = Pos2::new(track.left() + norm * track.width(), cy);
+    let bed = Rect::from_x_y_ranges(track.x_range(), cy - 3.5..=cy + 3.5);
+    skin::slot(&painter, bed);
+    let filled = bed.shrink(1.0).with_max_x(handle.x);
+    let fill = if config.enabled { accent } else { th::TEXT_OFF };
+    if config.enabled {
+        painter.rect_filled(
+            filled.expand(2.0),
+            CornerRadius::same(5),
+            glow(accent, 0.22),
+        );
+    }
+    painter.rect_filled(filled, CornerRadius::same(3), fill);
+    painter.hline(
+        filled.x_range(),
+        filled.top() + 1.0,
+        egui::Stroke::new(1.0, glow(Color32::WHITE, 0.55)),
     );
 
-    let live_accent = if config.enabled { accent } else { th::TEXT_DIM };
-    let handle_x = track.left() + norm * track.width();
+    if config.enabled {
+        let lift = if response.is_pointer_button_down_on() {
+            0.6
+        } else if response.hovered() || response.dragged() {
+            0.35
+        } else {
+            0.0
+        };
+        sprites::bead(&painter, handle, 8.0, lift);
+    } else {
+        painter.circle_filled(handle, 6.0, th::TEXT_OFF);
+    }
 
-    // Soft glow behind the active portion, then the active fill itself.
-    painter.rect_filled(
-        Rect::from_min_max(
-            Pos2::new(track.left(), cy - 4.0),
-            Pos2::new(handle_x, cy + 4.0),
-        ),
-        4.0,
-        live_accent.linear_multiply(if pressed { 0.12 } else { 0.08 }),
-    );
-    painter.rect_filled(
-        Rect::from_min_max(
-            Pos2::new(track.left(), cy - 2.5),
-            Pos2::new(handle_x, cy + 2.5),
-        ),
-        CornerRadius::same(th::HUD_RADIUS),
-        live_accent.linear_multiply(if pressed { 0.75 } else { 0.55 }),
-    );
-
-    // Handle.
-    let handle = Pos2::new(handle_x, cy);
-    let hot = config.enabled && (response.hovered() || response.dragged());
-    painter.circle_filled(
-        handle,
-        7.0,
-        th::state_color(
-            live_accent.linear_multiply(0.1),
-            live_accent.linear_multiply(0.25),
-            live_accent.linear_multiply(0.36),
-            hot,
-            pressed,
-        ),
-    );
-    painter.circle_filled(
-        handle,
-        5.0,
-        if !config.enabled {
-            th::TEXT_DIM
-        } else if hot {
-            th::SLIDER_HANDLE_HOT
-        } else {
-            th::SLIDER_HANDLE
-        },
-    );
-    painter.circle_filled(
-        handle,
-        2.0,
-        if config.enabled {
-            th::SLIDER_HANDLE_CORE
-        } else {
-            th::BG_INSET
-        },
-    );
-
-    paint_badge_colored(
-        ui,
-        badge,
-        &format_slider_value(config.param, config.gain_db),
-        if config.enabled {
-            th::NEON_BORDER
-        } else {
-            th::BORDER_DIVIDER
-        },
-        if config.enabled {
-            th::TEXT_PRIMARY
-        } else {
-            th::TEXT_DIM
-        },
-    );
+    let (edge, color) = if config.enabled {
+        (th::ICE.gamma_multiply(0.4), th::TEXT)
+    } else {
+        (th::GRID_STRONG.gamma_multiply(0.6), th::TEXT_OFF)
+    };
+    let value = format_slider_value(config.param, config.gain_db);
+    let value_config = ValueBox {
+        param: config.param,
+        setter,
+        // Not `Sense::click()`: a focusable badge would catch the slider's arrow keys.
+        sense: Sense::CLICK,
+        enabled: config.enabled,
+        reset_on_double_click: false,
+        font_size: th::FONT_LABEL,
+        limits: None,
+    };
+    if value_box(ui, badge, id.with("value"), &value, &value_config).is_some() {
+        readout(ui, badge, &value, edge, color);
+    }
 }
-
 // ── Column layout ─────────────────────────────────────────────────────────────
 
 /// Pitch between stacked slider rows inside a column.
-pub const ROW_PITCH: f32 = 26.0;
+pub const ROW_PITCH: f32 = 24.0;
 /// Height reserved for a column heading.
 pub const HEADING_H: f32 = 18.0;
 /// Gutter left between columns, where the divider line is drawn.
-pub const COLUMN_GAP: f32 = 26.0;
+const COLUMN_GAP: f32 = 26.0;
 
 /// One slider row: label and badge widths are fixed so columns stay aligned; the track
 /// fills whatever width is left over.
@@ -255,38 +185,20 @@ pub struct Row<'a> {
     pub gain_db: bool,
 }
 
-/// Reserve a full-width strip and split it into three equal column rects, drawing a
-/// divider line in each gutter.
-pub fn three_columns(ui: &mut Ui, height: f32) -> [Rect; 3] {
-    let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(Vec2::new(width, height), Sense::hover());
-
-    let col_w = (width - COLUMN_GAP * 2.0) / 3.0;
-    let columns = [
-        Rect::from_min_size(Pos2::new(rect.left(), rect.top()), Vec2::new(col_w, height)),
-        Rect::from_min_size(
-            Pos2::new(rect.left() + col_w + COLUMN_GAP, rect.top()),
-            Vec2::new(col_w, height),
-        ),
-        Rect::from_min_size(
-            Pos2::new(rect.left() + (col_w + COLUMN_GAP) * 2.0, rect.top()),
-            Vec2::new(col_w, height),
-        ),
-    ];
-
-    let painter = ui.painter_at(rect);
-    for i in 1..3 {
-        let x = rect.left() + i as f32 * (col_w + COLUMN_GAP) - COLUMN_GAP * 0.5;
-        painter.line_segment(
-            [
-                Pos2::new(x, rect.top() + 2.0),
-                Pos2::new(x, rect.bottom() - 2.0),
-            ],
-            egui::Stroke::new(1.0, th::BORDER_DIVIDER),
-        );
-    }
-
-    columns
+/// Split `rect` into `N` equal columns, drawing a divider line in each gutter.
+pub fn split_columns<const N: usize>(painter: &egui::Painter, rect: Rect) -> [Rect; N] {
+    let col_w = (rect.width() - COLUMN_GAP * (N - 1) as f32) / N as f32;
+    std::array::from_fn(|i| {
+        let left = rect.left() + i as f32 * (col_w + COLUMN_GAP);
+        if i > 0 {
+            painter.vline(
+                left - COLUMN_GAP * 0.5,
+                rect.top() + 2.0..=rect.bottom() - 2.0,
+                egui::Stroke::new(1.0, th::GRID_STRONG),
+            );
+        }
+        Rect::from_min_size(Pos2::new(left, rect.top()), Vec2::new(col_w, rect.height()))
+    })
 }
 
 /// Paint a column heading plus a stack of slider rows into `col`.
@@ -346,6 +258,7 @@ mod tests {
     use super::super::test_support::{button_event, TestHost};
     use super::super::{format_slider_value, set_normalized};
     use super::{slider, SliderConfig};
+    use crate::gui::theme::test_context;
     use crate::params::GAIN_MIN_DB;
 
     const SLIDER_LABEL_W: f32 = 56.0;
@@ -412,7 +325,7 @@ mod tests {
     }
 
     fn setup_slider() -> (egui::Context, GuiContext, FloatParam) {
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         let host = GuiContext::new(Arc::new(TestHost));
         let param = FloatParam::new("Test", 0.5, FloatRange::Linear { min: 0.0, max: 1.0 });
 
@@ -618,7 +531,7 @@ mod tests {
 
     #[test]
     fn slider_arrows_keep_focus_among_neighbors() {
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         let host = GuiContext::new(Arc::new(TestHost));
         let a = FloatParam::new("A", 0.5, FloatRange::Linear { min: 0.0, max: 1.0 });
         let b = FloatParam::new("B", 0.5, FloatRange::Linear { min: 0.0, max: 1.0 });
@@ -675,7 +588,7 @@ mod tests {
 
     #[test]
     fn slider_disabled_ignores_pointer() {
-        let ctx = egui::Context::default();
+        let ctx = test_context();
         let host = GuiContext::new(Arc::new(TestHost));
         let param = FloatParam::new("Test", 0.5, FloatRange::Linear { min: 0.0, max: 1.0 });
         let cy = slider_row_rect().center().y;

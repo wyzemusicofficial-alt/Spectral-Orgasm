@@ -1,38 +1,32 @@
 // src/gui/widgets/knob.rs
 //
-// Rotary knob and its arc helper.
+// Rotary knobs: a PBR chrome cap in a lit groove.
 
 use std::f32::consts::PI;
 
-use egui::{Color32, Id, PointerButton, Rect, Sense, Ui, Vec2};
+use egui::{Color32, Id, PointerButton, Pos2, Rect, Response, Sense, Shape, Ui, Vec2};
 use nice_plug::context::gui::ParamSetter;
-use nice_plug::prelude::FloatParam;
+use nice_plug::prelude::{FloatParam, Param};
 
-use super::super::theme as th;
-use super::{drag_norm, reset_to_default, set_normalized};
+use super::super::skin::glow;
+use super::super::{sprites, theme as th};
+use super::{drag_norm, keyboard_adjust, reset_to_default, set_normalized};
 
 // ── Arc helper ────────────────────────────────────────────────────────────────
 
-fn draw_arc(
-    painter: &egui::Painter,
-    center: egui::Pos2,
-    radius: f32,
-    start: f32,
-    end: f32,
-    stroke: egui::Stroke,
-) {
-    let span = (end - start).abs();
-    let steps = ((span * 32.0 / PI) as usize + 1).clamp(1, 64);
-    let mut prev = center + radius * Vec2::new(start.cos(), start.sin());
-    for i in 1..=steps {
-        let a = start + (end - start) * (i as f32 / steps as f32);
-        let p = center + radius * Vec2::new(a.cos(), a.sin());
-        painter.line_segment([prev, p], stroke);
-        prev = p;
-    }
+/// An arc as one path, so translucent glow strokes do not bead at the joints.
+fn arc(center: Pos2, radius: f32, start: f32, end: f32, width: f32, color: Color32) -> Shape {
+    let steps = (((end - start).abs() * 32.0 / PI) as usize + 1).clamp(1, 64);
+    let points = (0..=steps)
+        .map(|i| {
+            let angle = start + (end - start) * (i as f32 / steps as f32);
+            center + radius * Vec2::angled(angle)
+        })
+        .collect();
+    Shape::line(points, egui::Stroke::new(width, color))
 }
 
-// ── Rotary knob ───────────────────────────────────────────────────────────────
+// ── Rotary knobs ──────────────────────────────────────────────────────────────
 
 /// Draw a rotary knob inside `rect`: drag to change, right-click or double-click to
 /// reset to the parameter's default value.
@@ -48,6 +42,37 @@ pub fn knob(
     accent: Color32,
 ) {
     let response = ui.interact(rect, id, Sense::click_and_drag());
+    let norm = pointer_input(ui, &response, param, setter);
+    draw_knob(ui, rect, param, norm, accent, &response);
+}
+
+/// A [`knob`] that also takes keyboard focus, for the controls that belong to no band.
+pub fn utility_knob(
+    ui: &Ui,
+    rect: Rect,
+    id: Id,
+    param: &FloatParam,
+    setter: &ParamSetter,
+    accent: Color32,
+) {
+    let response = ui.interact(rect, id, Sense::click_and_drag());
+    if response.is_pointer_button_down_on() || response.clicked() {
+        response.request_focus();
+    }
+    keyboard_adjust(ui, &response, param, setter);
+    let norm = pointer_input(ui, &response, param, setter);
+    draw_knob(ui, rect, param, norm, accent, &response);
+    if response.has_focus() {
+        ui.painter().circle_stroke(
+            rect.center(),
+            rect.width() * 0.5 + 2.0,
+            egui::Stroke::new(2.0, th::FOCUS),
+        );
+    }
+}
+
+/// Apply reset and drag, and return the position to draw.
+fn pointer_input(ui: &Ui, response: &Response, param: &FloatParam, setter: &ParamSetter) -> f32 {
     let mut norm = param.range().normalize(param.value());
 
     if response.secondary_clicked() || response.double_clicked() {
@@ -56,140 +81,77 @@ pub fn knob(
     }
 
     if response.dragged_by(PointerButton::Primary) {
-        let next = drag_norm(ui, &response, norm);
+        let next = drag_norm(ui, response, norm);
         set_normalized(setter, param, next);
         // Draw the anchored value immediately, even if the host round-trips the write.
         norm = next;
     }
-
-    let hot = response.hovered() || response.dragged();
-    draw_knob_body(
-        ui,
-        rect,
-        norm,
-        accent,
-        hot,
-        response.is_pointer_button_down_on(),
-    );
+    norm
 }
 
-fn draw_knob_body(ui: &Ui, rect: Rect, norm: f32, accent: Color32, hovered: bool, pressed: bool) {
-    let painter = ui.painter_at(rect);
+fn draw_knob(
+    ui: &Ui,
+    rect: Rect,
+    param: &FloatParam,
+    norm: f32,
+    accent: Color32,
+    response: &Response,
+) {
+    let painter = ui.painter_at(rect.expand(8.0));
     let center = rect.center();
-    let radius = (rect.width().min(rect.height()) * 0.5 - 2.0).max(6.0);
+    let radius = rect.width().min(rect.height()) * 0.5;
+    sprites::groove(&painter, center, radius);
 
-    let a_min = PI * 0.75;
-    let a_max = PI * 2.25;
-    let angle = a_min + norm.clamp(0.0, 1.0) * (a_max - a_min);
+    let angle_of = |t: f32| PI * 0.75 + t.clamp(0.0, 1.0) * PI * 1.5;
+    // Cut-and-boost controls fill from their centre; the rest from the minimum.
+    let origin = if param.preview_plain(0.0) == -param.preview_plain(1.0) {
+        0.5
+    } else {
+        0.0
+    };
+    let (from, to) = (angle_of(origin), angle_of(norm));
 
-    // 1. Dark glass disc: one radial-gradient mesh, lighter in the middle and falling to
-    //    chassis black at the rim. The fan is smooth at every GUI scale.
-    let mut glass = egui::Mesh::default();
-    glass.colored_vertex(center, th::KNOB_FACE_CENTER);
-    for i in 0..=th::KNOB_GLASS_SEGMENTS {
-        let a = i as f32 / th::KNOB_GLASS_SEGMENTS as f32 * std::f32::consts::TAU;
-        glass.colored_vertex(
-            center + radius * Vec2::new(a.cos(), a.sin()),
-            th::KNOB_FACE_EDGE,
-        );
-    }
-    for i in 0..th::KNOB_GLASS_SEGMENTS {
-        glass.add_triangle(0, 1 + i, 2 + i);
-    }
-    painter.add(egui::Shape::mesh(glass));
-
-    // 2. Rim. Hover / drag lights it in the band colour; a held press brightens it further.
-    let rim = th::state_color(
-        th::KNOB_RIM,
-        accent.linear_multiply(0.55),
-        accent.linear_multiply(0.8),
-        hovered,
-        pressed,
-    );
-    painter.circle_stroke(center, radius, egui::Stroke::new(1.0, rim));
-
-    // 3. Fine tick ring. Every fifth tick is longer and brighter (0 / 25 / 50 / 75 / 100 %).
-    let tick_outer = radius - th::KNOB_TICK_INSET;
-    let tick_steps = th::KNOB_TICK_COUNT.max(2) - 1;
-    for i in 0..th::KNOB_TICK_COUNT {
-        let t = i as f32 / tick_steps as f32;
-        let a = a_min + t * (a_max - a_min);
-        let major = i % th::KNOB_TICK_MAJOR_EVERY == 0;
-        let len = if major {
-            th::KNOB_TICK_LEN_MAJOR
-        } else {
-            th::KNOB_TICK_LEN
-        };
-        let dir = Vec2::new(a.cos(), a.sin());
-        painter.line_segment(
-            [center + (tick_outer - len) * dir, center + tick_outer * dir],
-            egui::Stroke::new(
-                if major { 1.4 } else { 1.0 },
-                if major {
-                    th::KNOB_TICK_MAJOR
-                } else {
-                    th::KNOB_TICK
-                },
-            ),
-        );
-    }
-
-    // 4. Value arc: unfilled track, three bloom layers (wide → tight), then the core.
-    let arc_r = radius - th::KNOB_ARC_INSET;
-    draw_arc(
-        &painter,
-        center,
-        arc_r,
-        a_min,
-        a_max,
-        egui::Stroke::new(th::KNOB_ARC_W, th::KNOB_TRACK),
-    );
-
-    if (angle - a_min).abs() > 0.01 {
-        let gain = if pressed {
-            th::KNOB_PRESSED_GAIN
-        } else if hovered {
-            th::KNOB_HOT_GAIN
-        } else {
-            1.0
-        };
-        for (alpha, step) in [
-            (th::KNOB_ARC_GLOW_WIDE, th::KNOB_ARC_GLOW_STEP * 2.0),
-            (th::KNOB_ARC_GLOW_MID, th::KNOB_ARC_GLOW_STEP),
-            (th::KNOB_ARC_GLOW_TIGHT, 0.0),
+    // The value arc is a lit strip in the groove: halo, colour, white-hot core.
+    let arc_r = radius * sprites::ARC_RADIUS;
+    let arc_w = radius * 0.11;
+    if (to - from).abs() > 0.01 {
+        for (width, color) in [
+            (arc_w * 2.8, glow(accent, 0.16)),
+            (arc_w * 1.8, glow(accent, 0.24)),
+            (arc_w, accent),
+            (arc_w * 0.35, glow(Color32::WHITE, 0.45)),
         ] {
-            draw_arc(
-                &painter,
-                center,
-                arc_r,
-                a_min,
-                angle,
-                egui::Stroke::new(
-                    th::KNOB_ARC_W + step,
-                    accent.linear_multiply((alpha * gain).min(1.0)),
-                ),
-            );
+            painter.add(arc(center, arc_r, from, to, width, color));
         }
-        draw_arc(
-            &painter,
-            center,
-            arc_r,
-            a_min,
-            angle,
-            egui::Stroke::new(th::KNOB_ARC_W, accent),
-        );
     }
+    let zero = center + arc_r * Vec2::angled(from);
+    painter.circle_filled(zero, arc_w * 1.2, glow(accent, 0.22));
+    painter.circle_filled(zero, arc_w * 0.6, accent);
 
-    // 5. Glowing indicator line from the hub to just inside the arc.
-    let dir = Vec2::new(angle.cos(), angle.sin());
-    let start = center + radius * th::KNOB_INDICATOR_START * dir;
-    let end_r = (arc_r - th::KNOB_INDICATOR_GAP).max(radius * 0.4);
-    th::glow_stroke(
-        &painter,
-        &[start, center + end_r * dir],
-        accent,
-        th::KNOB_INDICATOR_W,
+    let lift = if response.is_pointer_button_down_on() {
+        0.6
+    } else if response.hovered() || response.dragged() {
+        0.35
+    } else {
+        0.0
+    };
+    let cap_r = radius * 0.72;
+    sprites::cap(&painter, center, cap_r, lift);
+
+    // The pointer: a groove cut in the metal, with a lit lip and a colour inlay.
+    let dir = Vec2::angled(to);
+    let ends = [center + cap_r * 0.32 * dir, center + cap_r * 0.84 * dir];
+    let width = (cap_r * 0.13).max(2.6);
+    let lip = Vec2::new(0.6, 1.0);
+    painter.line_segment(
+        [ends[0] + lip, ends[1] + lip],
+        egui::Stroke::new(width, glow(Color32::WHITE, 0.7)),
     );
+    painter.line_segment(ends, egui::Stroke::new(width, th::INK));
+    for end in ends {
+        painter.circle_filled(end, width * 0.5, th::INK);
+    }
+    painter.circle_filled(ends[1], width * 0.34, accent);
 }
 
 // ── Interaction tests ────────────────────────────────────────────────────────
@@ -204,7 +166,7 @@ mod tests {
 
     use super::super::test_support::{button_event, TestHost};
     use super::super::{set_normalized, KNOB_SIZE, KNOB_SPAN_PX};
-    use super::knob;
+    use super::{knob, utility_knob};
 
     /// The knob rect never moves: egui hit-tests the rects of the *previous* frame, so a
     /// rect that drifted between frames would break the simulated clicks.
@@ -258,6 +220,55 @@ mod tests {
         );
 
         (ctx, host, param)
+    }
+
+    #[test]
+    fn a_clicked_utility_knob_takes_arrow_keys_without_jumping() {
+        let (ctx, host, param) = setup();
+        let pos = knob_rect().center();
+        let frame = |events: Vec<Event>, time: f64| {
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::splat(400.0))),
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                let setter = host.param_setter();
+                let id = Id::new("utility");
+                utility_knob(ui, knob_rect(), id, &param, &setter, Color32::WHITE);
+            });
+            output.textures_delta.clear();
+        };
+
+        frame(vec![], 20.0);
+        frame(
+            vec![
+                Event::PointerMoved(pos),
+                button_event(pos, egui::PointerButton::Primary, true),
+            ],
+            20.1,
+        );
+        frame(
+            vec![button_event(pos, egui::PointerButton::Primary, false)],
+            20.12,
+        );
+        assert!(
+            (param.value() - 0.9).abs() < 1e-4,
+            "a click must not move it"
+        );
+
+        frame(
+            vec![Event::Key {
+                key: egui::Key::ArrowRight,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            }],
+            21.0,
+        );
+        assert!((param.value() - 0.91).abs() < 1e-3, "got {}", param.value());
     }
 
     #[test]

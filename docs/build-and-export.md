@@ -9,8 +9,9 @@ DAW-ready plugin bundle.
 `cargo build` / `cargo check` only compile the crate. For anything that changes plugin
 source or DSP code, finish with the project's bundle command and verify the output.
 
-This project has no `build.rs` and no non-Rust GUI assets; the editor is native `egui`
-(`nice-plug-egui`), so all GUI source lives under `src/` as `.rs` files.
+The editor is native `egui` (`nice-plug-egui`), so all GUI source lives under `src/`, with
+its embedded fonts in `src/gui/fonts/`. The build script, `src/build.rs`, compiles the preset
+schema `src/presets/preset.proto`.
 
 ## 2. Bundle commands
 

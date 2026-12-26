@@ -1,29 +1,41 @@
 // src/presets/format.rs
 //
-// JSON preset format and parameter mapping for Spectral Orgasm.
+// The `.sopreset` preset format (protobuf, `src/presets/preset.proto`) and parameter mapping for
+// Spectral Orgasm. JSON is only read, to bring in presets saved by earlier versions.
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Write;
 use std::path::Path;
 
 use nice_plug::context::gui::ParamSetter;
 use nice_plug::params::internals::ParamPtr;
 use nice_plug::prelude::{BoolParam, FloatParam, IntParam, Param, Params};
-use serde::{Deserialize, Serialize};
+use prost::Message;
+use serde::Deserialize;
 
 use crate::params::SpectralOrgasmParams;
+
+// Generated code. The `oneof` variants are all named `...Value` after their schema fields.
+#[allow(clippy::enum_variant_names)]
+mod proto {
+    include!(concat!(env!("OUT_DIR"), "/spectral_orgasm.presets.rs"));
+}
 
 /// Current preset format version for forward compatibility.
 pub(crate) const PRESET_VERSION: u32 = 1;
 
 /// File extension for preset files.
-pub(crate) const PRESET_EXT: &str = "json";
+pub(crate) const PRESET_EXT: &str = "sopreset";
+
+/// File extension of the presets earlier versions saved.
+pub(crate) const LEGACY_PRESET_EXT: &str = "json";
 
 /// Name of the built-in preset that restores factory defaults.
 pub const CLEAN_PRESET_NAME: &str = "Clean";
 
 /// A single preset containing all parameter values.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct Preset {
     pub version: u32,
     pub name: String,
@@ -32,8 +44,8 @@ pub struct Preset {
 }
 
 /// Parameter value that can represent FloatParam, IntParam or BoolParam.
-/// `Int` is listed before `Float` so whole-number JSON values decode as integers.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// `Int` is listed before `Float` so whole-number values in legacy JSON read as integers.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(untagged)]
 pub enum ParamValue {
     Int(i32),
@@ -68,6 +80,24 @@ fn typed_params(params: &SpectralOrgasmParams) -> Vec<(String, TypedParam<'_>)> 
             Some((id, param))
         })
         .collect()
+}
+
+/// Write through a temporary file, so that an interrupted save leaves the old file whole.
+pub(crate) fn write_replacing(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut temporary = path.as_os_str().to_owned();
+    temporary.push(format!(".{}.tmp", std::process::id()));
+    let temporary = Path::new(&temporary);
+
+    let written = fs::File::create(temporary)
+        .and_then(|mut file| {
+            file.write_all(bytes)?;
+            file.sync_all()
+        })
+        .and_then(|()| fs::rename(temporary, path));
+    if written.is_err() {
+        let _ = fs::remove_file(temporary);
+    }
+    written
 }
 
 /// One balanced host gesture.
@@ -137,7 +167,7 @@ impl Preset {
                     let value = match stored {
                         Some(ParamValue::Float(v)) => *v,
                         // Older/hand-edited JSON may write a whole-number float without a
-                        // decimal point; keep accepting it now that Int exists.
+                        // decimal point, and converting such a file keeps it an Int.
                         Some(ParamValue::Int(v)) => *v as f32,
                         _ => param.default_plain_value(),
                     };
@@ -161,28 +191,100 @@ impl Preset {
         }
     }
 
-    /// Save preset to a JSON file.
+    /// The contents of a `.sopreset` file.
+    pub fn encode(&self) -> Vec<u8> {
+        use proto::param_value::Value;
+
+        let params = self
+            .params
+            .iter()
+            .map(|(id, value)| {
+                let value = Some(match *value {
+                    ParamValue::Int(v) => Value::IntValue(v),
+                    ParamValue::Float(v) => Value::FloatValue(v),
+                    ParamValue::Bool(v) => Value::BoolValue(v),
+                });
+                (id.clone(), proto::ParamValue { value })
+            })
+            .collect();
+
+        proto::Preset {
+            version: self.version,
+            name: self.name.clone(),
+            description: self.description.clone(),
+            param_count: Some(self.params.len() as u32),
+            params,
+        }
+        .encode_to_vec()
+    }
+
+    /// Read the contents of a `.sopreset` file.
+    pub fn decode(bytes: &[u8]) -> anyhow::Result<Self> {
+        use proto::param_value::Value;
+
+        let message = proto::Preset::decode(bytes)?;
+        if message.param_count.map(|count| count as usize) != Some(message.params.len()) {
+            anyhow::bail!("Incomplete preset file");
+        }
+        let params = message
+            .params
+            .into_iter()
+            .filter_map(|(id, param)| {
+                let value = match param.value? {
+                    Value::IntValue(v) => ParamValue::Int(v),
+                    Value::FloatValue(v) if v.is_finite() => ParamValue::Float(v),
+                    Value::FloatValue(_) => return None,
+                    Value::BoolValue(v) => ParamValue::Bool(v),
+                };
+                Some((id, value))
+            })
+            .collect();
+
+        Self {
+            version: message.version,
+            name: message.name,
+            description: message.description,
+            params,
+        }
+        .validated()
+    }
+
+    /// Save preset to a `.sopreset` file.
     pub fn save_to_file(&self, path: &Path) -> anyhow::Result<()> {
-        let json = serde_json::to_string_pretty(self)?;
-        fs::write(path, json)?;
+        write_replacing(path, &self.encode())?;
         Ok(())
     }
 
-    /// Load preset from a JSON file.
+    /// Load a `.sopreset` file, or a legacy `.json` preset.
     pub fn load_from_file(path: &Path) -> anyhow::Result<Self> {
-        let json = fs::read_to_string(path)?;
-        let preset: Preset = serde_json::from_str(&json)?;
+        let bytes = fs::read(path)?;
+        let legacy = path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case(LEGACY_PRESET_EXT));
 
-        // Version check (for future migrations)
-        if preset.version > PRESET_VERSION {
+        if legacy {
+            serde_json::from_slice::<Self>(&bytes)?.validated()
+        } else {
+            Self::decode(&bytes)
+        }
+    }
+
+    /// Checks shared by both formats.
+    fn validated(self) -> anyhow::Result<Self> {
+        // Every protobuf field is optional: without this an empty file would be a preset
+        // that resets every parameter. A blank name would also leave no file name.
+        if self.version == 0 || self.name.trim().is_empty() {
+            anyhow::bail!("Not a preset file");
+        }
+        // For future migrations.
+        if self.version > PRESET_VERSION {
             anyhow::bail!(
                 "Preset version {} is newer than supported version {}",
-                preset.version,
+                self.version,
                 PRESET_VERSION
             );
         }
-
-        Ok(preset)
+        Ok(self)
     }
 
     /// Sanitize a name for use as a filename.
@@ -219,16 +321,65 @@ mod tests {
         let params = Arc::new(SpectralOrgasmParams::default());
         let preset = Preset::from_params("Test Preset".to_string(), &params);
 
-        // Serialize to JSON
-        let json = serde_json::to_string_pretty(&preset).unwrap();
-        assert!(json.contains("Test Preset"));
-        assert!(json.contains("low_freq"));
-        assert!(json.contains("version"));
-
-        // Deserialize back
-        let loaded: Preset = serde_json::from_str(&json).unwrap();
+        let loaded = Preset::decode(&preset.encode()).unwrap();
         assert_eq!(loaded.name, "Test Preset");
         assert_eq!(loaded.version, PRESET_VERSION);
+        assert_eq!(loaded.description, None);
+        assert_eq!(loaded.params, preset.params);
+    }
+
+    #[test]
+    fn decoding_rejects_what_is_not_a_supported_preset() {
+        let mut newer = Preset::clean();
+        newer.version = PRESET_VERSION + 1;
+        let mut unnamed = Preset::clean();
+        unnamed.name = "  ".to_string();
+
+        for bytes in [
+            Vec::new(),
+            b"{\"version\": 1, \"name\": \"JSON\"}".to_vec(),
+            newer.encode(),
+            unnamed.encode(),
+        ] {
+            assert!(Preset::decode(&bytes).is_err(), "{bytes:?}");
+        }
+    }
+
+    #[test]
+    fn decoding_rejects_a_file_cut_short_anywhere() {
+        let bytes = Preset::clean().encode();
+        for length in 0..bytes.len() {
+            assert!(
+                Preset::decode(&bytes[..length]).is_err(),
+                "the first {length} bytes were accepted"
+            );
+        }
+        assert!(Preset::decode(&bytes).is_ok());
+    }
+
+    #[test]
+    fn saving_over_a_preset_leaves_no_temporary_file() {
+        let dir = scratch_dir("replace");
+        let path = dir.join("Clean.sopreset");
+        Preset::clean().save_to_file(&path).unwrap();
+        Preset::clean().save_to_file(&path).unwrap();
+
+        assert_eq!(fs::read(&path).unwrap(), Preset::clean().encode());
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn decoding_drops_values_that_are_not_finite() {
+        let mut preset = Preset::clean();
+        preset
+            .params
+            .insert("low_freq".to_string(), ParamValue::Float(f32::NAN));
+
+        let loaded = Preset::decode(&preset.encode()).unwrap();
+
+        assert!(!loaded.params.contains_key("low_freq"));
+        assert_eq!(loaded.params.len(), preset.params.len() - 1);
     }
 
     #[test]
@@ -275,21 +426,8 @@ mod tests {
         }
     }
 
-    /// Developer utility: regenerate the checked-in pre-hardening `Clean` preset fixture.
-    ///
-    /// `src/presets.rs` and every parameter default are unchanged from the `pre-hardening`
-    /// tag; the only later change to `params.rs` added display formatters. `Preset::clean()`
-    /// therefore reproduces the pre-hardening preset values exactly.
-    #[test]
-    #[ignore = "developer utility: regenerates tests/fixtures/clean-v1.json"]
-    fn regenerate_clean_fixture() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clean-v1.json");
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        Preset::clean().save_to_file(&path).unwrap();
-    }
-
     /// The fixture is a preset file written by the pre-hardening build. It must still load,
-    /// carry every parameter, and survive a JSON round-trip without changing a value.
+    /// carry every parameter, and survive conversion to .sopreset without changing a value.
     #[test]
     fn pre_hardening_clean_preset_loads_and_round_trips() {
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clean-v1.json");
@@ -367,10 +505,13 @@ mod tests {
             );
         }
 
-        let original: serde_json::Value =
-            serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
-        let resaved: serde_json::Value = serde_json::to_value(&fixture).unwrap();
-        assert_eq!(original, resaved, "preset must round-trip without changes");
+        let converted = Preset::decode(&fixture.encode()).unwrap();
+        assert_eq!(converted.name, fixture.name);
+        assert_eq!(converted.description, fixture.description);
+        assert_eq!(
+            converted.params, fixture.params,
+            "preset must convert without changes"
+        );
     }
 
     struct TestHost {
@@ -611,12 +752,10 @@ mod tests {
         preset.params.remove("clip_soft");
         preset.params.remove("clip_knee");
 
-        // JSON round trip (also save/load through a scratch file).
-        let json = serde_json::to_string_pretty(&preset).unwrap();
-        let round_tripped: Preset = serde_json::from_str(&json).unwrap();
+        // Save and load through a scratch file.
         let dir = scratch_dir("partial_apply");
-        let file = dir.join("Partial.json");
-        round_tripped.save_to_file(&file).unwrap();
+        let file = dir.join("Partial.sopreset");
+        preset.save_to_file(&file).unwrap();
         let loaded = Preset::load_from_file(&file).unwrap();
 
         let params = SpectralOrgasmParams::default();
@@ -670,13 +809,12 @@ mod tests {
             preset.params.insert(id.to_string(), ParamValue::Bool(true));
         }
 
-        let json = serde_json::to_string_pretty(&preset).unwrap();
-        let loaded: Preset = serde_json::from_str(&json).unwrap();
+        let loaded = Preset::decode(&preset.encode()).unwrap();
         for id in ids {
             assert_eq!(
                 loaded.params.get(id),
                 Some(&ParamValue::Bool(true)),
-                "`{id}` must survive a JSON round-trip"
+                "`{id}` must survive a round-trip"
             );
         }
     }
@@ -716,8 +854,7 @@ mod tests {
             .params
             .insert("clip_ceiling".to_string(), ParamValue::Float(-1.0));
 
-        let json = serde_json::to_string_pretty(&preset).unwrap();
-        let loaded: Preset = serde_json::from_str(&json).unwrap();
+        let loaded = Preset::decode(&preset.encode()).unwrap();
 
         let params = SpectralOrgasmParams::default();
         let _ = apply_preset(&loaded, &params);
@@ -755,8 +892,7 @@ mod tests {
             .params
             .insert("env_curve".to_string(), ParamValue::Float(0.75));
 
-        let json = serde_json::to_string_pretty(&preset).unwrap();
-        let loaded: Preset = serde_json::from_str(&json).unwrap();
+        let loaded = Preset::decode(&preset.encode()).unwrap();
 
         let params = SpectralOrgasmParams::default();
         set_float(&params.env_time_scale, 1.5);
@@ -796,8 +932,7 @@ mod tests {
             .params
             .insert("stereo_link".to_string(), ParamValue::Float(75.0));
 
-        let json = serde_json::to_string_pretty(&preset).unwrap();
-        let loaded: Preset = serde_json::from_str(&json).unwrap();
+        let loaded = Preset::decode(&preset.encode()).unwrap();
 
         let params = SpectralOrgasmParams::default();
         set_int(&params.stereo_mode, 1);
@@ -824,8 +959,7 @@ mod tests {
         preset
             .params
             .insert("oversample".to_string(), ParamValue::Int(2));
-        let json = serde_json::to_string_pretty(&preset).unwrap();
-        let loaded: Preset = serde_json::from_str(&json).unwrap();
+        let loaded = Preset::decode(&preset.encode()).unwrap();
 
         let params = SpectralOrgasmParams::default();
         set_int(&params.oversample, 1);
@@ -840,9 +974,9 @@ mod tests {
     }
 
     #[test]
-    fn test_clean_preset_roundtrips_through_json() {
-        let dir = scratch_dir("clean_json");
-        let path = dir.join("Clean.json");
+    fn test_clean_preset_roundtrips_through_a_file() {
+        let dir = scratch_dir("clean_file");
+        let path = dir.join("Clean.sopreset");
         Preset::clean().save_to_file(&path).unwrap();
         let loaded = Preset::load_from_file(&path).unwrap();
 

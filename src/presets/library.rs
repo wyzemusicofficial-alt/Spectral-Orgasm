@@ -1,54 +1,52 @@
 // src/presets/library.rs
 //
-// The preset folder: seeding, listing, loading, saving, deleting and importing.
+// The preset folder: converting old files, seeding, listing, loading, saving, deleting and
+// importing.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
 use directories::ProjectDirs;
 
 use super::factory::{FACTORY_PRESETS, PREVIOUS_FACTORY_PRESETS};
-use super::format::{Preset, CLEAN_PRESET_NAME, PRESET_EXT};
+use super::format::{write_replacing, Preset, LEGACY_PRESET_EXT, PRESET_EXT};
 
-/// Full path of the built-in "Clean" preset inside `preset_dir`.
-fn clean_preset_path(preset_dir: &Path) -> PathBuf {
-    preset_dir.join(format!(
-        "{}.{}",
-        Preset::sanitize_filename(CLEAN_PRESET_NAME),
-        PRESET_EXT
-    ))
-}
+/// Names of the shipped presets already added to the preset folder, one per line. It sits
+/// beside the folder rather than in it, so emptying the folder does not bring them back.
+const SEEDED_RECORD: &str = "seeded-presets.txt";
 
-/// Seed the built-in "Clean" preset when it is missing.
+/// Add each shipped preset to `preset_dir` once: one the user later deletes stays deleted.
+/// One still as an earlier version shipped it is updated; a changed file is never replaced.
 ///
-/// Called every time the library is opened, so a freshly installed plugin always
-/// ships a preset that brings the whole plugin back to its default state. A file that
-/// already exists is never overwritten: if the user replaced `Clean.json`, theirs wins.
-fn ensure_clean_preset(preset_dir: &Path) {
-    let path = clean_preset_path(preset_dir);
-    if !path.exists() {
-        // A write failure (e.g. a read-only data directory) must not stop the editor
-        // from opening, so seeding is best-effort.
-        let _ = Preset::clean().save_to_file(&path);
-    }
-}
+/// Best-effort, so that a read-only data directory cannot stop the editor from opening.
+fn seed_presets(preset_dir: &Path, record: &Path) {
+    let recorded = fs::read_to_string(record).unwrap_or_default();
+    let mut seeded: BTreeSet<String> = recorded.lines().map(str::to_string).collect();
 
-/// Write each shipped preset that is missing or still as an earlier version shipped it. A
-/// file the user changed is never overwritten, and a deleted one comes back the next time.
-fn ensure_factory_presets(preset_dir: &Path) {
-    for json in FACTORY_PRESETS {
-        let Ok(preset) = serde_json::from_str::<Preset>(json) else {
+    let clean = Preset::clean().encode();
+    for bytes in std::iter::once(clean.as_slice()).chain(FACTORY_PRESETS) {
+        let Ok(preset) = Preset::decode(bytes) else {
             continue;
         };
         let filename = format!("{}.{}", Preset::sanitize_filename(&preset.name), PRESET_EXT);
         let path = preset_dir.join(filename);
-        if !path.exists() || is_as_previously_shipped(&path) {
-            // Best-effort, as for "Clean".
-            let _ = fs::write(path, json);
+        let wanted = if path.exists() {
+            is_as_previously_shipped(&path)
+        } else {
+            !seeded.contains(&preset.name)
+        };
+        // Recorded only once written, so a failed write is tried again.
+        if !wanted || write_replacing(&path, bytes).is_ok() {
+            seeded.insert(preset.name);
         }
     }
-}
 
+    let names: String = seeded.iter().map(|name| format!("{name}\n")).collect();
+    if names != recorded {
+        let _ = write_replacing(record, names.as_bytes());
+    }
+}
 /// Whether the file at `path` still holds exactly what an earlier version shipped.
 fn is_as_previously_shipped(path: &Path) -> bool {
     let Ok(found) = Preset::load_from_file(path) else {
@@ -56,12 +54,30 @@ fn is_as_previously_shipped(path: &Path) -> bool {
     };
     PREVIOUS_FACTORY_PRESETS
         .iter()
-        .filter_map(|json| serde_json::from_str::<Preset>(json).ok())
+        .filter_map(|bytes| Preset::decode(bytes).ok())
         .any(|old| {
             old.name == found.name
                 && old.description == found.description
                 && old.params == found.params
         })
+}
+
+/// `path` with `.bak` appended, numbered so that an earlier backup is never replaced.
+fn backup_path(path: &Path) -> PathBuf {
+    let mut number = 1;
+    loop {
+        let mut backup = path.as_os_str().to_owned();
+        backup.push(if number == 1 {
+            ".bak".to_string()
+        } else {
+            format!(".{number}.bak")
+        });
+        let backup = PathBuf::from(backup);
+        if !backup.exists() {
+            return backup;
+        }
+        number += 1;
+    }
 }
 
 /// A row of the preset list.
@@ -98,10 +114,37 @@ impl PresetLibrary {
 
         let dir = proj_dirs.data_dir().join("presets");
         fs::create_dir_all(&dir)?;
-        ensure_clean_preset(&dir);
-        ensure_factory_presets(&dir);
+        let mut library = Self::at(dir);
+        // Before seeding, so a converted file the user changed counts as theirs.
+        library.convert_legacy();
+        seed_presets(&library.dir, &proj_dirs.data_dir().join(SEEDED_RECORD));
+        library.refresh();
 
-        Ok(Self::at(dir))
+        Ok(library)
+    }
+
+    /// Convert each `.json` preset an earlier version left in the folder, then rename it to
+    /// `.json.bak` so that deleting the converted preset is final. Nothing is replaced, and
+    /// a file that cannot be read or converted is left as it is.
+    fn convert_legacy(&self) {
+        let Ok(files) = fs::read_dir(&self.dir) else {
+            return;
+        };
+        // Collected first: converting adds files to the folder being read.
+        let mut legacy: Vec<PathBuf> = files
+            .filter_map(|file| Some(file.ok()?.path()))
+            .filter(|path| {
+                path.extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case(LEGACY_PRESET_EXT))
+            })
+            .collect();
+        legacy.sort();
+
+        for path in legacy {
+            if self.import_file(&path).is_ok() {
+                let _ = fs::rename(&path, backup_path(&path));
+            }
+        }
     }
 
     /// The library over any directory, without seeding it.
@@ -173,6 +216,18 @@ impl PresetLibrary {
     pub(crate) fn import(&mut self, source: &Path) {
         if self.import_file(source).is_ok() {
             self.refresh();
+        }
+    }
+
+    /// Read the folder again after files changed outside the plugin. A selection whose file
+    /// no longer loads is cleared.
+    pub(crate) fn rescan(&mut self) {
+        // The whole folder may have been deleted.
+        let _ = fs::create_dir_all(&self.dir);
+        self.convert_legacy();
+        self.refresh();
+        if self.selected_name().is_none() {
+            self.selected = None;
         }
     }
 
@@ -253,68 +308,74 @@ impl PresetLibrary {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::presets::format::{PRESET_EXT, PRESET_VERSION};
-    use crate::presets::scratch_dir;
+    use crate::presets::format::{CLEAN_PRESET_NAME, PRESET_EXT, PRESET_VERSION};
+    use crate::presets::{scratch_dir, ParamValue};
     use std::collections::BTreeMap;
 
+    /// A scratch data directory: the preset folder and the record beside it.
+    fn scratch_library(tag: &str) -> (PathBuf, PathBuf, PathBuf) {
+        let data = scratch_dir(tag);
+        let dir = data.join("presets");
+        fs::create_dir_all(&dir).unwrap();
+        let record = data.join(SEEDED_RECORD);
+        (data, dir, record)
+    }
+
     #[test]
-    fn test_ensure_clean_preset_seeds_and_never_overwrites() {
-        let dir = scratch_dir("seed");
-        let path = dir.join(format!("Clean.{PRESET_EXT}"));
-        assert!(!path.exists(), "scratch dir should start empty");
+    fn shipped_presets_are_seeded_and_never_overwritten() {
+        let (data, dir, record) = scratch_library("seed");
+        seed_presets(&dir, &record);
 
-        // Fresh instance → the preset is created for us.
-        ensure_clean_preset(&dir);
-        assert!(path.exists(), "a fresh instance must ship a Clean preset");
-        assert_eq!(
-            Preset::load_from_file(&path).unwrap().name,
-            CLEAN_PRESET_NAME
-        );
+        let library = PresetLibrary::at(dir.clone());
+        assert_eq!(library.entries().len(), FACTORY_PRESETS.len() + 1);
+        let clean = Preset::load_from_file(&dir.join(format!("Clean.{PRESET_EXT}"))).unwrap();
+        assert_eq!(clean.name, CLEAN_PRESET_NAME);
 
-        // Seeding again is a no-op …
-        ensure_clean_preset(&dir);
-
-        // … and a file the user replaced is left alone.
+        // Neither a readable file the user replaced nor an unreadable one is written over.
         let replaced = Preset {
             version: PRESET_VERSION,
             name: CLEAN_PRESET_NAME.to_string(),
             description: Some("user's own file".to_string()),
             params: BTreeMap::new(),
         };
-        replaced.save_to_file(&path).unwrap();
-        ensure_clean_preset(&dir);
-        assert_eq!(
-            Preset::load_from_file(&path)
-                .unwrap()
-                .description
-                .as_deref(),
-            Some("user's own file"),
-            "an existing Clean preset must never be overwritten"
-        );
+        replaced
+            .save_to_file(&dir.join(format!("Clean.{PRESET_EXT}")))
+            .unwrap();
+        let mine = dir.join(format!("Drum Punch.{PRESET_EXT}"));
+        fs::write(&mine, "mine").unwrap();
+        seed_presets(&dir, &record);
 
-        let _ = fs::remove_dir_all(&dir);
+        let clean = Preset::load_from_file(&dir.join(format!("Clean.{PRESET_EXT}"))).unwrap();
+        assert_eq!(clean.description.as_deref(), Some("user's own file"));
+        assert_eq!(fs::read_to_string(&mine).unwrap(), "mine");
+
+        let _ = fs::remove_dir_all(&data);
     }
 
     #[test]
-    fn factory_presets_are_seeded_and_never_overwritten() {
-        let dir = scratch_dir("factory");
-        let library = PresetLibrary::at(dir.clone());
-        ensure_factory_presets(&dir);
-        assert_eq!(library.scan().unwrap().len(), FACTORY_PRESETS.len());
+    fn deleted_shipped_presets_stay_deleted() {
+        let (data, dir, record) = scratch_library("seed_deleted");
+        seed_presets(&dir, &record);
 
-        let mine = dir.join(format!("Drum Punch.{PRESET_EXT}"));
-        fs::write(&mine, "mine").unwrap();
-        ensure_factory_presets(&dir);
-        assert_eq!(fs::read_to_string(&mine).unwrap(), "mine");
+        for name in file_names(&dir) {
+            fs::remove_file(dir.join(name)).unwrap();
+        }
+        seed_presets(&dir, &record);
+        assert_eq!(file_names(&dir), [""; 0]);
 
-        let _ = fs::remove_dir_all(&dir);
+        // A preset a later version adds is not in the record yet, so it still arrives.
+        let recorded = fs::read_to_string(&record).unwrap();
+        fs::write(&record, recorded.replace("Slow Glue\n", "")).unwrap();
+        seed_presets(&dir, &record);
+        assert_eq!(file_names(&dir), [format!("Slow Glue.{PRESET_EXT}")]);
+
+        let _ = fs::remove_dir_all(&data);
     }
 
     #[test]
     fn untouched_factory_presets_are_updated_and_edited_ones_are_kept() {
-        let dir = scratch_dir("factory_update");
-        let old =
-            |index: usize| serde_json::from_str::<Preset>(PREVIOUS_FACTORY_PRESETS[index]).unwrap();
+        let (data, dir, record) = scratch_library("factory_update");
+        let old = |index: usize| Preset::decode(PREVIOUS_FACTORY_PRESETS[index]).unwrap();
         let path = |name: &str| dir.join(format!("{name}.{PRESET_EXT}"));
         let untouched = old(0);
         untouched.save_to_file(&path(&untouched.name)).unwrap();
@@ -322,13 +383,99 @@ mod tests {
         edited.description = Some("mine now".to_string());
         edited.save_to_file(&path(&edited.name)).unwrap();
 
-        ensure_factory_presets(&dir);
+        seed_presets(&dir, &record);
 
         let read = |name: &str| Preset::load_from_file(&path(name)).unwrap();
         assert!(read(&untouched.name).params.contains_key("low_pump"));
         assert_eq!(read(&edited.name).description.as_deref(), Some("mine now"));
 
+        let _ = fs::remove_dir_all(&data);
+    }
+    fn file_names(dir: &Path) -> Vec<String> {
+        let mut names: Vec<String> = fs::read_dir(dir)
+            .unwrap()
+            .map(|file| file.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn legacy_json(name: &str, description: &str) -> String {
+        format!(
+            r#"{{"version": 1, "name": "{name}", "description": "{description}",
+                "params": {{"low_attack": 3, "mix": 50.0, "web_mode": true}}}}"#
+        )
+    }
+
+    #[test]
+    fn legacy_presets_are_converted_once_and_kept_as_backups() {
+        let dir = scratch_dir("convert");
+        fs::write(dir.join("Mine.json"), legacy_json("Mine", "old")).unwrap();
+        fs::write(dir.join("Broken.json"), "not a preset").unwrap();
+        let library = PresetLibrary::at(dir.clone());
+
+        library.convert_legacy();
+
+        assert_eq!(
+            file_names(&dir),
+            ["Broken.json", "Mine.json.bak", "Mine.sopreset"]
+        );
+        let converted = Preset::load_from_file(&dir.join("Mine.sopreset")).unwrap();
+        assert_eq!(converted.description.as_deref(), Some("old"));
+        assert_eq!(converted.params["low_attack"], ParamValue::Int(3));
+        assert_eq!(converted.params["mix"], ParamValue::Float(50.0));
+        assert_eq!(converted.params["web_mode"], ParamValue::Bool(true));
+
+        // Deleting the converted preset is final.
+        fs::remove_file(dir.join("Mine.sopreset")).unwrap();
+        library.convert_legacy();
+        assert_eq!(file_names(&dir), ["Broken.json", "Mine.json.bak"]);
+
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn converting_replaces_neither_a_preset_nor_a_backup() {
+        let dir = scratch_dir("convert_taken");
+        let library = PresetLibrary::at(dir.clone());
+        fs::write(dir.join("Mine.json"), legacy_json("Mine", "first")).unwrap();
+        library.convert_legacy();
+        // An earlier build saved the same name again.
+        fs::write(dir.join("Mine.json"), legacy_json("Mine", "second")).unwrap();
+        library.convert_legacy();
+
+        assert_eq!(
+            file_names(&dir),
+            [
+                "Mine 2.sopreset",
+                "Mine.json.2.bak",
+                "Mine.json.bak",
+                "Mine.sopreset"
+            ]
+        );
+        let description = |name: &str| Preset::load_from_file(&dir.join(name)).unwrap().description;
+        assert_eq!(description("Mine.sopreset").as_deref(), Some("first"));
+        assert_eq!(description("Mine 2.sopreset").as_deref(), Some("second"));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_legacy_preset_can_still_be_imported() {
+        let folder = scratch_dir("import_legacy_library");
+        let downloads = scratch_dir("import_legacy_downloads");
+        let source = downloads.join("Old.json");
+        fs::write(&source, legacy_json("Old", "shared")).unwrap();
+        let library = PresetLibrary::at(folder.clone());
+
+        assert_eq!(
+            library.import_file(&source).unwrap().filename,
+            "Old.sopreset"
+        );
+        assert!(source.exists(), "an import leaves its source alone");
+
+        let _ = fs::remove_dir_all(&folder);
+        let _ = fs::remove_dir_all(&downloads);
     }
 
     #[test]
@@ -343,12 +490,12 @@ mod tests {
             params: BTreeMap::new(),
         };
         let mine = library.write(&named("mine")).unwrap();
-        let theirs = downloads.join("Punchy.json");
+        let theirs = downloads.join("Punchy.sopreset");
         named("theirs").save_to_file(&theirs).unwrap();
 
         let first = library.import_file(&theirs).unwrap();
         assert_eq!(first.name, "Punchy 2");
-        assert_eq!(first.filename, "Punchy 2.json");
+        assert_eq!(first.filename, "Punchy 2.sopreset");
         assert_eq!(
             Preset::load_from_file(&mine)
                 .unwrap()

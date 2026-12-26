@@ -1,4 +1,4 @@
-//! Pins how presets map to parameters: the saved bytes, and the exact order and values of
+//! Pins how presets map to parameters: the saved contents, and the exact order and values of
 //! the changes sent to the host when a preset loads.
 //!
 //! Reference files are in `tests/fixtures/preset_mapping/`. A new parameter changes them;
@@ -22,24 +22,28 @@ fn fixtures() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures")
 }
 
-/// Checkouts may convert line endings; the plugin itself always writes `\n`.
-fn read_fixture(name: &str) -> String {
+fn read_fixture(name: &str) -> Vec<u8> {
     let path = fixtures().join("preset_mapping").join(name);
-    fs::read_to_string(&path)
-        .unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+    fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
+}
+
+/// Checkouts may convert line endings in the gesture logs; they are written with `\n`.
+fn read_log(name: &str) -> String {
+    String::from_utf8(read_fixture(name))
+        .expect("gesture log is UTF-8")
         .replace("\r\n", "\n")
 }
 
-/// The exact bytes `save_to_file` writes.
-fn saved(preset: &Preset, tag: &str) -> String {
+/// The bytes `save_to_file` writes.
+fn saved(preset: &Preset, tag: &str) -> Vec<u8> {
     let path = std::env::temp_dir().join(format!(
-        "spectral_orgasm_preset_mapping_{tag}_{}.json",
+        "spectral_orgasm_preset_mapping_{tag}_{}.sopreset",
         std::process::id()
     ));
     preset.save_to_file(&path).expect("save preset");
-    let text = fs::read_to_string(&path).expect("read saved preset");
+    let bytes = fs::read(&path).expect("read saved preset");
     let _ = fs::remove_file(&path);
-    text
+    bytes
 }
 
 /// Every parameter moved away from its default. Floats all get different values, so a
@@ -155,19 +159,19 @@ fn load_log(preset: &Preset, params: &SpectralOrgasmParams) -> String {
 }
 
 /// Saved files, by reference file name.
-fn save_cases() -> [(&'static str, String); 3] {
+fn save_cases() -> [(&'static str, Vec<u8>); 3] {
     let defaults = SpectralOrgasmParams::default();
     [
         (
-            "defaults.json",
+            "defaults.sopreset",
             saved(
                 &Preset::from_params("Defaults".to_string(), &defaults),
                 "defaults",
             ),
         ),
-        ("clean.json", saved(&Preset::clean(), "clean")),
+        ("clean.sopreset", saved(&Preset::clean(), "clean")),
         (
-            "all_changed.json",
+            "all_changed.sopreset",
             saved(
                 &Preset::from_params("All changed".to_string(), &all_changed()),
                 "all_changed",
@@ -183,7 +187,10 @@ fn load_cases() -> [(&'static str, String); 3] {
     [
         (
             "load_all_changed.gestures",
-            load_log(&ours("all_changed.json"), &SpectralOrgasmParams::default()),
+            load_log(
+                &ours("all_changed.sopreset"),
+                &SpectralOrgasmParams::default(),
+            ),
         ),
         (
             "load_legacy.gestures",
@@ -192,15 +199,23 @@ fn load_cases() -> [(&'static str, String); 3] {
         (
             // Wrong types, a whole-number float and an unknown key.
             "load_odd.gestures",
-            load_log(&ours("odd.json"), &all_changed()),
+            load_log(&ours("odd.sopreset"), &all_changed()),
         ),
     ]
 }
 
+/// Compared decoded, because protobuf does not promise the same bytes across library versions:
+/// <https://protobuf.dev/programming-guides/serialization-not-canonical/>.
 #[test]
-fn saved_bytes_match_reference() {
-    for (name, actual) in save_cases() {
-        assert_eq!(actual, read_fixture(name), "{name}");
+fn saved_presets_match_reference() {
+    let dir = fixtures().join("preset_mapping");
+    for (name, bytes) in save_cases() {
+        let actual = Preset::decode(&bytes).expect("decode saved preset");
+        let expected = Preset::load_from_file(&dir.join(name)).expect("load preset fixture");
+        assert_eq!(actual.version, expected.version, "{name}");
+        assert_eq!(actual.name, expected.name, "{name}");
+        assert_eq!(actual.description, expected.description, "{name}");
+        assert_eq!(actual.params, expected.params, "{name}");
     }
 }
 
@@ -219,7 +234,7 @@ fn saved_keys_are_the_parameter_ids() {
 #[test]
 fn loading_sends_the_reference_gestures() {
     for (name, actual) in load_cases() {
-        let expected = read_fixture(name);
+        let expected = read_log(name);
         let first_difference = actual
             .lines()
             .zip(expected.lines())

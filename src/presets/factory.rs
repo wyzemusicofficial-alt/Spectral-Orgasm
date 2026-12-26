@@ -1,45 +1,46 @@
 // src/presets/factory.rs
 //
-// Presets shipped with the plugin. Each file lists only the settings it changes.
+// Presets shipped with the plugin. A setting a file leaves out stays at its default. They
+// are binary: to change one, load it in the plugin, save it and copy the saved file here.
 
 use super::format::Preset;
 
-/// The JSON written into the preset folder.
-pub(crate) const FACTORY_PRESETS: [&str; 9] = [
-    include_str!("factory/Drum Punch.json"),
-    include_str!("factory/Tight and Dry.json"),
-    include_str!("factory/Room Bloom.json"),
-    include_str!("factory/Soft Touch.json"),
-    include_str!("factory/Kick Weight.json"),
-    include_str!("factory/Snare Crack.json"),
-    include_str!("factory/Slow Glue.json"),
-    include_str!("factory/Spider Web.json"),
-    include_str!("factory/Clipped Smash.json"),
+/// The files written into the preset folder.
+pub(crate) const FACTORY_PRESETS: [&[u8]; 9] = [
+    include_bytes!("factory/Drum Punch.sopreset"),
+    include_bytes!("factory/Tight and Dry.sopreset"),
+    include_bytes!("factory/Room Bloom.sopreset"),
+    include_bytes!("factory/Soft Touch.sopreset"),
+    include_bytes!("factory/Kick Weight.sopreset"),
+    include_bytes!("factory/Snare Crack.sopreset"),
+    include_bytes!("factory/Slow Glue.sopreset"),
+    include_bytes!("factory/Spider Web.sopreset"),
+    include_bytes!("factory/Clipped Smash.sopreset"),
 ];
 
 /// What earlier versions shipped under the same names. A file that still holds one of these
 /// was never edited, so it is brought up to date.
-pub(crate) const PREVIOUS_FACTORY_PRESETS: [&str; 13] = [
-    include_str!("factory/previous/Drum Punch.json"),
-    include_str!("factory/previous/Tight and Dry.json"),
-    include_str!("factory/previous/Room Bloom.json"),
-    include_str!("factory/previous/Soft Touch.json"),
-    include_str!("factory/previous/Kick Weight.json"),
-    include_str!("factory/previous/Snare Crack.json"),
-    include_str!("factory/previous/Slow Glue.json"),
-    include_str!("factory/previous/Spider Web.json"),
-    include_str!("factory/previous/Clipped Smash.json"),
-    include_str!("factory/previous/Drum Punch (first Pump).json"),
-    include_str!("factory/previous/Snare Crack (first Pump).json"),
-    include_str!("factory/previous/Spider Web (first Pump).json"),
-    include_str!("factory/previous/Tight and Dry (first Pump).json"),
+pub(crate) const PREVIOUS_FACTORY_PRESETS: [&[u8]; 13] = [
+    include_bytes!("factory/previous/Drum Punch.sopreset"),
+    include_bytes!("factory/previous/Tight and Dry.sopreset"),
+    include_bytes!("factory/previous/Room Bloom.sopreset"),
+    include_bytes!("factory/previous/Soft Touch.sopreset"),
+    include_bytes!("factory/previous/Kick Weight.sopreset"),
+    include_bytes!("factory/previous/Snare Crack.sopreset"),
+    include_bytes!("factory/previous/Slow Glue.sopreset"),
+    include_bytes!("factory/previous/Spider Web.sopreset"),
+    include_bytes!("factory/previous/Clipped Smash.sopreset"),
+    include_bytes!("factory/previous/Drum Punch (first Pump).sopreset"),
+    include_bytes!("factory/previous/Snare Crack (first Pump).sopreset"),
+    include_bytes!("factory/previous/Spider Web (first Pump).sopreset"),
+    include_bytes!("factory/previous/Tight and Dry (first Pump).sopreset"),
 ];
 
 /// The shipped presets, parsed.
 pub fn factory_presets() -> Vec<Preset> {
     FACTORY_PRESETS
         .iter()
-        .filter_map(|json| serde_json::from_str(json).ok())
+        .filter_map(|bytes| Preset::decode(bytes).ok())
         .collect()
 }
 

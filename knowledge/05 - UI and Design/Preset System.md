@@ -2,35 +2,38 @@
 title: Preset System
 role: ui
 verification: verified
-verified_on: 2026-12-22
-sources: [src/presets/, src/gui/preset_bar.rs, src/gui/mod.rs]
+verified_on: 2026-12-27
+sources: [src/presets/preset.proto, src/presets/, src/gui/preset_bar.rs, src/gui/mod.rs]
 ---
 
 # Preset System
 
 Backend (`src/presets/`: `mod.rs`, `format.rs`, `factory.rs`, `library.rs`) + UI
 (`PresetBarState` in `src/gui/preset_bar.rs`, OS dialogs in `src/gui/desktop.rs`), verified
-2026-12-25. File-based JSON presets - independent from host/session state saving.
+2026-12-25. File-based `.sopreset` presets - independent from host/session state saving.
 
 ## Format (verified)
 
-```json
-{
-  "version": 1,
-  "name": "My Preset",
-  "description": null,
-  "params": { "low_freq": 200.0, "web_mode": false, "stereo_mode": 0, "oversample": 0, … }   // all 60 param IDs
-}
-```
+A `.sopreset` file is one protobuf `Preset` message (`src/presets/preset.proto`,
+[[ADR-0023 Protobuf Preset Files]]):
 
-- `PRESET_VERSION = 1`; loader **rejects files with a newer version**
-  ("newer than supported" → error), older/newer unknown fields: serde ignores extras
-  (untagged `ParamValue`: `Int(i32)` listed **before** `Float(f32)` so whole-number JSON
-  values decode as `Int`, then `Float`, then `Bool`).
+| Field | Number | Meaning |
+|---|---|---|
+| `version` | 1 | `PRESET_VERSION = 1` |
+| `name` | 2 | shown in the list |
+| `description` | 3 | optional |
+| `params` | 4 | parameter ID to `int_value`, `float_value` or `bool_value` |
+| `param_count` | 5 | number of `params` entries; required |
+
+- The loader rejects a newer version, a missing version or blank name, and a `param_count` that
+  is absent or wrong (a file cut short). Non-finite floats are dropped.
+- Unknown fields are skipped, so fields can be added. Never reuse or renumber one.
+- Saves and factory seeding write a temporary file, then rename it over the target.
+- JSON is only read: folder conversion and IMPORT of presets from earlier versions.
 - Keys are exactly the `#[id = …]` parameter IDs ([[Parameter Architecture]]) —
   renaming a param ID silently orphans it from existing presets. `stereo_mode` and
-  `oversample` are written as JSON integers (`0`/`1`/`2`); `stereo_link` is a float (0–100 %).
-- Pretty-printed (`to_string_pretty`) — human-editable and diffable.
+  `oversample` are written as integers (`0`/`1`/`2`); `stereo_link` is a float (0–100 %).
+- Binary: not hand-editable or diffable.
 - Since 2026-12-24 both directions walk `param_map()` (`typed_params` in `format.rs`), so a
   new float/bool/int parameter needs no preset code. Loading sends floats, then bools, then
   ints, in declaration order ([[ADR-0019 Preset Mapping From The Parameter Map]]).
@@ -38,7 +41,7 @@ Backend (`src/presets/`: `mod.rs`, `format.rs`, `factory.rs`, `library.rs`) + UI
   balanced `begin_set_parameter` / `set_parameter` / `end_set_parameter` for **all 60**
   parameters: the declared factory default when a key is absent or has the wrong value type,
   otherwise the preset value. A float also accepts a `ParamValue::Int` (whole-number
-  floats from hand-edited/older JSON cast to `f32`); an int reads `ParamValue::Int` only.
+  floats from converted JSON cast to `f32`); an int reads `ParamValue::Int` only.
   This makes recall deterministic regardless of the host's prior parameter state
   ([[ADR-0011 Phase 0 DSP Correctness Hardening]]).
 - The legacy `tests/fixtures/clean-v1.json` fixture has 41 keys and is unchanged; loading it
@@ -46,7 +49,7 @@ Backend (`src/presets/`: `mod.rs`, `format.rs`, `factory.rs`, `library.rs`) + UI
   threshold/knee/ceiling 0.0), the three `env_*` controls (`env_time_scale` 1.0,
   `env_slow_scale` 1.0, `env_curve` 0.0) and the three later controls (`stereo_mode` 0 =
   Independent, `stereo_link` 0.0, `oversample` 0 = Off) to their defaults via P1.
-- `env_time_scale`, `env_slow_scale` and `env_curve` round-trip through JSON presets
+- `env_time_scale`, `env_slow_scale` and `env_curve` round-trip through presets
   (`env_shaping_settings_are_saved_and_round_trip`); Phase 9 adds `stereo_mode`/`stereo_link`
   round-trip coverage (integer mode, partial-preset overlay/reset) and Phase 10 adds
   `oversample_setting_is_saved_and_round_trips` (integer key, old key-less preset resets to
@@ -58,16 +61,19 @@ Backend (`src/presets/`: `mod.rs`, `format.rs`, `factory.rs`, `library.rs`) + UI
 - Directory: `ProjectDirs::from("com", "Wyz3Music", "Spectral Orgasm").data_dir()/presets`
   (platform-appropriate; e.g. `%APPDATA%\Wyz3Music\Spectral Orgasm\data\presets` family
   on Windows — exact path per `directories` crate semantics).
-- Files: `<sanitized name>.json`; `sanitize_filename` keeps alnum/space/`-`/`_`,
+- Files: `<sanitized name>.sopreset`; `sanitize_filename` keeps alnum/space/`-`/`_`,
   replaces others with `_`, trims (unit-tested).
-- **"Clean" factory preset:** `ensure_clean_preset()` seeds `Clean.json` each time the library
-  is opened, **only if missing** — a user-replaced Clean file is never overwritten
-  (unit-tested). `Preset::clean()` derives from `SpectralOrgasmParams::default()`, so it
-  always matches declared defaults.
-- **Factory update (2026-12-25):** a factory file that still matches what an earlier version
-  shipped (`factory/previous/`) is replaced by the current one; an edited file is kept.
-- **Factory presets (2026-12-24):** nine partial presets in `src/presets/factory/`, listed in
-  `factory.rs`, seeded like "Clean" (only if missing; deleted ones return).
+- **Legacy conversion (2026-12-27):** `PresetLibrary::open` first converts each `.json` in the folder
+  (same no-replace rules as import) and renames it to `.json.bak`, numbered if taken. An
+  unreadable file is left alone.
+- **Shipped presets:** "Clean" (built from `SpectralOrgasmParams::default()`, so it always
+  matches declared defaults) and nine partial presets in `src/presets/factory/`, listed in
+  `factory.rs`.
+- **Seeding (2026-12-27):** each shipped preset is added **once**. Its name is recorded in
+  `seeded-presets.txt`, beside the preset folder, so a deleted one stays deleted and one added by
+  a later version still arrives. Deleting the record brings them all back. A file that still
+  matches what an earlier version shipped (`factory/previous/`) is updated; a changed file is
+  never replaced (unit-tested).
 - **Import (2026-12-24):** never replaces a different preset; a taken name gets a number
   (`Punchy 2`). Identical presets and files already in the folder are not copied again.
 - Listing sorts case-insensitively by name; corrupt/unreadable files are skipped
@@ -76,7 +82,7 @@ Backend (`src/presets/`: `mod.rs`, `format.rs`, `factory.rs`, `library.rs`) + UI
 ## Preset library (verified 2026-12-25)
 
 `PresetLibrary` (`src/presets/library.rs`) owns the folder, the sorted list and the selection:
-`load`, `save`, `delete_selected`, `import` ([[ADR-0020 Preset Library Module]]). Every change
+`load`, `save`, `delete_selected`, `import`, `rescan` ([[ADR-0020 Preset Library Module]]). Every change
 refreshes the list. It is owned and called by the GUI thread only, with no lock, and the audio
 thread never reaches it ([[Threading and Real-Time Safety]]). File I/O is brief and on click.
 
@@ -90,8 +96,10 @@ import, but nice-plug-egui never calls it (known bug 16).
 ## UI: `PresetBarState::show` (`src/gui/preset_bar.rs`, rect supplied by the 48 px header row)
 
 Layout L→R: **dropdown (170 px)** → name field (140 px) → **SAVE (52)** → **DELETE (56)**
-→ … **FOLDER (64)** → **IMPORT (64, right-aligned)**.
+→ … **RESCAN (64)** → **FOLDER (64)** → **IMPORT (64, right-aligned)**.
 
+- RESCAN (2026-12-27, owner request; a circular-arrow icon with a tooltip): converts any `.json`
+  in the folder, re-reads it, and clears a selection whose file is gone.
 - FOLDER (2026-12-24, owner request; a folder icon with a tooltip since 2026-12-25): opens the preset directory in the file manager
   (`explorer` / `open` / `xdg-open`, not waited on); disabled without a library.
 
@@ -104,7 +112,7 @@ Layout L→R: **dropdown (170 px)** → name field (140 px) → **SAVE (52)** �
   refreshes the list. Enter in the field saves too.
 - DELETE: enabled only when a preset is selected **and** the library exists; refreshes list.
 - IMPORT: click spawns a background thread (`ImportDialog`) that opens an `rfd::FileDialog` (starting in the preset directory; filter
-  `*.json`, parented to the editor window when available). The frame polls a channel for
+  `*.sopreset` and `*.json`, parented to the editor window when available). The frame polls a channel for
   the result (`try_recv`, non-blocking), then runs `PresetLibrary::import` (validate + copy into
   the preset dir) and refreshes the list. While a dialog is pending the button shows `...`
   and ignores clicks. This keeps the modal dialog off the egui/baseview UI callback; a
@@ -128,18 +136,16 @@ Layout L→R: **dropdown (170 px)** → name field (140 px) → **SAVE (52)** �
 
 ## Verified tests
 
-`src/presets/{format,library,factory}.rs` unit tests cover: JSON
-roundtrip, filename sanitization, Clean == factory defaults (param-by-param), the
-pre-hardening v1 fixture load/round-trip, Clean JSON roundtrip, seed-once/never-overwrite,
-solo/bypass flag persistence, clip settings JSON round-trip, env-shaping JSON round-trip +
-legacy reset, stereo-mode/link JSON round-trip, oversample JSON round-trip + legacy Off
-reset, deterministic P1 recall of the legacy fixture (60 balanced gestures, including clip,
-env, stereo and oversample defaults), and partial-preset overlay/reset of omitted keys.
+`src/presets/{format,library,factory}.rs` unit tests cover: round-trips through `.sopreset`
+(routing, clip, envelope, stereo and oversample settings), rejection of foreign, newer, unnamed
+and cut-short files, legacy JSON conversion and import, filename sanitization, Clean == factory
+defaults, seed-once/never-overwrite, deterministic recall of the legacy JSON fixture, and
+partial-preset overlay/reset of omitted keys.
 
 `src/gui/preset_bar.rs` drives the strip with simulated clicks over a scratch folder (load,
 save, delete, import results, closing the list, scrolling, clicks over later controls).
 
-`tests/preset_mapping.rs` pins saved bytes, per-parameter save and load wiring, and the full
+`tests/preset_mapping.rs` pins saved contents, per-parameter save and load wiring, and the full
 load gesture sequence.
 
 ## Related

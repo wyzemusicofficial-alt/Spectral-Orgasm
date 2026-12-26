@@ -1,0 +1,24 @@
+// The `.sopreset` file format: one encoded `Preset` message.
+// Never reuse or renumber a field: files written by earlier builds must keep loading.
+syntax = "proto3";
+
+package spectral_orgasm.presets;
+
+message Preset {
+  uint32 version = 1;
+  string name = 2;
+  optional string description = 3;
+  // Keyed by parameter ID.
+  map<string, ParamValue> params = 4;
+  // Number of entries in `params`. It is written last and must be present, so a file cut
+  // short (which protobuf alone can still parse) is rejected.
+  optional uint32 param_count = 5;
+}
+
+message ParamValue {
+  oneof value {
+    sint32 int_value = 1;
+    float float_value = 2;
+    bool bool_value = 3;
+  }
+}

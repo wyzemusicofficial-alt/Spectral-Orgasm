@@ -33,7 +33,9 @@ impl ImportDialog {
             // Run the native dialog off the editor/UI thread. Opening it inside the
             // egui frame deadlocks (the baseview message loop re-enters ui() while
             // nice-plug-egui holds the editor mutex) and can crash the host.
-            let mut dialog = rfd::FileDialog::new().add_filter("JSON preset", &["json"]);
+            // `.json` stays selectable so presets saved by earlier versions can be imported.
+            let mut dialog =
+                rfd::FileDialog::new().add_filter("Spectral Orgasm preset", &["sopreset", "json"]);
             if let Some(parent) = parent.as_ref() {
                 dialog = dialog.set_parent(parent);
             }

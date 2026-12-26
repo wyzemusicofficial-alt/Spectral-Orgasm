@@ -9,7 +9,7 @@ verified_on: 2026-12-22
 
 Decisions that shaped the codebase. Statuses: `accepted` (in force) · `superseded`
 (replaced - kept for history) · `proposed` (not decided). New ADRs go in this folder
-using [[Architecture Decision Record]] (next number = 0020).
+using [[Architecture Decision Record]] (next number = 0024).
 
 | ADR | Decision | Status | Date |
 |---|---|---|---|
@@ -35,6 +35,7 @@ using [[Architecture Decision Record]] (next number = 0020).
 | [[ADR-0020 Preset Library Module]] | One `PresetLibrary` owns the folder, list and selection; no lock | accepted | 2026-12-25 |
 | [[ADR-0021 Band Parameter View]] | `params.bands()` groups the flat per-band parameters for the snapshot and editor | accepted | 2026-12-25 |
 | [[ADR-0022 Per-Band Pump]] | Three Pump parameters replace Gain on the cards; off is bit-identical | accepted | 2026-12-25 |
+| [[ADR-0023 Protobuf Preset Files]] | Presets are protobuf `.sopreset` files; JSON is converted and only read | accepted | 2026-12-27 |
 
 > [!note] Provenance
 > These ADRs were written **retroactively** during the 2026-11-10 vault establishment,
