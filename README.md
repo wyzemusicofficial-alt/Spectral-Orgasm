@@ -1,115 +1,145 @@
 # Spectral Orgasm
 
-3-band Transient Shaper with optional Web/Comb features — built with `nice-plug 0.3`, a native `nice-plug-egui 0.4` / `egui 0.36` editor, and an integrated `realfft` spectrum analyzer.
+[![CI](https://github.com/wyzemusicofficial-alt/Spectral-Orgasm/actions/workflows/ci.yml/badge.svg)](https://github.com/wyzemusicofficial-alt/Spectral-Orgasm/actions/workflows/ci.yml)
+[![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue.svg)](LICENSE)
+
+**Spectral Orgasm** is a 3-band transient shaper audio plugin (VST3 + CLAP) written in
+Rust. It is built with `nice-plug 0.3`, a native `nice-plug-egui 0.4` / `egui 0.36` editor,
+and an integrated `realfft` spectrum analyzer.
+
+## Features
+
+- **3-band transient shaping** — Low/Mid/High bands split by an LR4 Linkwitz-Riley
+  crossover with draggable crossover handles and a flat neutral band sum.
+- **Per-band controls** — Attack, Sustain and Pump per band, plus dedicated band gain in
+  the Envelope Shaping panel.
+- **Envelope shaping** — global attack/release, slow/fast envelope multipliers, and
+  curve control.
+- **Web mode** — per-band feedback comb network with delay, feedback and mix controls.
+- **Mixing and monitoring** — dry/wet mix, delta monitoring, per-band solo and bypass.
+- **Output protection** — optional DC blocker, safety clip with hard or soft-knee modes,
+  input/output gain.
+- **Oversampling** — optional 2x / 4x oversampling with host latency reporting.
+- **Stereo detection modes** — Independent, Linked and Mid/Side processing.
+- **Editor** — live FFT spectrum analyzer, crossover response overlay, preset bar,
+   resizable window with 50–200% GUI scale.
+- **Presets** — JSON presets, factory presets, import and preset-folder access.
+- **Single binary, both formats** — one `cdylib` exports both CLAP and VST3.
 
 ## Requirements
 
-- [Rust](https://rustup.rs/) (stable; CI uses the current stable toolchain)
-- Windows 10/11 (VST3/CLAP targets `x86_64-win`)
-- For installer: [Inno Setup 6](https://jrsoftware.org/isinfo.php)
-- macOS export: macOS with Xcode Command Line Tools (including `lipo`)
+- [Rust](https://rustup.rs/) stable toolchain
+- **Windows 10/11** — Visual Studio Build Tools with the C++ workload and Windows SDK
+  (`x86_64-pc-windows-msvc`)
+- **macOS CLAP build** — macOS with Xcode Command Line Tools (`lipo`)
 
 ## Building
 
-After installing Rust, from the **crate root** (`spectral_orgasm/`):
+From the repository root:
 
 ```shell
 cargo xtask bundle spectral_orgasm --release
 ```
 
-This runs `cargo build --release` and creates convenience bundles (single `cdylib` exported as both formats):
+This builds the single cdylib and creates convenience bundles:
 
-```
-target/release/spectral_orgasm.dll              # main cdylib (used for both CLAP and VST3)
-target/bundled/Spectral Orgasm.clap             # copy of spectral_orgasm.dll
+```text
+target/release/spectral_orgasm.dll               # main cdylib (used for both formats)
+target/bundled/Spectral Orgasm.clap              # copy of spectral_orgasm.dll
 target/bundled/Spectral Orgasm.vst3/Contents/x86_64-win/Spectral Orgasm.vst3
 ```
 
-Alternative invocations (equivalent):
+Equivalent invocations:
 
 ```shell
 cargo xtask bundle --release          # crate name optional
-cargo build --release                 # then manually copy spectral_orgasm.dll
 ```
 
-Debug / profiling:
+Debug and profiling builds:
 
 ```shell
 cargo xtask bundle --debug
 cargo xtask bundle --profiling
 ```
 
-## macOS CLAP
+See [docs/build-and-export.md](docs/build-and-export.md) for the full build/export rules.
 
-Windows builds are not loadable on Mac. To build locally, run these commands
-on macOS. The default build creates a universal Apple Silicon + Intel CLAP
-bundle in a separate directory, `target/mac_exports/Spectral Orgasm.clap`:
+### macOS CLAP
+
+Windows builds are not loadable on macOS. On a Mac with Xcode Command Line Tools:
 
 ```shell
 rustup target add aarch64-apple-darwin x86_64-apple-darwin
 cargo xtask bundle-macos --release
 ```
 
-The `.clap` output is a macOS bundle directory containing `Contents/Info.plist`
-and a universal executable. To build just one architecture, use
-`cargo xtask bundle-macos --release --arch arm64` or
-`cargo xtask bundle-macos --release --arch x86_64`. Copy the entire
-`Spectral Orgasm.clap` directory to `~/Library/Audio/Plug-Ins/CLAP/`, then
-rescan plugins in FL Studio.
+This creates a universal `target/mac_exports/Spectral Orgasm.clap` bundle. For one
+architecture use `--arch arm64` or `--arch x86_64`. Copy the whole `.clap` directory to
+`~/Library/Audio/Plug-Ins/CLAP/` and rescan plugins in your DAW.
 
-Alternatively, run the **Build macOS CLAP** workflow from the repository's
-GitHub Actions tab. Download and extract its `Spectral-Orgasm-macOS-CLAP`
-artifact, then copy the included `.clap` bundle to the same plugin folder on
-your Mac.
+Alternatively, run the **Build macOS CLAP** workflow from the repository's GitHub Actions
+tab and download the `Spectral-Orgasm-macOS-CLAP` artifact.
 
-## Install (DAW scan)
+## Installing
 
-**VST3** (default DAW scan path):
-```powershell
-Copy-Item -Recurse -Force -LiteralPath "target/bundled/Spectral Orgasm.vst3" -Destination "C:\Program Files\Common Files\VST3\"
-# verifies: C:\Program Files\Common Files\VST3\Spectral Orgasm.vst3\Contents\x86_64-win\Spectral Orgasm.vst3
-```
+After building on Windows:
 
-**CLAP**:
-```powershell
-Copy-Item -Force -LiteralPath "target/bundled/Spectral Orgasm.clap" -Destination "C:\Program Files\Common Files\CLAP\"
-```
-
-Requires elevated PowerShell for `C:\Program Files\...`. After copy, rescan plugins in your DAW (FL Studio / Ableton / Reaper).
-
-## Verifying the Bundle
+**VST3** — copy the bundle into the common VST3 folder:
 
 ```powershell
-Test-Path "target/bundled/Spectral Orgasm.vst3/Contents/x86_64-win/Spectral Orgasm.vst3"  # True
-Get-Item "target/bundled/Spectral Orgasm.vst3/Contents/x86_64-win/Spectral Orgasm.vst3" | Select Length,LastWriteTime
-Get-FileHash "target/bundled/Spectral Orgasm.vst3/Contents/x86_64-win/Spectral Orgasm.vst3" -Algorithm SHA256
+Copy-Item -Recurse -Force -LiteralPath "target/bundled/Spectral Orgasm.vst3" `
+  -Destination "C:\Program Files\Common Files\VST3\"
 ```
 
-Expected layout on Windows:
+**CLAP** — copy the `.clap` file into the common CLAP folder:
 
+```powershell
+Copy-Item -Force -LiteralPath "target/bundled/Spectral Orgasm.clap" `
+  -Destination "C:\Program Files\Common Files\CLAP\"
 ```
-target/bundled/Spectral Orgasm.vst3/
-  Contents/x86_64-win/Spectral Orgasm.vst3  # 7-8 MB DLL
+
+These destinations require elevated PowerShell. After copying, rescan plugins in your DAW
+(FL Studio, Ableton Live, REAPER, etc.).
+
+## Development
+
+```shell
+cargo run --release --bin preview    # standalone editor window, no DAW needed
+cargo test                           # unit and integration tests
+cargo fmt --all -- --check           # formatting check
+cargo clippy --all-targets -- -D warnings
+cargo bench --no-run                 # compile DSP benchmarks
+cargo bench                          # run DSP benchmarks
+cargo doc --no-deps                  # API documentation
 ```
 
-## Installer
+The real-time `process()` path must stay allocation-free and lock-free. Audio-to-GUI data
+flows through a lock-free `rtrb` ring buffer and atomics; see
+[CONTRIBUTING.md](CONTRIBUTING.md).
 
-`installer.iss` builds `installer_output/Spectral Orgasm Setup.exe` (Inno Setup). It expects `target\bundled\` artifacts; open in Inno Setup → Build → Compile.
+## Project Layout
 
-## GUI
+```text
+├── .github/            CI workflows, issue templates and PR template
+├── benches/            Criterion DSP benchmarks
+├── docs/               Build guide, design records and documentation index
+├── knowledge/          Technical knowledge vault (Obsidian-style Markdown)
+├── relics/             Read-only historical build record (only README tracked)
+├── src/                Plugin source: DSP, GUI, parameters, presets, spectrum
+│   └── bin/preview.rs  Standalone editor preview
+├── tests/              Integration tests, golden data and fixtures
+├── vendor/             Patched nice-plug 0.3 source
+├── xtask/              Bundling automation
+├── Cargo.toml          Crate manifest and build profiles
+└── LICENSE             GNU GPL v3.0
+```
 
-- Native egui editor; logical size `1180x820` (`BASE_WIDTH` / `BASE_HEIGHT` in `src/gui/mod.rs`).
-- Layout lives in `src/gui/mod.rs`, the FFT + crossover plot and drag handles in
-  `src/gui/analyzer.rs`, and reusable knobs/toggles in `src/gui/widgets.rs`.
-- Spectrum analysis runs on the GUI thread (`src/spectrum.rs`), fed by the lock-free
-  `rtrb` ring buffer; the audio thread never runs FFT or rendering.
-- Palette (`src/gui/theme.rs`): Low `#38BDF8`, Mid `#C084FC`, High `#F87171`.
-- `cargo run --release --bin preview` opens the editor in a standalone window without a DAW.
-
-## DSP
-
-See `src/dsp/chain.rs`, `src/params.rs` (per-band Attack/Sustain/Gain/Pump, crossovers at `low_freq`/`high_freq`).
+Start reading the technical documentation at
+[knowledge/00 - Dashboard/Home.md](knowledge/00%20-%20Dashboard/Home.md), or browse the
+[docs index](docs/README.md).
 
 ## License
 
-GPL-3.0-only — https://www.youtube.com/@wyzemusic_official
+Spectral Orgasm is licensed under **GPL-3.0-only**. See [LICENSE](LICENSE).
+
+Author: J-HYE / Wyz3Music — <https://www.youtube.com/@wyzemusic_official>

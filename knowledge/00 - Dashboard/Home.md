@@ -13,7 +13,7 @@ author Wyz3Music.
 
 > [!info] Start here
 > New session (human or AI)? Read [[Project Status]] first, then the note for your area.
-> Agents should also read the repo-root `AGENTS.md`.
+> Contributors and agents should also read the repo-root `CONTRIBUTING.md`.
 
 ## 📍 Navigation
 

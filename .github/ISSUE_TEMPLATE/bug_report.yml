@@ -1,0 +1,67 @@
+name: Bug report
+description: Report a crash, glitch, audio problem or other incorrect behaviour.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a problem. Please include enough detail to reproduce it.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the bug and what you expected to happen instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Load Spectral Orgasm in ...
+        2. Set ...
+        3. ...
+    validations:
+      required: true
+
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, DAW and DAW version
+      placeholder: "Windows 11, FL Studio 26.2.1"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: format
+    attributes:
+      label: Plugin format
+      options:
+        - VST3
+        - CLAP
+        - Both
+        - Standalone preview
+    validations:
+      required: true
+
+  - type: input
+    id: audio-settings
+    attributes:
+      label: Sample rate and buffer size
+      placeholder: "48 kHz, 512 samples"
+
+  - type: input
+    id: version
+    attributes:
+      label: Spectral Orgasm version / commit
+      placeholder: "0.1.0 or commit hash"
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Additional context
+      description: Screenshots, logs, a preset file or anything else relevant.

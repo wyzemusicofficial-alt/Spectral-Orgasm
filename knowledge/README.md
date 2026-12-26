@@ -19,7 +19,7 @@ YAML frontmatter and `[[wikilinks]]` — no plugins required.
   - `derived` — inferred from code, tests or build artifacts
   - `unverified` — stated but not yet confirmed
   - `proposal` — a plan, not implemented
-- AI agents: read `../AGENTS.md` first; then `09 - AI Agent/Agent Guide.md`.
+- Contributors and AI agents: read `../CONTRIBUTING.md` first; then `09 - AI Agent/Agent Guide.md`.
 
 ## Layout
 

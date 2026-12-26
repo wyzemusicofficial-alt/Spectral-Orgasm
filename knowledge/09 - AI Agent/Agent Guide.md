@@ -9,7 +9,7 @@ verified_on: 2026-11-10
 
 How an AI agent (or new human contributor) should work in this repository.
 Read this **before** changing anything. The shorter operational rules live in the
-repo-root `AGENTS.md`; this note explains the *why* and points at the detail docs.
+repo-root `CONTRIBUTING.md`; this note explains the *why* and points at the detail docs.
 
 ## Before touching code
 
@@ -74,4 +74,4 @@ inspect source → plan → edit code → cargo test → cargo xtask bundle --re
 ## Related
 
 [[Documentation Workflow]] · [[Vault Conventions]] · [[Agent Guide]] ·
-[[Session Handoff]] · repo-root `AGENTS.md`
+[[Session Handoff]] · repo-root `CONTRIBUTING.md`
