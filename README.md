@@ -63,8 +63,6 @@ cargo xtask bundle --debug
 cargo xtask bundle --profiling
 ```
 
-See [BUILDING.md](BUILDING.md) for the full build/export rules.
-
 ### macOS CLAP
 
 Windows builds are not loadable on macOS. On a Mac with Xcode Command Line Tools:
@@ -115,24 +113,19 @@ cargo doc --no-deps                  # API documentation
 ```
 
 The real-time `process()` path must stay allocation-free and lock-free. Audio-to-GUI data
-flows through a lock-free `rtrb` ring buffer and atomics; see
-[CONTRIBUTING.md](CONTRIBUTING.md).
+flows through a lock-free `rtrb` ring buffer and atomics.
 
 ## Project Layout
 
 ```text
 ├── .github/            CI workflows, issue templates and PR template
 ├── benches/            Criterion DSP benchmarks
-├── docs/               Documentation index and development records
 ├── libs/               Patched third-party code (nice-plug 0.3)
 ├── resources/          Embedded fonts and factory presets
 ├── src/                Plugin source: DSP, GUI, parameters, presets, spectrum
 │   └── bin/preview.rs  Standalone editor preview
 ├── tests/              Integration tests, golden data and fixtures
 ├── xtask/              Bundling automation
-├── BUILDING.md         Build, bundle and export guide
-├── CHANGELOG.md        Release history
-├── CONTRIBUTING.md     Development setup and pull request rules
 ├── Cargo.toml          Crate manifest and build profiles
 ├── build.rs            Compiles the preset schema
 └── LICENSE             GNU GPL v3.0

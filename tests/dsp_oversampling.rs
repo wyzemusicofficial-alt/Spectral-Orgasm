@@ -443,7 +443,7 @@ fn aliasing_measurement_gate() {
             "worst inharmonic spur improvement: 2x {:.2} dB, 4x {:.2} dB; non-harmonic energy improvement: 2x {:.2} dB, 4x {:.2} dB",
             improvements[0], improvements[1], inharmonic_improvements[0], inharmonic_improvements[1]
         );
-        // Gate from docs/proposals/04-oversampling.md §7 item 2: non-harmonic
+        // Gate: non-harmonic
         // energy must improve by >= 10 dB at 2x and >= 15 dB at 4x.
         assert!(
             inharmonic_improvements[0] >= 10.0,
