@@ -1,0 +1,278 @@
+/// In a file of their own, as the compiler takes ten seconds longer over tests beside what they test.
+namespace spectral_orgasm
+
+priv const RATE: f32 = 48_000.0
+
+priv fn start() -> vst.Rehearsal<SpectralOrgasm, Params> { vst.Rehearsal.new<SpectralOrgasm, Params>(RATE, 2) }
+priv fn wave(frame: u64, hz: f64) -> f64 { (std.f64.TAU * hz * frame.to_f64() / 48_000.0).sin() }
+priv fn tone(frame: u64, hz: f64) -> f32 { (0.25 * wave(frame, hz)).to_f32() }
+/// Three notes, one for each band, that are struck four times a second and fade.
+priv fn struck(frame: u64, channel: u64) -> f32 {
+    let e = (-(frame % 12_000).to_f64() / 2400.0).exp()
+    let (a, b, c) = (0.3 * e * wave(frame, 90.0), 0.15 * e * wave(frame, 900.0), 0.1 * e * e * wave(frame, 7000.0))
+    (if channel == 0 { a + b + c } else { a + 0.5 * b - 0.7 * c }).to_f32()
+}
+priv fn of(b: u64, id: Band.Id) -> vst.Inside { vst.at(Params.Id.Bands, b, id) }
+priv fn hits(mut r: vst.Rehearsal<SpectralOrgasm, Params>) {
+    r.set(of(0, .Attack), 6.0)
+    r.set(of(1, .Attack), 3.0)
+    r.set(of(2, .Attack), 9.0)
+}
+/// Whether it sounds as the Rust plugin did: ten places in the second and third strike, left and right.
+priv fn sounds_like(mut r: vst.Rehearsal<SpectralOrgasm, Params>, known: [(f32, f32); 10]) -> bool {
+    let out = r.play(30_000) { frame, channel => struck(frame, channel) }
+    let far: f32 = 0.0
+    for k in 0..10 {
+        let i = 12_010 + k * 1777
+        far = far.max((out[0][i] - known[k].0).abs()).max((out[1][i] - known[k].1).abs())
+    }
+    far < 3.0e-4
+}
+
+test "attack, sustain and pump sound as they did in Rust" {
+    let r = start()
+    hits(mut r)
+    r.set(of(1, .Sustain), -8.0)
+    r.set(of(0, .Pump), 1.0)
+    r.set(of(1, .Pump), 0.5)
+    r.set(of(2, .Pump), 0.8)
+    r.set(Params.Id.StereoMode, 1.0)
+    r.set(Params.Id.StereoLink, 0.5)
+    assert sounds_like(mut r, SHAPE)
+}
+
+test "the web sounds as it did in Rust" {
+    let r = start()
+    hits(mut r)
+    r.set(Params.Id.Web, 1.0)
+    r.set(of(1, .WebDelay), 0.007_77)
+    r.set(of(2, .WebFeedback), -0.9)
+    assert sounds_like(mut r, WEBBED)
+}
+
+test "mid/side, mix, curve, clip and DC blocker sound as they did in Rust" {
+    let r = start()
+    hits(mut r)
+    r.set(Params.Id.StereoMode, 2.0)
+    r.set(Params.Id.Mix, 0.7)
+    r.set(Params.Id.EnvCurve, 0.5)
+    r.set(Params.Id.DcBlocker, 1.0)
+    r.set(Params.Id.SafetyClip, 1.0)
+    r.set(Params.Id.SoftClip, 1.0)
+    r.set(Params.Id.ClipThreshold, -6.0)
+    r.set(Params.Id.ClipKnee, 9.0)
+    r.set(Params.Id.ClipCeiling, -0.5)
+    assert sounds_like(mut r, CLIPPED)
+}
+
+test "silence stays silent, with the web too" {
+    let r = start()
+    r.set(Params.Id.Web, 1.0)
+    assert vst.peak(r.play(4800) { _, _ => 0.0 }[0]) == 0.0
+}
+
+test "with nothing turned, every tone comes out as loud as it went in" {
+    for (how, late) in [(0.0f32, 0u32), (1.0, 32), (2.0, 40)] {
+        for hz in [40.0f64, 200.0, 1000.0, 4000.0, 12_000.0, 18_000.0] {
+            let r = start()
+            r.set(Params.Id.Oversample, how)
+            r.play(24_000) { frame, _ => tone(frame, hz) }
+            assert r.latency() == late
+            let out = r.play(24_000) { frame, _ => tone(frame + 24_000, hz) }
+            assert (dsp.decibels(vst.loudness(out[0])) - dsp.decibels(0.25 * 0.7071)).abs() < 0.1
+        }
+    }
+}
+
+test "solo leaves only its band" {
+    let r = start()
+    r.set(of(1, .Solo), 1.0)
+    // In the dry part of the mix as well.
+    r.set(Params.Id.Mix, 0.5)
+    r.play(24_000) { frame, _ => tone(frame, 30.0) + tone(frame, 900.0) }
+    let out = r.play(48_000) { frame, _ => tone(frame, 30.0) + tone(frame, 900.0) }
+    assert (dsp.decibels(vst.strength(out[0], 900.0, RATE)) - dsp.decibels(0.25)).abs() < 0.2
+    assert vst.strength(out[0], 30.0, RATE) < 0.001
+}
+
+test "delta is silent as long as nothing is shaped" {
+    let r = start()
+    r.set(Params.Id.Delta, 1.0)
+    r.play(24_000) { frame, channel => struck(frame, channel) }
+    assert vst.peak(r.play(24_000) { frame, channel => struck(frame, channel) }[0]) < 0.001
+}
+
+test "nothing gets past the ceiling" {
+    for how in [0.0f32, 1.0, 2.0] {
+        for soft in [0.0f32, 1.0] {
+            let r = start()
+            r.set(Params.Id.Oversample, how)
+            r.set(Params.Id.Input, 24.0)
+            r.set(Params.Id.SafetyClip, 1.0)
+            r.set(Params.Id.SoftClip, soft)
+            r.set(Params.Id.ClipCeiling, -3.0)
+            let out = r.play(24_000) { frame, channel => struck(frame, channel) }
+            assert vst.peak(out[0][2400..24_000]) <= dsp.gain(-3.0) + 0.0001
+        }
+    }
+}
+
+test "turning a gain doesn't click" {
+    let r = start()
+    r.play(24_000) { frame, _ => tone(frame, 100.0) }
+    r.set(of(0, .Gain), -24.0)
+    r.set(Params.Id.Output, 12.0)
+    let out = r.play(4800) { frame, _ => tone(frame + 24_000, 100.0) }
+    for i in 1..4800 { assert (out[0][i] - out[0][i - 1]).abs() < 0.03 }
+}
+
+priv fn window_of() -> panel.Rehearsal<Face, SpectralOrgasm, Params> { panel.Rehearsal.new<Face, SpectralOrgasm, Params>() }
+/// Where a frequency is in the spectrum.
+priv fn x_of(hz: f32) -> f32 { 26.0 + 1028.0 * dsp.place_of_hz(hz) }
+
+test "the drops in the spectrum move the splits, and a double click takes them back" {
+    let w = window_of()
+    w.press(x_of(200.0), 200.0)
+    w.drag_to(x_of(80.0), 200.0)
+    w.release()
+    assert (w.value(Params.Id.LowSplit) - 80.0).abs() < 2.0
+    // No further than it goes.
+    w.press(x_of(4000.0), 200.0)
+    w.drag_to(x_of(100.0), 200.0)
+    w.release()
+    assert w.value(Params.Id.HighSplit) == 1000.0
+    w.double_click(x_of(1000.0), 200.0)
+    assert (w.value(Params.Id.HighSplit) - 4000.0).abs() < 1.0
+}
+
+test "a band's drop moves its gain" {
+    let w = window_of()
+    let x = 26.0 + 1028.0 * (dsp.place_of_hz(200.0) + dsp.place_of_hz(4000.0)) * 0.5
+    w.press(x, 164.0)
+    w.drag_to(x, 134.0)
+    w.release()
+    assert w.value(of(1, .Gain)) > 6.0 && w.value(of(0, .Gain)) == 0.0
+    w.double_click(x, 134.0)
+    assert w.value(of(1, .Gain)) == 0.0
+}
+
+test "each page has its own knobs" {
+    let w = window_of()
+    let first = w.value(of(0, .Attack))
+    w.press(68.0, 487.0)
+    w.drag_to(68.0, 457.0)
+    w.release()
+    assert w.value(of(0, .Attack)) > first
+    w.click(151.0, 302.0)
+    assert w.face.page == .Times
+    w.press(68.0, 487.0)
+    w.drag_to(68.0, 457.0)
+    w.release()
+    assert w.value(of(0, .FastAttack)) > 1.0
+    w.click(243.0, 302.0)
+    assert w.face.page == .Web
+}
+
+test "the keys switch" {
+    let w = window_of()
+    for (x, y, id) in [(928.0f32, 302.0f32, Params.Id.Web), (1021.0, 302.0, Params.Id.Delta), (594.0, 640.0, Params.Id.SafetyClip), (594.0, 688.0, Params.Id.SoftClip), (1035.0, 601.0, Params.Id.DcBlocker)] {
+        w.click(x, y)
+        assert w.value(id) == 1.0
+        w.click(x, y)
+        assert w.value(id) == 0.0
+    }
+    w.click(258.0, 348.0)
+    w.click(316.0, 348.0)
+    assert w.value(of(0, .Solo)) == 1.0 && w.value(of(0, .Bypass)) == 1.0
+    w.click(993.0, 601.0)
+    assert w.value(Params.Id.Oversample) == 2.0
+    w.click(400.0, 696.0)
+    assert w.value(Params.Id.StereoMode) == 2.0
+}
+
+test "a click on a split's frequency lets you type another one" {
+    let w = window_of()
+    w.click(x_of(200.0), 92.0)
+    assert w.ui.is_typing()
+    w.write("120 Hz")
+    assert (w.value(Params.Id.LowSplit) - 120.0).abs() < 0.1
+    w.click(x_of(4000.0), 92.0)
+    w.write("2.5k")
+    assert (w.value(Params.Id.HighSplit) - 2500.0).abs() < 1.0
+}
+
+/// The files of the Rust version's factory presets, in this folder or one above it: not every command starts in the same one.
+priv fn shipped() -> Vec<surface.File> needs { surface.System } {
+    let up = "."
+    for _ in 0..8 {
+        let folder = "$up/resources/presets/factory"
+        let files = [surface.File { name: e.name.clone(), bytes: surface.read_file("$folder/${e.name}", 65_536) ?? [] } for e in surface.list_folder(folder) if e.name.ends_with(".sopreset")]
+        if !files.is_empty() { return files }
+        up = "$up/.."
+    }
+    []
+}
+/// One of them, with another first letter.
+priv fn renamed(name: str, letter: u8) -> Vec<u8> needs { surface.System } {
+    let bytes: Vec<u8> = []
+    for f in shipped() { if f.name == "$name.sopreset" { bytes = f.bytes.clone() } }
+    // Two bytes for the version, and then the name with two in front of it.
+    bytes[4] = letter
+    bytes
+}
+
+test "the files of the Rust version's presets say what the presets here do" {
+    provide { std.Unsafe } { provide { surface.System } {
+        let files = shipped()
+        assert files.len() == 9
+        for f in files { assert read_preset(f.bytes) is .Some(_) }
+        let s = Shelf { names: [], values: [] }
+        // They'd be listed if anything was different.
+        s.fill(files)
+        assert s.names.is_empty()
+    } }
+}
+
+test "a file that was cut short anywhere isn't a preset" {
+    provide { std.Unsafe } { provide { surface.System } {
+        let whole = renamed("Snare Crack", 'B')
+        assert read_preset(whole) is .Some(own) && own.name == "Bnare Crack"
+        for n in 0..whole.len() { assert read_preset(whole[..n]) is .None }
+    } }
+}
+
+test "presets in the folder are listed, and set what they say" {
+    provide { std.Unsafe } { provide { surface.System } {
+        let w = window_of()
+        let looks = w.ui.take_errands()
+        assert looks.len() == 1 && looks[0].folder == shelf_folder() && looks[0].ending is .Some(_)
+        w.ui.sync_files([surface.File { name: "a", bytes: renamed("Snare Crack", 'z') }, surface.File { name: "b", bytes: renamed("Slow Glue", 'B') }, surface.File { name: "c", bytes: [1, 2, 3] }])
+        w.draw()
+        assert w.face.shelf.names.len() == 2 && w.face.shelf.names[0] == "Blow Glue"
+        // Back from the first one is the last one.
+        w.click(PICKER_LEFT, 36.0)
+        assert (w.value(Params.Id.LowSplit) - 180.0).abs() < 0.1 && (w.value(of(1, .Pump)) - 0.8).abs() < 0.001 && w.value(Params.Id.StereoMode) == 1.0
+        w.click(PICKER_LEFT, 36.0)
+        assert (w.value(Params.Id.Mix) - 0.7).abs() < 0.001 && w.value(Params.Id.LowSplit) == 200.0
+        // One of the plugin's own again.
+        w.click(PICKER_LEFT, 36.0)
+        assert w.value(Params.Id.Oversample) == 1.0 && w.value(Params.Id.Mix) == 1.0
+    } }
+}
+priv const PICKER_LEFT: f32 = 806.0
+
+test "the folder key opens the folder and reads it again, and so does the list" {
+    let w = window_of()
+    let _ = w.ui.take_errands()
+    w.click(1048.0, 36.0)
+    let asked = w.ui.take_errands()
+    assert asked.len() == 2 && asked[0].ending is .None && asked[1].ending is .Some(_) && asked.all({ e => e.folder == shelf_folder() })
+    w.click(920.0, 36.0)
+    w.draw()
+    let asked = w.ui.take_errands()
+    assert asked.len() == 1 && asked[0].ending is .Some(_)
+}
+
+priv const SHAPE: [(f32, f32); 10] = [(-0.060750, 0.064087), (-0.038417, -0.027340), (-0.007882, -0.005735), (0.009954, 0.008228), (-0.002897, -0.003251), (-0.001863, -0.001401), (0.002364, 0.002213), (-0.241319, -0.108336), (-0.023383, -0.012653), (0.012021, 0.010755)]
+priv const WEBBED: [(f32, f32); 10] = [(-0.055766, 0.094829), (-0.292777, 0.020114), (-0.058232, -0.049320), (0.061483, 0.030736), (-0.003895, -0.009634), (-0.007972, -0.005190), (0.004783, 0.004007), (-0.465942, 0.123021), (-0.254696, -0.015541), (0.079200, 0.049907)]
+priv const CLIPPED: [(f32, f32); 10] = [(-0.056886, 0.094763), (-0.166863, -0.131388), (-0.032131, -0.018558), (0.044115, 0.035822), (-0.011561, -0.012775), (-0.004133, -0.002349), (0.004369, 0.003845), (-0.304162, -0.183265), (-0.085559, -0.036964), (0.065419, 0.058360)]

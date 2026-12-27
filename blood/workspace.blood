@@ -1,0 +1,1 @@
+Workspace { members: ["bloodcurdling/vst", "bloodcurdling/surface", "bloodcurdling/panel", "bloodcurdling/dsp", "bloodcurdling/gpu", "bloodcurdling/studio", "plugins/*"], toolchain: "0.0.23" }

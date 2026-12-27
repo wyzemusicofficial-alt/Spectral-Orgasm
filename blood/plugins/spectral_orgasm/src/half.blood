@@ -1,0 +1,92 @@
+/// Twice as many samples for each frame, and back: half of an oversampler, for both sides at once.
+namespace spectral_orgasm
+
+/// A linear-phase filter that lets half of the spectrum through. Every other one of its numbers is 0, so it only ever has to
+/// work out the samples between those there are. It's `pairs` frames late.
+pub struct Half {
+    /// The numbers for the frames before and after, which are the same both ways.
+    taps: Vec<f32>
+    pairs: u64
+    at: u64
+    /// The last `2 * pairs` samples, twice in a row, so that all of them always lie side by side.
+    between: [Vec<f32>; 2]
+    on: [Vec<f32>; 2]
+}
+pub fn Half.new(move taps: Vec<f32>) -> Half {
+    let n = taps.len()
+    Half { taps: move taps, pairs: n / 2, at: 0, between: [Vec.filled(n * 2, 0.0), Vec.filled(n * 2, 0.0)], on: [Vec.filled(n * 2, 0.0), Vec.filled(n * 2, 0.0)] }
+}
+pub fn Half.clear(mut h: Half) {
+    h.at = 0
+    for side in 0..2 {
+        for i in 0..h.taps.len() * 2 {
+            h.between[side][i] = 0.0
+            h.on[side][i] = 0.0
+        }
+    }
+}
+
+@inline
+priv fn dot(xs: [f32], from: u64, taps: [f32]) -> f32 {
+    let sum = std.simd.f32x8.splat(0.0)
+    let i: u64 = 0
+    while i < taps.len() {
+        sum = std.simd.f32x8.load_slice(xs, from + i).fma(std.simd.f32x8.load_slice(taps, i), sum)
+        i += 8
+    }
+    sum.reduce_add()
+}
+@inline
+priv fn put(mut xs: [f32], at: u64, half: u64, x: f32) { xs[at] = x; xs[at + half] = x }
+
+/// What the last frame becomes: a frame, and the one half a frame later.
+@inline
+pub fn Half.up(mut h: Half, x: (f32, f32)) -> ((f32, f32), (f32, f32)) {
+    let (n, at) = (h.taps.len(), h.at)
+    put(mut h.on[0], at, n, x.0)
+    put(mut h.on[1], at, n, x.1)
+    h.at = if at + 1 == n { 0 } else { at + 1 }
+    let old = at + h.pairs
+    ((h.on[0][old], h.on[1][old]), (2.0 * dot(h.on[0], at + 1, h.taps), 2.0 * dot(h.on[1], at + 1, h.taps)))
+}
+/// And the other way around. The frames in between are read before the new one is written, as the filter reaches back over
+/// one more than there is room for.
+@inline
+pub fn Half.down(mut h: Half, on: (f32, f32), between: (f32, f32)) -> (f32, f32) {
+    let (n, at) = (h.taps.len(), h.at)
+    let l = dot(h.between[0], at, h.taps)
+    let r = dot(h.between[1], at, h.taps)
+    put(mut h.on[0], at, n, on.0)
+    put(mut h.on[1], at, n, on.1)
+    put(mut h.between[0], at, n, between.0)
+    put(mut h.between[1], at, n, between.1)
+    h.at = if at + 1 == n { 0 } else { at + 1 }
+    let old = at + h.pairs
+    (l + 0.5 * h.on[0][old], r + 0.5 * h.on[1][old])
+}
+
+/// A sinc under a Kaiser window, 80 dB down where it should be silent.
+pub fn half_band(pairs: u64) -> Vec<f32> {
+    let bend = 0.1102 * (80.0 - 8.7)
+    let middle = (2 * pairs).to_f64()
+    let half: Vec<f64> = []
+    let sum: f64 = 0.0
+    for j in 0..pairs {
+        let from = (2 * j + 1).to_f64() - middle
+        let far = from / middle
+        let turn = std.f64.PI * 0.5 * from
+        let tap = turn.sin() / turn * bessel(bend * (1.0 - far * far).sqrt())
+        half.push(tap)
+        sum += tap
+    }
+    [(half[std.num.min(k, 2 * pairs - 1 - k)] * 0.25 / sum).to_f32() for k in 0..2 * pairs]
+}
+priv fn bessel(x: f64) -> f64 {
+    let (sum, term): (f64, f64) = (1.0, 1.0)
+    for k in 1..=40 {
+        let by = x * 0.5 / k.to_f64()
+        term *= by * by
+        sum += term
+    }
+    sum
+}

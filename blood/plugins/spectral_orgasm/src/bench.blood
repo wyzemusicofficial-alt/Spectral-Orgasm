@@ -1,0 +1,49 @@
+/// How long the sound takes: `blood bench` in this workspace. A step is a block of 512 frames at 48 kHz.
+namespace spectral_orgasm
+
+priv const BLOCK: u64 = 512
+
+/// Ten seconds of a kick, a snare and a hat.
+priv fn drums() -> Vec<(f32, f32)> {
+    let noise = dsp.Noise.new(3)
+    let xs: Vec<(f32, f32)> = Vec.with_capacity(480_000)
+    for i in 0..480_000 {
+        let n = noise.next()
+        let t = i.to_f32() / 48_000.0
+        let (k, s, h) = (t % 0.5, (t + 0.25) % 0.5, t % 0.125)
+        let kick = 0.6 * (std.f32.TAU * (50.0 * k + 4.0 * (1.0 - (-k * 30.0).exp()))).sin() * (-k * 9.0).exp()
+        let snare = (0.25 * n + 0.2 * (std.f32.TAU * 190.0 * s).sin()) * (-s * 18.0).exp()
+        let hat = 0.12 * n * (-h * 60.0).exp()
+        xs.push((kick + snare + hat, kick + 0.7 * snare - 0.8 * hat))
+    }
+    xs
+}
+priv fn blocks(mut b: std.perf.Bencher, asked: Params) -> u64 {
+    let xs = drums()
+    let bands = asked.bands
+    let hit = Params { bands: [Band { attack: Boost(6.0), ..bands[0] }, Band { attack: Boost(3.0), ..bands[1] }, Band { attack: Boost(9.0), ..bands[2] }], ..asked }
+    let c = Chain.new(48_000.0, hit)
+    let (at, sum): (u64, f32) = (0, 0.0)
+    while b.step() {
+        c.follow(hit)
+        for i in at..at + BLOCK {
+            let (l, r) = c.next(xs[i].0, xs[i].1)
+            sum += l + r
+        }
+        at = if at + 2 * BLOCK > xs.len() { 0 } else { at + BLOCK }
+    }
+    sum.to_bits().to_u64()
+}
+priv fn plain() -> Params { vst.Params.start<Params>() }
+
+pub fn bench_attack(mut b: std.perf.Bencher) -> u64 { blocks(mut b, plain()) }
+pub fn bench_pump(mut b: std.perf.Bencher) -> u64 {
+    let p = plain()
+    let s = p.bands
+    blocks(mut b, Params { bands: [Band { pump: Percent(1.0), ..s[0] }, Band { pump: Percent(0.5), ..s[1] }, Band { pump: Percent(0.8), ..s[2] }], ..p })
+}
+pub fn bench_web(mut b: std.perf.Bencher) -> u64 { blocks(mut b, Params { web: true, ..plain() }) }
+pub fn bench_linked(mut b: std.perf.Bencher) -> u64 { blocks(mut b, Params { stereo_mode: .Linked, stereo_link: Percent(1.0), ..plain() }) }
+pub fn bench_midside(mut b: std.perf.Bencher) -> u64 { blocks(mut b, Params { stereo_mode: .MidSide, ..plain() }) }
+pub fn bench_twice(mut b: std.perf.Bencher) -> u64 { blocks(mut b, Params { oversample: .Twice, ..plain() }) }
+pub fn bench_four(mut b: std.perf.Bencher) -> u64 { blocks(mut b, Params { oversample: .Four, ..plain() }) }

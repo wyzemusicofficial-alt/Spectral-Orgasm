@@ -27,6 +27,28 @@ and an integrated `realfft` spectrum analyzer.
   JSON presets from earlier versions are converted automatically.
 - **Single binary, both formats** — one `cdylib` exports both CLAP and VST3.
 
+## Blood version
+
+[`blood/`](blood) has the plugin written again in [Blood](https://github.com/anomalyco/blood) on
+[bloodcurdling](https://github.com/AfkaraLP/bloodcurdling), with a new window that the graphics
+card draws. It is a VST3 for Linux, macOS and Windows, and reads the same `.sopreset` folder. Hosts
+see it as another plugin, so a session made with the Rust version keeps using that one.
+
+With Blood 0.0.23 and [mise](https://mise.jdx.dev):
+
+```shell
+git submodule update --init
+cd blood
+mise trust && mise install
+mise run install spectral_orgasm     # build it and put it where hosts look
+mise run check spectral_orgasm       # typecheck, fuzz, test, draw and measure
+mise run look spectral_orgasm out.png
+mise run export spectral_orgasm      # one bundle for all three systems
+blood bench                          # what a block of sound costs
+```
+
+Every push to `blood-port` renews the `blood-latest` release, and a `blood-v*` tag makes one of its own.
+
 ## Requirements
 
 - [Rust](https://rustup.rs/) stable toolchain
@@ -119,6 +141,7 @@ flows through a lock-free `rtrb` ring buffer and atomics.
 
 ```text
 ├── .github/            CI workflows, issue templates and PR template
+├── blood/              The version in Blood
 ├── benches/            Criterion DSP benchmarks
 ├── libs/               Patched third-party code (nice-plug 0.3)
 ├── resources/          Embedded fonts and factory presets

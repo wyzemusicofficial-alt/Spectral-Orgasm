@@ -1,0 +1,148 @@
+/// The user's own presets: the `.sopreset` files that the Rust version saves, in the same folder.
+namespace spectral_orgasm
+
+pub struct Shelf {
+    pub names: Vec<str>
+    /// Each one's parameters, in their own units and in the plugin's order.
+    pub values: Vec<Vec<f32>>
+}
+/// Where they are, in the folder that programs have for what is the user's.
+fn shelf_folder() -> str {
+    if std.os.target() is .Windows { "Wyz3Music/Spectral Orgasm/data/presets" } else if std.os.target() is .MacOs { "com.Wyz3Music.Spectral-Orgasm/presets" } else { "spectralorgasm/presets" }
+}
+fn Shelf.fill(mut s: Shelf, files: [surface.File]) {
+    let found: Vec<Own> = []
+    for f in files { if read_preset(f.bytes) is .Some(own) { found.push(own) } }
+    s.sort(found)
+}
+
+/// Lists them by name. The Rust version puts its factory presets in the folder too. Those that are still as they were are in
+/// the list already.
+priv fn Shelf.sort(mut s: Shelf, found: Vec<Own>) {
+    let known = vst.ready_presets<SpectralOrgasm, Params>()
+    let specs = vst.Params.specs<Params>()
+    let new = [o.clone() for o in found if !known.any { k => is_same(specs, k, o) }]
+    new.sort_by { a, b => std.text.cmp(std.text.ascii_lower_str(a.name), std.text.ascii_lower_str(b.name)) }
+    s.names = [o.name.clone() for o in new]
+    s.values = [o.values.clone() for o in new]
+}
+priv fn is_same(specs: [vst.ParamSpec], known: vst.Ready, own: Own) -> bool {
+    if known.name != own.name && !(known.name == "Default" && own.name == "Clean") { return false }
+    for i in 0..specs.len() { if (known.normal[i] - specs[i].normal(own.values[i])).abs() > 1.0e-5 { return false } }
+    true
+}
+
+pub struct Own { name: str, values: Vec<f32> }
+
+/// Reads a file: one `Preset` of `src/presets/preset.proto`. What it doesn't mention is where it starts, and what isn't known
+/// here is left out. `.None` if it's something else, was cut short or comes from a later version.
+fn read_preset(bytes: [u8]) -> Option<Own> {
+    let specs = vst.Params.specs<Params>()
+    let values = [s.default for s in specs]
+    let (name, version, count, said): (str, u64, u64, Option<u64>) = ("", 0, 0, .None)
+    let .Some(fields) = fields_of(bytes) else { return .None }
+    for f in fields {
+        match (f.number, f.kind) {
+            (1, 0) => version = f.x
+            (2, 2) => { let .Some(text) = text_of(bytes[f.from..f.to]) else { return .None }; name = text }
+            (4, 2) => {
+                count += 1
+                let .Some(entry) = read_entry(bytes[f.from..f.to]) else { return .None }
+                let (id, value) = entry
+                if value is .Some(x) { if place_of(id) is .Some(p) { values[p.0] = (x * p.1).clamp(specs[p.0].min, specs[p.0].max) } }
+            }
+            (5, 0) => said = .Some(f.x)
+            _ => {}
+        }
+    }
+    let .Some(all) = said else { return .None }
+    if version != 1 || all != count || name.trim() == "" { return .None }
+    .Some(Own { name, values })
+}
+/// A parameter's name in the file, and its value if it has a sensible one.
+priv fn read_entry(bytes: [u8]) -> Option<(str, Option<f32>)> {
+    let .Some(fields) = fields_of(bytes) else { return .None }
+    let (id, value): (str, Option<f32>) = ("", .None)
+    for f in fields {
+        if f.kind != 2 { continue }
+        if f.number == 1 { let .Some(text) = text_of(bytes[f.from..f.to]) else { return .None }; id = text }
+        if f.number == 2 {
+            let .Some(inner) = fields_of(bytes[f.from..f.to]) else { return .None }
+            for v in inner {
+                value = match (v.number, v.kind) {
+                    // An `sint32` has its sign in the lowest bit.
+                    (1, 0) => { let half = ((v.x >> 1) & 0x7FFF_FFFF).to_f32(); .Some(if v.x & 1 == 1 { -half - 1.0 } else { half }) }
+                    (2, 5) => { let x = std.f32.from_bits(v.x.to_u32()); if x.is_finite() { .Some(x) } else { .None } }
+                    (3, 0) => .Some(if v.x != 0 { 1.0 } else { 0.0 })
+                    _ => value
+                }
+            }
+        }
+    }
+    .Some((id, value))
+}
+priv fn text_of(bytes: [u8]) -> Option<str> { match try std.text.from_utf8_slice(bytes) { .Ok(t) => .Some(t), .Err(_) => .None } }
+
+/// A field of a protobuf message: a number, or the bytes from `from` to `to`.
+@derive(Copy)
+priv struct Field { number: u64, kind: u64, x: u64, from: u64, to: u64 }
+priv fn fields_of(bytes: [u8]) -> Option<Vec<Field>> {
+    let out: Vec<Field> = []
+    let at: u64 = 0
+    while at < bytes.len() {
+        let .Some(key) = varint(bytes, mut at) else { return .None }
+        let f = Field { number: key >> 3, kind: key & 7, x: 0, from: at, to: at }
+        match f.kind {
+            0 => { let .Some(x) = varint(bytes, mut at) else { return .None }; f.x = x }
+            1 | 5 => {
+                let size: u64 = if f.kind == 1 { 8 } else { 4 }
+                if bytes.len() - at < size { return .None }
+                for i in 0..size { f.x |= bytes[at + i].to_u64() << (8 * i).to_u32() }
+                at += size
+            }
+            2 => {
+                let .Some(size) = varint(bytes, mut at) else { return .None }
+                if size > bytes.len() - at { return .None }
+                f.from = at
+                at += size
+                f.to = at
+            }
+            _ => return .None
+        }
+        out.push(f)
+    }
+    .Some(out)
+}
+priv fn varint(bytes: [u8], mut at: u64) -> Option<u64> {
+    let x: u64 = 0
+    for i in 0..10u32 {
+        if at >= bytes.len() { return .None }
+        let b = bytes[at].to_u64()
+        at += 1
+        // The tenth has room for one bit.
+        if i == 9 && b > 1 { return .None }
+        x |= (b & 127) << (7 * i)
+        if b < 128 { return .Some(x) }
+    }
+    .None
+}
+
+/// Which parameter the Rust version calls `id`, and what its unit is here.
+priv fn place_of(id: str) -> Option<(u64, f32)> {
+    for (b, name) in [(0u64, "low"), (1, "mid"), (2, "high")] {
+        for (rest, field, unit) in [("attack", Band.Id.Attack, 1.0f32), ("sustain", .Sustain, 1.0), ("gain", .Gain, 1.0), ("pump", .Pump, 0.01), ("solo", .Solo, 1.0), ("bypass", .Bypass, 1.0), ("fast_attack_mult", .FastAttack, 1.0), ("fast_release_mult", .FastRelease, 1.0), ("slow_attack_mult", .SlowAttack, 1.0), ("slow_release_mult", .SlowRelease, 1.0)] {
+            if id == "${name}_$rest" { return .Some((band(b, field), unit)) }
+        }
+        for (rest, field, unit) in [("delay", Band.Id.WebDelay, 0.001f32), ("feedback", .WebFeedback, 1.0), ("mix", .WebMix, 0.01)] {
+            if id == "web_${name}_$rest" { return .Some((band(b, field), unit)) }
+        }
+    }
+    for (name, field, unit) in [
+        ("low_freq", Params.Id.LowSplit, 1.0f32), ("high_freq", .HighSplit, 1.0), ("attack_time", .Attack, 0.001), ("release_time", .Release, 0.001)
+        ("input_gain", .Input, 1.0), ("output_gain", .Output, 1.0), ("mix", .Mix, 0.01), ("web_mode", .Web, 1.0), ("delta", .Delta, 1.0)
+        ("env_time_scale", .EnvTimeScale, 1.0), ("env_slow_scale", .EnvSlowScale, 1.0), ("env_curve", .EnvCurve, 1.0)
+        ("stereo_mode", .StereoMode, 1.0), ("stereo_link", .StereoLink, 0.01), ("oversample", .Oversample, 1.0), ("dc_blocker", .DcBlocker, 1.0)
+        ("safety_clip", .SafetyClip, 1.0), ("clip_soft", .SoftClip, 1.0), ("clip_threshold", .ClipThreshold, 1.0), ("clip_knee", .ClipKnee, 1.0), ("clip_ceiling", .ClipCeiling, 1.0)
+    ] { if id == name { return .Some((vst.ParamId.index(field), unit)) } }
+    .None
+}

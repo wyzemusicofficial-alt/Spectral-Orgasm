@@ -1,0 +1,499 @@
+/// The sound: input gain, three bands, a shaper and a comb in each, and output gain.
+///
+/// All that is done to a band is done to eight lanes at once: low left, low right, mid left, mid right, high left,
+/// high right, and two that stay silent.
+namespace spectral_orgasm
+
+@inline priv fn all(x: f32) -> simd<f32, 8> { std.simd.f32x8.splat(x) }
+@inline priv fn pick(where_: simd<bool, 8>, yes: simd<f32, 8>, no: simd<f32, 8>) -> simd<f32, 8> { std.simd.f32x8.select(where_, yes, no) }
+@inline priv fn size(x: simd<f32, 8>) -> simd<f32, 8> { x.max(all(0.0) - x) }
+/// The same in both lanes of a band.
+priv fn by_band(low: f32, mid: f32, high: f32) -> simd<f32, 8> { std.simd.f32x8.from_array([low, low, mid, mid, high, high, 0.0, 0.0]) }
+priv fn each(p: Params, f: (Band) -> f32) -> simd<f32, 8> { by_band(f(p.bands[0]), f(p.bands[1]), f(p.bands[2])) }
+/// The same to both sides: in, a lane for each side of each band.
+@inline priv fn to_bands(l: f32, r: f32) -> simd<f32, 8> { std.simd.f32x8.from_array([l, r, l, r, l, r, 0.0, 0.0]) }
+/// The bands of each side added up.
+@inline priv fn to_sides(x: simd<f32, 8>) -> (f32, f32) {
+    let a = x.to_array()
+    (a[0] + a[2] + a[4], a[1] + a[3] + a[5])
+}
+
+/// One second-order filter's numbers. It keeps two integrators instead of the last samples, which stays exact for a split at
+/// 20 Hz in 768,000 samples a second. The usual form in 32 bits is off by half there.
+@derive(Copy)
+priv struct Bend { g: f32, x: f32, band: f32, low: f32 }
+@derive(Copy) priv enum Shape { Low, High, All }
+/// None of them rings: 1 / 0.707.
+priv const DAMP: f32 = 1.414_213_5
+priv fn bend(shape: Shape, hz: f32, rate: f32) -> Bend {
+    let g = (std.f64.PI * hz.clamp(1.0, rate * 0.49).to_f64() / rate.to_f64()).tan().to_f32()
+    match shape {
+        .Low => Bend { g, x: 0.0, band: 0.0, low: 1.0 }
+        .High => Bend { g, x: 1.0, band: -DAMP, low: -1.0 }
+        .All => Bend { g, x: 1.0, band: -2.0 * DAMP, low: 0.0 }
+    }
+}
+/// Eight of them side by side.
+@derive(Copy)
+priv struct Filters { a1: simd<f32, 8>, a2: simd<f32, 8>, a3: simd<f32, 8>, x: simd<f32, 8>, band: simd<f32, 8>, low: simd<f32, 8>, s1: simd<f32, 8>, s2: simd<f32, 8> }
+priv fn Filters.new() -> Filters { let o = all(0.0); Filters { a1: o, a2: o, a3: o, x: all(1.0), band: o, low: o, s1: o, s2: o } }
+priv fn Filters.set(mut f: Filters, low: Bend, mid: Bend, high: Bend) {
+    let g = by_band(low.g, mid.g, high.g)
+    f.a1 = all(1.0) / (g * (g + DAMP) + 1.0)
+    f.a2 = g * f.a1
+    f.a3 = g * f.a2
+    f.x = by_band(low.x, mid.x, high.x)
+    f.band = by_band(low.band, mid.band, high.band)
+    f.low = by_band(low.low, mid.low, high.low)
+}
+@inline
+priv fn Filters.next(mut f: Filters, x: simd<f32, 8>) -> simd<f32, 8> {
+    let v = x - f.s2
+    let band = f.a1.fma(f.s1, f.a2 * v)
+    let low = f.a2.fma(f.s1, f.a3.fma(v, f.s2))
+    f.s1 = band + band - f.s1
+    f.s2 = low + low - f.s2
+    f.x.fma(x, f.band.fma(band, f.low * low))
+}
+priv fn Filters.clear(mut f: Filters) { f.s1 = all(0.0); f.s2 = all(0.0) }
+
+/// Linkwitz-Riley splits, 24 dB per octave. The low band also turns as the upper split turns the others, so that the three
+/// add up flat.
+@derive(Copy)
+priv struct Split { first: Filters, second: Filters, third: Filters, fourth: Filters }
+priv fn Split.new() -> Split { let f = Filters.new(); Split { first: f, second: f, third: f, fourth: f } }
+priv fn Split.set(mut s: Split, low: f32, high: f32, rate: f32) {
+    let (under, over) = (bend(.Low, low, rate), bend(.High, low, rate))
+    s.first.set(under, over, over)
+    s.second.set(under, over, over)
+    let (mid, top) = (bend(.Low, high, rate), bend(.High, high, rate))
+    s.third.set(bend(.All, high, rate), mid, top)
+    s.fourth.set(Bend { g: 0.0, x: 1.0, band: 0.0, low: 0.0 }, mid, top)
+}
+@inline
+priv fn Split.next(mut s: Split, x: simd<f32, 8>) -> simd<f32, 8> {
+    let x = s.first.next(x)
+    let x = s.second.next(x)
+    let x = s.third.next(x)
+    s.fourth.next(x)
+}
+priv fn Split.clear(mut s: Split) { s.first.clear(); s.second.clear(); s.third.clear(); s.fourth.clear() }
+
+/// Follows how loud each lane is.
+@derive(Copy)
+priv struct Follow { level: simd<f32, 8>, rise: simd<f32, 8>, fall: simd<f32, 8> }
+priv fn Follow.new() -> Follow { let o = all(0.0); Follow { level: o, rise: o, fall: o } }
+@inline
+priv fn Follow.next(mut f: Follow, x: simd<f32, 8>) -> simd<f32, 8> {
+    let y = x + pick(x > f.level, f.rise, f.fall) * (f.level - x)
+    f.level = y.min(all(10.0))
+    f.level
+}
+/// How much of the distance is left after a frame. `curve` goes from a time constant to a straight line of the same length.
+priv fn left_after(seconds: f32, rate: f32, curve: f32) -> f32 {
+    let part = 1.0 / (seconds * rate).max(1.0)
+    let bent = (-part).exp()
+    bent + curve * (1.0 - part - bent)
+}
+
+/// Glides to where the knobs are.
+@derive(Copy)
+priv struct Glide { now: simd<f32, 8>, to: simd<f32, 8> }
+@inline priv fn Glide.next(mut g: Glide, part: simd<f32, 8>) -> simd<f32, 8> { g.now = (g.to - g.now).fma(part, g.now); g.now }
+
+// The dip after a hit. Times are in milliseconds.
+priv const DIP_DB: f32 = 15.5
+priv const DIP_WAITS: f32 = 1.0
+priv const DIP_FALLS: f32 = 45.0
+/// Until when it's held, and when it's over, in slow release times.
+priv const DIP_HOLDS: f32 = 0.375
+priv const DIP_ENDS: f32 = 1.4
+/// A hit is this much louder than the last 30 ms, louder than `HIT_FLOOR`, and this long after the last one.
+priv const HIT_RATIO: f32 = 2.0
+priv const HIT_FLOOR: f32 = 0.003
+priv const HIT_APART: f32 = 60.0
+
+@derive(Copy)
+priv struct Pump { usual: simd<f32, 8>, usual_left: simd<f32, 8>, dip: simd<f32, 8>, dip_left: simd<f32, 8>, since: simd<f32, 8>, tick: simd<f32, 8>, hold: simd<f32, 8>, end: simd<f32, 8>, slope: simd<f32, 8> }
+/// How far each lane is into its dip, from 0 to 1.
+@inline
+priv fn Pump.next(mut p: Pump, level: simd<f32, 8>) -> simd<f32, 8> {
+    p.usual = level + p.usual_left * (p.usual - level)
+    let t = p.since
+    let t = pick(level > p.usual.max(all(HIT_FLOOR / HIT_RATIO)) * HIT_RATIO, pick(t >= HIT_APART, all(0.0), t), t)
+    p.since = (t + p.tick).min(all(1.0e9))
+    let x = ((t - DIP_WAITS) * (1.0 / DIP_FALLS)).max(all(0.0)).min(all(1.0))
+    let to = pick(t >= p.hold, ((p.end - t) * p.slope).max(all(0.0)), x * (all(1.5) - x * 0.5))
+    p.dip = to + p.dip_left * (p.dip - to)
+    p.dip
+}
+
+/// Two combs for each band, one for each side.
+priv struct Combs {
+    /// Eight lanes for each frame.
+    past: Vec<f32>
+    frames: u64
+    at: u64
+    /// How many frames back there is something to hear, so that clearing it all is only this.
+    filled: u64
+    now: [f64; 3]
+    to: [f64; 3]
+    part: f64
+}
+@inline
+priv fn Combs.next(mut c: Combs, x: simd<f32, 8>, feedback: simd<f32, 8>) -> simd<f32, 8> {
+    let back = [0.0f32; 8]
+    let (n, at) = (c.frames, c.at)
+    for b in 0..3 {
+        let gap = c.to[b] - c.now[b]
+        if gap != 0.0 { c.now[b] = if gap.abs() < 0.0001 { c.to[b] } else { c.now[b] + gap * c.part } }
+        let whole = c.now[b].to_u64()
+        if whole > c.filled { continue }
+        let part = (c.now[b] - whole.to_f64()).to_f32()
+        let near = (if at >= whole { at - whole } else { at + n - whole }) * 8 + b * 2
+        let far = (if at > whole { at - whole - 1 } else { at + n - whole - 1 }) * 8 + b * 2
+        let has_far = whole < c.filled
+        for side in 0..2 {
+            let (x0, x1) = (c.past[near + side], if has_far { c.past[far + side] } else { 0.0 })
+            back[b * 2 + side] = x0 + part * (x1 - x0)
+        }
+    }
+    let y = (x + std.simd.f32x8.from_array(back) * feedback).max(all(-10.0)).min(all(10.0))
+    std.simd.f32x8.store_slice(y, mut c.past, at * 8)
+    c.at = if at + 1 == n { 0 } else { at + 1 }
+    c.filled = std.num.min(c.filled + 1, n - 1)
+    y
+}
+
+/// How loud the loudest may be.
+@derive(Copy)
+priv struct Clip { on: bool, soft: bool, low: f32, high: f32 }
+priv fn Clip.of(p: Params) -> Clip {
+    let (threshold, knee, ceiling) = (dsp.gain(p.clip_threshold), dsp.gain(p.clip_knee), dsp.gain(p.clip_ceiling))
+    let low = (threshold / knee).min(ceiling)
+    let soft = p.soft_clip && knee > 1.0 && ceiling > low
+    Clip { on: p.safety_clip, soft, low, high: if soft { ceiling } else { threshold.min(ceiling) } }
+}
+@inline
+priv fn Clip.next(c: Clip, x: f32) -> f32 {
+    if !c.on { return x }
+    if !c.soft { return x.clamp(-c.high, c.high) }
+    let a = x.abs()
+    if a <= c.low { return x }
+    let (room, over) = (c.high - c.low, a - c.low)
+    (c.low + room * (over / (over + room))).copysign(x)
+}
+
+/// How often everything runs for each frame.
+@derive(Copy, Eq)
+pub enum Factor { One, Two, Four }
+pub fn Factor.times(f: Factor) -> u64 { match f { .One => 1, .Two => 2, .Four => 4 } }
+pub fn Factor.latency(f: Factor) -> u32 { match f { .One => 0, .Two => 32, .Four => 40 } }
+priv const HIGHEST_RATE: f32 = 768_000.0
+/// What `asked` comes to at `rate`: less, where it would be more than 768 kHz.
+pub fn factor(asked: Oversample, rate: f32) -> Factor {
+    if asked == .Four && rate * 4.0 <= HIGHEST_RATE { .Four } else if asked != .Off && rate * 2.0 <= HIGHEST_RATE { .Two } else { .One }
+}
+
+pub struct Chain {
+    rate: f32
+    /// Whether it has been told any settings since it was silent. The first ones apply at once, and later ones glide.
+    begun: bool
+    set: Params
+    factor: Factor
+    inner: f32
+
+    input: f32
+    input_to: f32
+    output: f32
+    output_to: f32
+    /// How much of the sound before and after goes out.
+    dry: f32
+    dry_to: f32
+    wet: f32
+    wet_to: f32
+    part: f32
+
+    dc_keeps: f32
+    dc_in: [f32; 2]
+    dc_out: [f32; 2]
+
+    split: Split
+    fast: Follow
+    slow: Follow
+    /// The same for the middle, when both sides listen to it.
+    middle: Split
+    middle_fast: Follow
+    middle_slow: Follow
+    link: f32
+
+    attack: Glide
+    sustain: Glide
+    gain: Glide
+    /// In octaves of gain.
+    depth: Glide
+    pump: Pump
+    pumps: bool
+
+    /// 1 where a band is heard, and where it's shaped.
+    routed: bool
+    heard: simd<f32, 8>
+    heard_to: simd<f32, 8>
+    shaped: simd<f32, 8>
+    shaped_to: simd<f32, 8>
+    fade: simd<f32, 8>
+
+    combs: Combs
+    comb_feedback: Glide
+    comb_mix: Glide
+    web: f32
+    web_to: f32
+    web_step: f32
+
+    /// The loudest there was in each lane before and after shaping, since [[Chain.peaks]] was asked.
+    before: simd<f32, 8>
+    after: simd<f32, 8>
+
+    clip: Clip
+    up_long: Half
+    up_short: Half
+    down_short: Half
+    down_long: Half
+}
+
+pub fn Chain.new(rate: f32, params: Params) -> Chain {
+    let o = all(0.0)
+    let still = Glide { now: o, to: o }
+    let most = rate * factor(.Four, rate).times().to_f32()
+    let frames = (most * 0.05).ceil().to_u64() + 2
+    let c = Chain {
+        rate, begun: false, set: params, factor: .One, inner: rate, input: 0.0, input_to: 0.0, output: 0.0, output_to: 0.0
+        dry: 0.0, dry_to: 0.0, wet: 0.0, wet_to: 0.0, part: 0.0, dc_keeps: 0.0, dc_in: [0.0; 2], dc_out: [0.0; 2]
+        split: Split.new(), fast: Follow.new(), slow: Follow.new(), middle: Split.new(), middle_fast: Follow.new(), middle_slow: Follow.new(), link: 0.0
+        attack: still, sustain: still, gain: still, depth: still
+        pump: Pump { usual: o, usual_left: o, dip: o, dip_left: o, since: o, tick: o, hold: o, end: o, slope: o }, pumps: false
+        routed: false, heard: o, heard_to: o, shaped: o, shaped_to: o, fade: o
+        combs: Combs { past: Vec.filled(frames * 8, 0.0), frames, at: 0, filled: 0, now: [1.0; 3], to: [1.0; 3], part: 0.0 }
+        comb_feedback: still, comb_mix: still, web: 0.0, web_to: 0.0, web_step: 0.0, before: o, after: o, clip: Clip.of(params)
+        up_long: Half.new(half_band(16)), up_short: Half.new(half_band(8)), down_short: Half.new(half_band(8)), down_long: Half.new(half_band(16))
+    }
+    c.follow(params)
+    c
+}
+/// How often it runs with this setting.
+pub fn Chain.wanted(c: Chain, asked: Oversample) -> Factor { factor(asked, c.rate) }
+
+/// Takes over the settings. Does nothing if they are the same.
+pub fn Chain.follow(mut c: Chain, p: Params) {
+    if c.begun && p == c.set { return }
+    let how = factor(p.oversample, c.rate)
+    if !c.begun || how != c.factor { c.restart(how) }
+    let rate = c.inner
+    c.set = p
+
+    c.split.set(p.low_split, p.high_split, rate)
+    c.middle.set(p.low_split, p.high_split, rate)
+    let rise: f32 = p.attack
+    let fall: f32 = p.release
+    let scale: f32 = p.env_time_scale
+    let curve: f32 = p.env_curve
+    let slower: f32 = scale * p.env_slow_scale
+    c.fast.rise = each(p) { b => left_after(rise * b.fast_attack * scale, rate, curve) }
+    c.fast.fall = each(p) { b => left_after((fall * b.fast_release * scale).max(0.001), rate, curve) }
+    c.slow.rise = each(p) { b => left_after(rise * b.slow_attack * slower, rate, curve) }
+    c.slow.fall = each(p) { b => left_after((fall * b.slow_release * slower).max(0.001), rate, curve) }
+    c.middle_fast.rise = c.fast.rise
+    c.middle_fast.fall = c.fast.fall
+    c.middle_slow.rise = c.slow.rise
+    c.middle_slow.fall = c.slow.fall
+    c.link = p.stereo_link * 1.0
+
+    c.pump.hold = each(p) { b => dip_ends(fall * b.slow_release * slower * 1000.0).0 }
+    c.pump.end = each(p) { b => dip_ends(fall * b.slow_release * slower * 1000.0).1 }
+    c.pump.slope = all(1.0) / (c.pump.end - c.pump.hold).max(all(1.0))
+    c.attack.to = each(p) { b => dsp.gain(b.attack) }
+    c.sustain.to = each(p) { b => dsp.gain(b.sustain) }
+    c.gain.to = each(p) { b => dsp.gain(b.gain) }
+    // Six decibels are one octave of gain.
+    c.depth.to = each(p) { b => -b.pump * DIP_DB * 0.166_096_4 }
+    c.pumps = c.pumps || p.bands[0].pump > 0.0 || p.bands[1].pump > 0.0 || p.bands[2].pump > 0.0
+
+    let alone = p.bands[0].solo || p.bands[1].solo || p.bands[2].solo
+    c.heard_to = each(p) { b => if alone && !b.solo { 0.0 } else { 1.0 } }
+    c.shaped_to = each(p) { b => if b.bypass { 0.0 } else { 1.0 } }
+    c.routed = c.routed || alone || p.bands[0].bypass || p.bands[1].bypass || p.bands[2].bypass
+
+    for b in 0..3 { c.combs.to[b] = (p.bands[b].web_delay.to_f64() * rate.to_f64()).clamp(1.0, (c.combs.frames - 2).to_f64()) }
+    c.comb_feedback.to = each(p) { b => b.web_feedback * 1.0 }
+    c.comb_mix.to = each(p) { b => b.web_mix * 1.0 }
+    c.web_to = if p.web { 1.0 } else { 0.0 }
+
+    c.input_to = level(p.input)
+    c.output_to = level(p.output)
+    c.dry_to = if p.delta { -1.0 } else { 1.0 - p.mix }
+    c.wet_to = if p.delta { 1.0 } else { p.mix * 1.0 }
+    c.clip = Clip.of(p)
+    if !c.begun { c.arrive() }
+    c.begun = true
+}
+/// The lowest gain is none at all.
+priv fn level(db: Boost) -> f32 { if db <= -24.0 { 0.0 } else { dsp.gain(db) } }
+/// Until when a dip is held, and when it's over.
+priv fn dip_ends(slow_release: f32) -> (f32, f32) {
+    let hold = (slow_release * DIP_HOLDS).max(DIP_WAITS + DIP_FALLS)
+    (hold, (slow_release * DIP_ENDS).max(hold + DIP_FALLS))
+}
+
+/// Goes silent, and gets ready to run at another rate.
+priv fn Chain.restart(mut c: Chain, how: Factor) {
+    let rate = c.rate * how.times().to_f32()
+    c.factor = how
+    c.inner = rate
+    c.begun = false
+    c.part = 1.0 - left_after(0.005, rate, 0.0)
+    c.dc_keeps = 1.0 - std.f32.TAU * 20.0 / rate
+    c.dc_in = [0.0; 2]
+    c.dc_out = [0.0; 2]
+    c.split.clear()
+    c.middle.clear()
+    c.fast.level = all(0.0)
+    c.slow.level = all(0.0)
+    c.middle_fast.level = all(0.0)
+    c.middle_slow.level = all(0.0)
+    c.fade = all(1.0 / (0.015 * rate))
+    c.web_step = 1.0 / (0.01 * rate)
+    c.combs.part = 1.0 - (-1.0 / (0.02 * rate.to_f64())).exp()
+    c.combs.filled = 0
+    c.combs.at = 0
+    c.pump = Pump { usual: all(0.0), usual_left: all(left_after(0.03, rate, 0.0)), dip: all(0.0), dip_left: all(left_after(0.002, rate, 0.0)), since: all(1.0e9), tick: all(1000.0 / rate), hold: all(0.0), end: all(0.0), slope: all(0.0) }
+    c.pumps = false
+    c.routed = false
+    c.up_long.clear()
+    c.up_short.clear()
+    c.down_short.clear()
+    c.down_long.clear()
+}
+/// Everything that glides is where it should be.
+priv fn Chain.arrive(mut c: Chain) {
+    c.attack.now = c.attack.to
+    c.sustain.now = c.sustain.to
+    c.gain.now = c.gain.to
+    c.depth.now = c.depth.to
+    c.comb_feedback.now = c.comb_feedback.to
+    c.comb_mix.now = c.comb_mix.to
+    c.combs.now = c.combs.to
+    c.heard = c.heard_to
+    c.shaped = c.shaped_to
+    c.web = c.web_to
+    c.input = c.input_to
+    c.output = c.output_to
+    c.dry = c.dry_to
+    c.wet = c.wet_to
+}
+
+/// How loud each band was before and after shaping, on the louder side, since the last time.
+pub fn Chain.peaks(mut c: Chain) -> [f32; 8] {
+    let (a, b) = (c.before.to_array(), c.after.to_array())
+    c.before = all(0.0)
+    c.after = all(0.0)
+    [a[0].max(a[1]), b[0].max(b[1]), a[2].max(a[3]), b[2].max(b[3]), a[4].max(a[5]), b[4].max(b[5]), 0.0, 0.0]
+}
+
+/// Louder than this it can't be, in the end and before the sound is brought back down to the host's rate.
+priv const CEILING: f32 = 2.0
+priv const INNER_CEILING: f32 = 1.8
+
+@inline
+pub fn Chain.next(mut c: Chain, l: f32, r: f32) -> (f32, f32) {
+    match c.factor {
+        .One => c.step(l, r, CEILING)
+        .Two => {
+            let (a, b) = c.up_long.up((l, r))
+            let a = c.step(a.0, a.1, INNER_CEILING)
+            let b = c.step(b.0, b.1, INNER_CEILING)
+            let (l, r) = c.down_long.down(a, b)
+            let top = c.top()
+            (l.clamp(-top, top), r.clamp(-top, top))
+        }
+        .Four => {
+            let (a, b) = c.up_long.up((l, r))
+            let a = c.twice(a)
+            let b = c.twice(b)
+            let (l, r) = c.down_long.down(a, b)
+            let top = c.top()
+            (l.clamp(-top, top), r.clamp(-top, top))
+        }
+    }
+}
+/// What nothing gets past. The filters that lower the rate overshoot a little what was clipped before them.
+priv fn Chain.top(c: Chain) -> f32 { if c.clip.on { c.clip.high.min(CEILING) } else { CEILING } }
+priv fn Chain.twice(mut c: Chain, x: (f32, f32)) -> (f32, f32) {
+    let (a, b) = c.up_short.up(x)
+    let a = c.step(a.0, a.1, INNER_CEILING)
+    let b = c.step(b.0, b.1, INNER_CEILING)
+    c.down_short.down(a, b)
+}
+
+/// Keeps what no sound is out of the filters, which would never forget it.
+@inline
+priv fn sane(x: f32) -> f32 { if x.abs() <= 1.0e6 { x } else if x > 0.0 { 1.0e6 } else if x < 0.0 { -1.0e6 } else { 0.0 } }
+
+priv fn Chain.step(mut c: Chain, l: f32, r: f32, ceiling: f32) -> (f32, f32) {
+    let part = all(c.part)
+    c.input += (c.input_to - c.input) * c.part
+    c.output += (c.output_to - c.output) * c.part
+    c.dry += (c.dry_to - c.dry) * c.part
+    c.wet += (c.wet_to - c.wet) * c.part
+    let (l, r) = (sane(l * c.input), sane(r * c.input))
+    let (l, r) = if c.set.dc_blocker {
+        let (y0, y1) = (l - c.dc_in[0] + c.dc_keeps * c.dc_out[0], r - c.dc_in[1] + c.dc_keeps * c.dc_out[1])
+        c.dc_in = [l, r]
+        c.dc_out = [y0, y1]
+        (y0, y1)
+    } else {
+        // Switched on, it starts from here instead of with a click.
+        c.dc_in = [l, r]
+        c.dc_out = [l, r]
+        (l, r)
+    }
+    let mode = c.set.stereo_mode
+    let (a, b) = if mode == .MidSide { (0.5 * (l + r), 0.5 * (l - r)) } else { (l, r) }
+
+    let x = c.split.next(to_bands(a, b))
+    let loud = size(x)
+    let (fast, slow) = (c.fast.next(loud), c.slow.next(loud))
+    let (fast, slow) = if mode == .Linked {
+        let middle = size(c.middle.next(all(0.5 * (l + r))))
+        let (f, s) = (c.middle_fast.next(middle), c.middle_slow.next(middle))
+        (fast + (f - fast) * c.link, slow + (s - slow) * c.link)
+    } else { (fast, slow) }
+
+    // How much of it is a hit, and how much what comes after one.
+    let hit = (fast - slow).max(all(0.0)) / fast.max(all(0.000_001))
+    let rest = all(1.0) - hit
+    let gain = ((c.attack.next(part) - 1.0) * hit + 1.0) * ((c.sustain.next(part) - 1.0) * rest + 1.0)
+    let gain = gain.max(all(0.06)).min(all(16.0))
+    let dip = c.pump.next(fast)
+    let gain = if c.pumps { gain * dsp.wide.exp2(dip * c.depth.next(part)) } else { gain }
+    let y = (x * gain).max(all(-10.0)).min(all(10.0)) * c.gain.next(part)
+
+    let y = if c.web == 0.0 && c.web_to == 0.0 { c.combs.filled = 0; y } else {
+        let gap = c.web_to - c.web
+        c.web = if gap.abs() <= c.web_step { c.web_to } else { c.web + c.web_step.copysign(gap) }
+        let combed = c.combs.next(y, c.comb_feedback.next(part))
+        y + (combed - y) * c.comb_mix.next(part) * c.web
+    }
+
+    c.before = c.before.max(loud)
+    c.after = c.after.max(size(y))
+    let out = if c.routed {
+        c.heard = toward(c.heard, c.heard_to, c.fade)
+        c.shaped = toward(c.shaped, c.shaped_to, c.fade)
+        (x * c.dry + (x + (y - x) * c.shaped) * c.wet) * c.heard
+    } else { x * c.dry + y * c.wet }
+    let (a, b) = to_sides(out)
+    let (l, r) = if mode == .MidSide { (a + b, a - b) } else { (a, b) }
+    (c.clip.next(l * c.output).clamp(-ceiling, ceiling), c.clip.next(r * c.output).clamp(-ceiling, ceiling))
+}
+/// One step of a straight fade.
+@inline priv fn toward(now: simd<f32, 8>, to: simd<f32, 8>, step: simd<f32, 8>) -> simd<f32, 8> { now + (to - now).max(all(0.0) - step).min(step) }

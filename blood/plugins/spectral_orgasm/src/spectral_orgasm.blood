@@ -1,0 +1,161 @@
+/// Spectral Orgasm: a transient shaper in three bands, with a dip after each hit and a comb filter in each band.
+///
+/// A port of the Rust plugin in this repository. The sound is worked out in `chain.blood`, and the window is in `face.blood`.
+namespace spectral_orgasm
+
+// A parameter's type is its range. Nothing can put a value outside it.
+pub type Boost = f32 where self >= -24.0 && self <= 24.0
+pub type Percent = f32 where self >= 0.0 && self <= 1.0
+pub type LowSplit = f32 where self >= 20.0 && self <= 500.0
+pub type HighSplit = f32 where self >= 1000.0 && self <= 16_000.0
+pub type AttackTime = f32 where self >= 0.0001 && self <= 0.1
+pub type ReleaseTime = f32 where self >= 0.01 && self <= 0.5
+pub type Times = f32 where self >= 0.1 && self <= 10.0
+pub type TimeScale = f32 where self >= 0.25 && self <= 4.0
+pub type SlowScale = f32 where self >= 0.5 && self <= 4.0
+pub type CombDelay = f32 where self >= 0.0001 && self <= 0.05
+pub type Feedback = f32 where self >= -0.95 && self <= 0.95
+pub type ClipLevel = f32 where self >= -36.0 && self <= 0.0
+pub type ClipKnee = f32 where self >= 0.0 && self <= 12.0
+
+/// What the envelopes listen to.
+@derive(Copy, Eq, vst.Choice)
+pub enum Stereo {
+    /// Each side to itself.
+    Independent
+    /// Both to the middle, as far as `stereo_link` says.
+    Linked
+    /// The middle and the sides are shaped, instead of left and right.
+    @vst.Choice(name: "Mid/Side")
+    MidSide
+}
+@derive(Copy, Eq, vst.Choice)
+pub enum Oversample {
+    Off
+    @vst.Choice(name: "2x")
+    Twice
+    @vst.Choice(name: "4x")
+    Four
+}
+
+@derive(Copy, Eq, vst.Params)
+pub struct Band {
+    @vst.Params(default: "0 dB")
+    attack: Boost
+    @vst.Params(default: "0 dB")
+    sustain: Boost
+    @vst.Params(default: "0 dB")
+    gain: Boost
+    /// How deep it dips after a hit.
+    @vst.Params(default: "0 %")
+    pump: Percent
+    solo: bool = false
+    bypass: bool = false
+    // How many times the attack and the release time each of the two envelopes takes.
+    @vst.Params(default: "1", curve: .Log)
+    fast_attack: Times
+    @vst.Params(default: "1", curve: .Log)
+    fast_release: Times
+    @vst.Params(default: "4", curve: .Log)
+    slow_attack: Times
+    @vst.Params(default: "4", curve: .Log)
+    slow_release: Times
+    @vst.Params(default: "5 ms", curve: .Log)
+    web_delay: CombDelay
+    @vst.Params(default: "0.5")
+    web_feedback: Feedback
+    @vst.Params(default: "50 %")
+    web_mix: Percent
+}
+priv fn first_bands() -> [Band; 3] {
+    let band = vst.Params.start<Band>()
+    [band, Band { web_delay: CombDelay(0.003), ..band }, Band { web_delay: CombDelay(0.0015), ..band }]
+}
+
+@derive(Copy, Eq, vst.Params)
+pub struct Params {
+    @vst.Params(names: "Low, Mid, High")
+    bands: [Band; 3] = first_bands()
+    @vst.Params(default: "200 Hz", name: "Low Crossover", curve: .Log)
+    low_split: LowSplit
+    @vst.Params(default: "4 kHz", name: "High Crossover", curve: .Log)
+    high_split: HighSplit
+    @vst.Params(default: "5 ms", name: "Attack Time", curve: .Log)
+    attack: AttackTime
+    @vst.Params(default: "50 ms", name: "Release Time", curve: .Log)
+    release: ReleaseTime
+    /// The lowest value is silence.
+    @vst.Params(default: "0 dB", name: "Input Gain")
+    input: Boost
+    @vst.Params(default: "0 dB", name: "Output Gain")
+    output: Boost
+    @vst.Params(default: "100 %")
+    mix: Percent
+    web: bool = false
+    /// Hears only what the plugin changes.
+    delta: bool = false
+    @vst.Params(default: "1", curve: .Log)
+    env_time_scale: TimeScale
+    @vst.Params(default: "1", curve: .Log)
+    env_slow_scale: SlowScale
+    @vst.Params(default: "0 %")
+    env_curve: Percent
+    stereo_mode: Stereo = .Independent
+    @vst.Params(default: "0 %")
+    stereo_link: Percent
+    oversample: Oversample = .Off
+    dc_blocker: bool = false
+    safety_clip: bool = false
+    soft_clip: bool = false
+    @vst.Params(default: "0 dB")
+    clip_threshold: ClipLevel
+    @vst.Params(default: "0 dB")
+    clip_knee: ClipKnee
+    @vst.Params(default: "0 dB")
+    clip_ceiling: ClipLevel
+}
+
+/// How many seconds there are in each piece of the bands' history.
+pub const PIECE: f32 = 0.01
+/// How many places the spectrum in the window has.
+pub const PLACES: u64 = 256
+
+@vst.Fuzz(huge: true)
+@derive(vst.Fuzz)
+pub struct SpectralOrgasm {
+    /// The framework keeps this up to date.
+    params: Params
+    chain: Chain
+    spectrum: dsp.Analyzer
+    /// When the window gets the next piece of the bands' history.
+    piece: dsp.Every
+}
+
+impl vst.Plugin<Params> for SpectralOrgasm {
+    fn info() -> vst.Info { vst.Info { name: "Spectral Orgasm", vendor: "Wyz3Music", id: "e0dc27de-b923-4e9a-8163-9d67784cd012", url: "https://www.youtube.com/@wyzemusic_official", category: "Dynamics" } }
+    fn presets() -> Vec<vst.Preset> { factory() }
+
+    fn new(setup: vst.Setup, params: Params) -> Self {
+        SpectralOrgasm { params, chain: Chain.new(setup.rate, params), spectrum: dsp.Analyzer.new(setup.rate, PLACES, 90.0, 0), piece: dsp.Every.after(0) }
+    }
+
+    fn process(mut plugin: Self, mut io: vst.Block) {
+        plugin.chain.follow(plugin.params)
+        let right = std.num.min(io.channels(), 2) - 1
+        let watched = io.is_watched()
+        let every = (io.rate() * PIECE).to_u64()
+        for i in 0..io.frames() {
+            let (l, r) = plugin.chain.next(io.get(0, i), io.get(right, i))
+            io.set(right, i, r)
+            io.set(0, i, l)
+            if watched && plugin.piece.due(every) { io.mark(plugin.chain.peaks()) }
+            if watched && plugin.spectrum.push((l + r) * 0.5) {
+                for k in 0..PLACES { io.meter_at(k, plugin.spectrum.levels[k]) }
+            }
+        }
+    }
+
+    fn latency(plugin: Self) -> u32 { plugin.chain.wanted(plugin.params.oversample).latency() }
+    /// The release of the slowest envelope is silent without a sound to shape, so only the combs go on.
+    fn tail(plugin: Self) -> vst.Tail { if plugin.params.web { .Seconds(4.0) } else { .Seconds(0.1) } }
+}

@@ -1,0 +1,394 @@
+/// The window: what comes out on top, the three bands under it, and what they share at the bottom.
+namespace spectral_orgasm
+
+priv const PINK: u32 = 0xFF6FCB
+priv const LAVENDER: u32 = 0xAE98FF
+priv const CYAN: u32 = 0x45DFFF
+priv const MINT: u32 = 0x7DFFB8
+priv const ICE: u32 = 0xB4C4FF
+priv const TEXT: u32 = 0xF2F1FF
+priv const DIM: u32 = 0xA9A8D4
+priv const INK: u32 = 0x0B0922
+
+/// How much of a band's past there is to see, in pieces.
+priv const PAST: u64 = 128
+/// The spectrum goes from -78 dB to 0, and what the bands add from -30 dB to 30.
+priv const DEEP: f32 = 78.0
+priv const REACH: f32 = 30.0
+
+/// What the knobs of the bands are for at the moment.
+@derive(Copy, Eq)
+priv enum Page { Shape, Times, Web }
+
+pub struct Face {
+    page: Page
+    /// How far everything that flows has got, and how loud it is.
+    turn: f32
+    level: f32
+    /// Whether the drop that is held was double-clicked, and stays where it starts until it's let go.
+    back: bool
+    /// For each band how loud it came in and how loud it went out, in turns, the oldest first.
+    past: [[f32; 128]; 6]
+    shelf: Shelf
+    /// Whether the folder was read once.
+    looked: bool
+    /// Whether the list of presets was open.
+    listed: bool
+}
+
+priv fn tint(band: u64) -> panel.Color { panel.hex(if band == 0 { PINK } else if band == 1 { LAVENDER } else { CYAN }) }
+priv fn band(b: u64, id: Band.Id) -> u64 { vst.ParamId.index(vst.at(Params.Id.Bands, b, id)) }
+priv fn grown(r: panel.Rect, by: f32) -> panel.Rect { r.inset(-by) }
+/// Around a point.
+priv fn around(at: panel.Point, half: f32) -> panel.Rect { panel.rect(at.x - half, at.y - half, half * 2.0, half * 2.0) }
+priv fn as_hz(x: f32) -> str { if x >= 1000.0 { "${(x / 100.0).round() / 10.0} kHz" } else { "${x.round().to_u64()} Hz" } }
+
+priv fn pane(mut ui: panel.Ui, r: panel.Rect, color: panel.Color, lit: f32) {
+    if gpu.paints(ui) { gpu.paint(mut ui, grown(r, PANE_ROOM), Pane { tint: color, lit }) } else { ui.canvas.fill(r, 12.0, panel.hex(0x15132E)) }
+}
+/// A key that is lit or not.
+priv fn key(mut ui: panel.Ui, r: panel.Rect, size: f32, lit: bool, color: panel.Color, text: str) {
+    let hot = ui.hovered(r)
+    if gpu.paints(ui) { gpu.paint(mut ui, grown(r, KEY_ROOM), Key { lit: if lit { 1.0 } else { 0.0 }, hot: if hot { 1.0 } else { 0.0 }, tint: color }) }
+    else { ui.canvas.fill(r, 6.0, if lit { color } else { panel.hex(0x2A2752) }) }
+    ui.text(r, size, .Center, panel.hex(if lit { INK } else { TEXT }), text)
+}
+priv fn switch(mut ui: panel.Ui, r: panel.Rect, size: f32, index: u64, color: panel.Color, text: str) {
+    let on = ui.value_at(index) > 0.5
+    if ui.clicked_nth("switch", index, r) { ui.set_at(index, if on { 0.0 } else { 1.0 }) }
+    key(mut ui, r, size, on, color, text)
+}
+/// A row of keys, one for each value.
+priv fn choice(mut ui: panel.Ui, r: panel.Rect, size: f32, index: u64, color: panel.Color, names: [str]) {
+    let cells = r.columns(names.len())
+    let now = ui.value_at(index).to_u64()
+    for i in 0..names.len() {
+        let cell = panel.rect(cells[i].x + 2.0, r.y, cells[i].width - 4.0, r.height)
+        if ui.clicked_nth("choice", index * 8 + i, cell) { ui.set_at(index, i.to_f32()) }
+        key(mut ui, cell, size, i == now, color, names[i])
+    }
+}
+/// The panel's own knob, for its text and what the mouse does, with chrome over it.
+priv fn knob(mut ui: panel.Ui, r: panel.Rect, index: u64, color: panel.Color, name: str) {
+    let theme = ui.theme
+    ui.label_at(index, name)
+    if !gpu.paints(ui) {
+        ui.theme = panel.Theme { accent: color, ..theme }
+        ui.knob_at(r, index)
+        ui.theme = theme
+        return
+    }
+    ui.theme = panel.Theme { accent: color, track: theme.track.fade(0.0), card: theme.card.fade(0.0), ..theme }
+    let hot = ui.hovered(r)
+    ui.knob_at(r, index)
+    ui.theme = theme
+    let line = (r.height * 0.18).clamp(12.0, 18.0)
+    let dial = panel.rect(r.x, r.y, r.width, r.height - line * 2.0)
+    let radius = dial.width.min(dial.height) / 2.0 - 4.0
+    let spec = ui.spec_at(index)
+    let zero = if spec.min < 0.0 && spec.max > 0.0 { spec.normal(0.0).to_f32() } else { 0.0 }
+    gpu.paint(mut ui, around(dial.center(), radius * 1.25), Knob { value: ui.normal_at(index), zero, hot: if hot { 1.0 } else { 0.0 }, tint: color })
+}
+
+impl panel.Panel for Face {
+    fn size() -> panel.Size { panel.Size { width: 1080, height: 740 } }
+    fn new() -> Self { Face { page: .Shape, turn: 0.0, level: 0.0, back: false, past: [[0.0; 128]; 6], shelf: Shelf { names: [], values: [] }, looked: false, listed: false } }
+
+    fn draw(mut face: Self, mut ui: panel.Ui) {
+        ui.theme = panel.Theme { back: panel.hex(0x0A0820), card: panel.hex(0x1A1738), track: panel.hex(0x2C2956), text: panel.hex(TEXT), dim: panel.hex(DIM), accent: panel.hex(LAVENDER) }
+        face.listen(mut ui)
+        if gpu.paints(ui) { gpu.paint(mut ui, ui.area(), Silk { turn: face.turn, level: face.level, pink: tint(0), lavender: tint(1), cyan: tint(2) }) } else { ui.canvas.clear(ui.theme.back) }
+
+        let area = ui.area().inset(16.0)
+        face.head(mut ui, area.cut_top(40.0))
+        area.cut_top(10.0)
+        face.spectrum(mut ui, area.cut_top(212.0))
+        area.cut_top(10.0)
+        face.pages(mut ui, area.cut_top(28.0))
+        area.cut_top(10.0)
+        let shared = area.cut_bottom(142.0)
+        area.cut_bottom(12.0)
+        let wide = (area.width - 24.0) / 3.0
+        for b in 0..3 { face.one_band(mut ui, panel.rect(area.x + b.to_f32() * (wide + 12.0), area.y, wide, area.height), b) }
+        face.rest(mut ui, shared)
+    }
+}
+
+/// Takes what the plugin has heard since the last drawing.
+priv fn Face.listen(mut face: Face, mut ui: panel.Ui) {
+    let loud: f32 = 0.0
+    let marks = ui.marks()
+    let new = std.num.min(marks.len(), PAST)
+    if new > 0 {
+        for k in 0..6 {
+            for i in 0..PAST - new { face.past[k][i] = face.past[k][i + new] }
+            for i in 0..new {
+                let x = marks[marks.len() - new + i][k]
+                // From -48 dB to 6.
+                face.past[k][PAST - new + i] = ((dsp.decibels(x) + 48.0) / 54.0).clamp(0.0, 1.0)
+                if k % 2 == 1 { loud = loud.max(x) }
+            }
+        }
+        face.level += (loud.min(1.0) - face.level) * (if loud > face.level { 0.5 } else { 0.08 })
+        face.turn += 0.0006 + 0.006 * face.level
+    }
+}
+
+priv fn Face.head(mut face: Face, mut ui: panel.Ui, r: panel.Rect) {
+    let left = r
+    let ball = left.cut_left(40.0)
+    if gpu.paints(ui) { gpu.paint(mut ui, around(ball.center(), 31.0), Planet { level: face.level, turn: face.turn, tint: tint(1) }) } else { ui.canvas.disc(ball.center(), 14.0, tint(1)) }
+    left.cut_left(14.0)
+    let name = panel.rect(left.x, left.y - 2.0, 300.0, 24.0)
+    ui.text(name, 23.0, .Left, panel.hex(TEXT), "spectral orgasm")
+    ui.text(panel.rect(left.x, left.y + 26.0, 300.0, 14.0), 10.5, .Left, panel.hex(DIM), "transients in three bands, by J-HYE")
+    let theme = ui.theme
+    ui.theme = panel.Theme { track: panel.hex(0x1C1942), ..theme }
+    let right = panel.rect(r.x, r.y + 6.0, r.width, 28.0)
+    let folder = right.cut_right(32.0)
+    right.cut_right(8.0)
+    let picker = right.cut_right(230.0)
+    if ui.take_files() is .Some(files) { face.shelf.fill(files) }
+    if ui.presets_and(picker, face.shelf.names) is .Some(k) {
+        for i in 0..ui.count() { if ui.value_at(i) != face.shelf.values[k][i] { ui.set_at(i, face.shelf.values[k][i]) } }
+    }
+    ui.theme = theme
+    // What is in the folder is looked up again whenever somebody is about to need it.
+    let opened = ui.clicked("folder", folder)
+    if opened { ui.show_folder(shelf_folder()) }
+    let listed = ui.presets_open()
+    if opened || (listed && !face.listed) || !face.looked { ui.find_files(shelf_folder(), ".sopreset"); face.looked = true }
+    face.listed = listed
+    key(mut ui, folder, 11.0, false, panel.hex(ICE), "")
+    folder_icon(mut ui, folder.center())
+    // Hosts make up for it, but not when playing live.
+    let late = factor(ui.params<Params>().oversample, ui.rate()).latency()
+    let says = if ui.hovered(folder) { "open the preset folder" } else if late > 0 { "adds $late samples of delay" } else { "" }
+    right.cut_right(12.0)
+    ui.text(right, 11.0, .Right, panel.hex(DIM), says)
+}
+priv fn folder_icon(mut ui: panel.Ui, at: panel.Point) {
+    let points = [panel.Point { x: at.x + x, y: at.y + y } for (x, y) in [(-7.5f32, -5.0f32), (-2.5, -5.0), (-0.5, -3.0), (7.5, -3.0), (7.5, 5.5), (-7.5, 5.5), (-7.5, -5.0)]]
+    ui.canvas.path(points, 1.5, panel.hex(TEXT))
+    ui.canvas.line(panel.Point { x: at.x - 7.5, y: at.y - 0.3 }, panel.Point { x: at.x + 7.5, y: at.y - 0.3 }, 1.2, panel.hex(TEXT).fade(0.6))
+}
+
+/// Where a band goes in decibels, from 0 to 1 on the graph.
+priv fn as_height(db: f32) -> f32 { (0.5 + db / (2.0 * REACH)).clamp(0.02, 0.98) }
+
+priv fn Face.spectrum(mut face: Face, mut ui: panel.Ui, r: panel.Rect) {
+    pane(mut ui, r, panel.hex(ICE), 0.35)
+    let g = r.inset(10.0)
+    let foot = g.cut_bottom(16.0)
+    let p = ui.params<Params>()
+    let (low_hz, high_hz): (f32, f32) = (p.low_split * 1.0, p.high_split * 1.0)
+    let (low, high) = (dsp.place_of_hz(low_hz), dsp.place_of_hz(high_hz))
+    let row = ui.levels(0, PLACES)
+    let levels = [0.0f32; 256]
+    // Before the first sound they are all 0, which would be as loud as can be.
+    if row.any({ x => x != 0.0 }) { for i in 0..PLACES { levels[i] = ((row[i] + DEEP) / DEEP).clamp(0.0, 1.0) } }
+    if gpu.paints(ui) { gpu.paint(mut ui, g, Liquid { levels, low, high, turn: face.turn, pink: tint(0), lavender: tint(1), cyan: tint(2) }) }
+    else {
+        ui.canvas.fill(g, 8.0, panel.hex(0x07061A))
+        ui.canvas.area(g, tint(1).fade(0.5)) { x => panel.along(levels, x) }
+    }
+    let faint = panel.hex(ICE).fade(0.07)
+    for hz in [50.0f32, 100.0, 200.0, 500.0, 1000.0, 2000.0, 5000.0, 10_000.0] {
+        let x = g.x + g.width * dsp.place_of_hz(hz)
+        ui.canvas.line(panel.Point { x, y: g.y + 4.0 }, panel.Point { x, y: g.y + g.height - 4.0 }, 1.0, faint)
+        let text = if hz >= 1000.0 { "${(hz / 1000.0).to_u64()}k" } else { "${hz.to_u64()}" }
+        ui.text(panel.rect(x - 20.0, foot.y + 3.0, 40.0, 12.0), 10.0, .Center, panel.hex(DIM).fade(0.8), text)
+    }
+    let level = g.y + g.height * (1.0 - as_height(0.0))
+    ui.canvas.line(panel.Point { x: g.x + 4.0, y: level }, panel.Point { x: g.x + g.width - 4.0, y: level }, 1.0, faint)
+
+    // What each band lets through, as high as its gain puts it.
+    let gains: [f32; 3] = [p.bands[0].gain * 1.0, p.bands[1].gain * 1.0, p.bands[2].gain * 1.0]
+    ui.clip(g)
+    for b in 0..3 {
+        ui.canvas.curve(g, 1.6, tint(b).fade(if heard(p, b) { 0.75 } else { 0.2 })) { x =>
+            let hz = dsp.hz_at(x)
+            let (u, v) = ((hz / low_hz) * (hz / low_hz), (hz / high_hz) * (hz / high_hz))
+            let (under, over) = (1.0 / (1.0 + u * u), 1.0 / (1.0 + v * v))
+            let part = if b == 0 { under } else if b == 1 { (1.0 - under) * over } else { 1.0 - over }
+            0.5 + (dsp.decibels(part) + gains[b]) / (2.0 * REACH)
+        }
+    }
+    ui.unclip()
+
+    // Two drops move the splits, and three the bands.
+    for k in 0..2 {
+        let (id, x, hz) = if k == 0 { (Params.Id.LowSplit, low, low_hz) } else { (Params.Id.HighSplit, high, high_hz) }
+        let color = tint(k * 2)
+        let at = panel.Point { x: g.x + g.width * x, y: level }
+        // A click on the frequency lets you type another one.
+        let tag = panel.rect(at.x - 30.0, g.y + 7.0, 60.0, 18.0)
+        let index = vst.ParamId.index(id)
+        let on_tag = ui.turn_at(tag, index)
+        let grip = panel.rect(at.x - 11.0, g.y + 26.0, 22.0, g.height - 26.0)
+        let held = ui.drag_within_nth("split", k, grip, g)
+        if held is .Some(d) {
+            let spec = ui.spec_at(vst.ParamId.index(id))
+            if d.started { face.back = d.twice }
+            ui.change(id, d, if face.back { spec.default } else { dsp.hz_at(d.x).clamp(spec.min, spec.max) })
+        }
+        let hot = held is .Some(_) || ui.hovered(grip)
+        ui.canvas.line(panel.Point { x: at.x, y: g.y + 26.0 }, panel.Point { x: at.x, y: g.y + g.height - 3.0 }, 1.2, color.fade(if hot { 0.8 } else { 0.4 }))
+        ui.canvas.fill(tag, 9.0, panel.hex(INK).fade(0.85))
+        ui.canvas.stroke(tag, 9.0, 1.0, color.fade(if hot || on_tag { 1.0 } else { 0.55 }))
+        ui.value_text(tag, 10.5, .Center, panel.hex(TEXT), index)
+        drop(mut ui, at, 7.5, hot, color)
+    }
+    for b in 0..3 {
+        let (from, to) = (if b == 0 { 0.0 } else if b == 1 { low } else { high }, if b == 0 { low } else if b == 1 { high } else { 1.0 })
+        let at = panel.Point { x: g.x + g.width * (from + to) * 0.5, y: g.y + g.height * (1.0 - as_height(gains[b])) }
+        let grip = around(at, 13.0)
+        let id = vst.at(Params.Id.Bands, b, Band.Id.Gain)
+        let held = ui.drag_within_nth("gain", b, grip, g)
+        if held is .Some(d) {
+            if d.started { face.back = d.twice }
+            ui.change(id, d, if face.back { 0.0 } else { ((d.y - 0.5) * 2.0 * REACH).clamp(-24.0, 24.0) })
+        }
+        let hot = held is .Some(_) || ui.hovered(grip)
+        drop(mut ui, at, 5.5, hot, tint(b))
+        if hot || gains[b].abs() > 0.05 { ui.text(panel.rect(at.x - 30.0, at.y - 27.0, 60.0, 14.0), 10.5, .Center, panel.hex(TEXT), ui.shown(id)) }
+    }
+}
+priv fn drop(mut ui: panel.Ui, at: panel.Point, radius: f32, hot: bool, color: panel.Color) {
+    if gpu.paints(ui) { gpu.paint(mut ui, around(at, radius * 2.2), Drop { hot: if hot { 1.0 } else { 0.0 }, tint: color }) } else { ui.canvas.disc(at, radius, color) }
+}
+/// Whether something of the band goes out.
+priv fn heard(p: Params, b: u64) -> bool { p.bands[b].solo || !(p.bands[0].solo || p.bands[1].solo || p.bands[2].solo) }
+
+priv fn Face.pages(mut face: Face, mut ui: panel.Ui, r: panel.Rect) {
+    let left = r
+    let names: [str; 3] = ["SHAPE", "TIMES", "WEB"]
+    let pages: [Page; 3] = [.Shape, .Times, .Web]
+    let says: [str; 3] = ["What hits, what stays, and the dip after a hit", "How many attack and release times each envelope takes", "A comb filter in each band"]
+    let now: u64 = 0
+    for i in 0..3 {
+        let cell = left.cut_left(86.0)
+        left.cut_left(6.0)
+        if ui.clicked_nth("page", i, cell) { face.page = pages[i] }
+        if face.page == pages[i] { now = i }
+        key(mut ui, cell, 11.5, face.page == pages[i], panel.hex(ICE), names[i])
+    }
+    left.cut_left(10.0)
+    ui.text(left, 11.0, .Left, panel.hex(DIM), says[now])
+    let right = r
+    switch(mut ui, right.cut_right(86.0), 11.5, vst.ParamId.index(Params.Id.Delta), panel.hex(MINT), "DELTA")
+    right.cut_right(6.0)
+    switch(mut ui, right.cut_right(86.0), 11.5, vst.ParamId.index(Params.Id.Web), panel.hex(MINT), "WEB ON")
+}
+
+priv fn Face.one_band(mut face: Face, mut ui: panel.Ui, r: panel.Rect, b: u64) {
+    let color = tint(b)
+    let p = ui.params<Params>()
+    let on = heard(p, b) && !p.bands[b].bypass
+    pane(mut ui, r, color, if on { 1.0 } else { 0.25 })
+    let area = r.inset(12.0)
+    let title = area.cut_top(20.0)
+    let names: [str; 3] = ["LOW", "MID", "HIGH"]
+    ui.text(title, 14.0, .Left, color, names[b])
+    let (low, high): (f32, f32) = (p.low_split * 1.0, p.high_split * 1.0)
+    let range = if b == 0 { "below ${as_hz(low)}" } else if b == 1 { "${as_hz(low)} to ${as_hz(high)}" } else { "above ${as_hz(high)}" }
+    let keys = title
+    switch(mut ui, keys.cut_right(58.0), 10.0, band(b, .Bypass), panel.hex(0xFFC46B), "BYPASS")
+    keys.cut_right(6.0)
+    switch(mut ui, keys.cut_right(46.0), 10.0, band(b, .Solo), panel.hex(MINT), "SOLO")
+    let words = title
+    words.cut_left(46.0)
+    ui.text(words, 11.0, .Left, panel.hex(DIM), range)
+
+    area.cut_top(10.0)
+    let knobs = area.cut_bottom(104.0)
+    area.cut_bottom(8.0)
+    if gpu.paints(ui) { gpu.paint(mut ui, area, Past { came: face.past[b * 2], went: face.past[b * 2 + 1], tint: color.fade(1.0) }) }
+    else {
+        let went = face.past[b * 2 + 1]
+        ui.canvas.fill(area, 7.0, panel.hex(0x07061A))
+        ui.canvas.area(area, color.fade(0.5)) { x => panel.along(went, x) }
+    }
+
+    match face.page {
+        .Shape => {
+            let cells = knobs.columns(4)
+            knob(mut ui, cells[0], band(b, .Attack), color, "Attack")
+            knob(mut ui, cells[1], band(b, .Sustain), color, "Sustain")
+            knob(mut ui, cells[2], band(b, .Pump), color, "Pump")
+            knob(mut ui, cells[3], band(b, .Gain), color, "Gain")
+        }
+        .Times => {
+            let cells = knobs.columns(4)
+            knob(mut ui, cells[0], band(b, .FastAttack), color, "Fast Attack")
+            knob(mut ui, cells[1], band(b, .FastRelease), color, "Fast Release")
+            knob(mut ui, cells[2], band(b, .SlowAttack), color, "Slow Attack")
+            knob(mut ui, cells[3], band(b, .SlowRelease), color, "Slow Release")
+        }
+        .Web => {
+            let cells = knobs.columns(3)
+            let shade = if p.web { color } else { color.mix(panel.hex(DIM), 0.6) }
+            knob(mut ui, cells[0], band(b, .WebDelay), shade, "Delay")
+            knob(mut ui, cells[1], band(b, .WebFeedback), shade, "Feedback")
+            knob(mut ui, cells[2], band(b, .WebMix), shade, "Mix")
+        }
+    }
+}
+
+/// A pane with a heading. Returns the room in it.
+priv fn titled(mut ui: panel.Ui, r: panel.Rect, color: panel.Color, name: str) -> panel.Rect {
+    pane(mut ui, r, color, 0.5)
+    let area = r.inset(12.0)
+    ui.text(area.cut_top(16.0), 11.5, .Left, color, name)
+    area.cut_top(6.0)
+    area
+}
+
+priv fn Face.rest(mut face: Face, mut ui: panel.Ui, r: panel.Rect) {
+    let all = r
+    let ice = panel.hex(ICE)
+    let p = ui.params<Params>()
+    let times = titled(mut ui, all.cut_left(318.0), ice, "ENVELOPES").columns(5)
+    knob(mut ui, times[0], vst.ParamId.index(Params.Id.Attack), ice, "Attack")
+    knob(mut ui, times[1], vst.ParamId.index(Params.Id.Release), ice, "Release")
+    knob(mut ui, times[2], vst.ParamId.index(Params.Id.EnvCurve), ice, "Curve")
+    knob(mut ui, times[3], vst.ParamId.index(Params.Id.EnvTimeScale), ice, "All")
+    knob(mut ui, times[4], vst.ParamId.index(Params.Id.EnvSlowScale), ice, "Slow")
+    all.cut_left(12.0)
+
+    let stereo = titled(mut ui, all.cut_left(196.0), ice, "LISTENS TO")
+    let modes = stereo.cut_left(86.0)
+    let names: [str; 3] = ["EACH SIDE", "BOTH", "MID/SIDE"]
+    let rows = modes.rows(3)
+    let now = ui.value(Params.Id.StereoMode).to_u64()
+    for i in 0..3 {
+        let cell = rows[i].middle(modes.width, 24.0)
+        if ui.clicked_nth("stereo", i, cell) { ui.set(Params.Id.StereoMode, i.to_f32()) }
+        key(mut ui, cell, 10.5, i == now, ice, names[i])
+    }
+    knob(mut ui, stereo, vst.ParamId.index(Params.Id.StereoLink), if now == 1 { ice } else { panel.hex(DIM).fade(0.6) }, "Link")
+    all.cut_left(12.0)
+
+    let clip = titled(mut ui, all.cut_left(262.0), ice, "CLIP")
+    let color = if p.safety_clip { panel.hex(PINK) } else { panel.hex(DIM).fade(0.6) }
+    let switches = clip.cut_left(56.0).rows(2)
+    switch(mut ui, switches[0].middle(48.0, 26.0), 10.5, vst.ParamId.index(Params.Id.SafetyClip), panel.hex(PINK), "ON")
+    switch(mut ui, switches[1].middle(48.0, 26.0), 10.5, vst.ParamId.index(Params.Id.SoftClip), panel.hex(PINK), "SOFT")
+    let cells = clip.columns(3)
+    knob(mut ui, cells[0], vst.ParamId.index(Params.Id.ClipThreshold), color, "Threshold")
+    knob(mut ui, cells[1], vst.ParamId.index(Params.Id.ClipKnee), color, "Knee")
+    knob(mut ui, cells[2], vst.ParamId.index(Params.Id.ClipCeiling), color, "Ceiling")
+    all.cut_left(12.0)
+
+    let out = titled(mut ui, all, ice, "OUTPUT")
+    // In the heading's line, as there is room.
+    let line = panel.rect(out.x + out.width - 160.0, all.y + 9.0, 160.0, 20.0)
+    let quality = line
+    switch(mut ui, quality.cut_right(34.0), 10.0, vst.ParamId.index(Params.Id.DcBlocker), panel.hex(MINT), "DC")
+    quality.cut_right(4.0)
+    choice(mut ui, quality, 10.0, vst.ParamId.index(Params.Id.Oversample), panel.hex(MINT), ["1x", "2x", "4x"])
+    let cells = out.columns(3)
+    knob(mut ui, cells[0], vst.ParamId.index(Params.Id.Input), ice, "In")
+    knob(mut ui, cells[1], vst.ParamId.index(Params.Id.Output), ice, "Out")
+    knob(mut ui, cells[2], vst.ParamId.index(Params.Id.Mix), ice, "Mix")
+}

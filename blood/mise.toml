@@ -1,0 +1,15 @@
+# The commands are the framework's own: `mise tasks` lists them.
+[tools]
+clang = { version = "23.1.7", os = ["linux", "windows"] }        # Blood links with it
+"conda:lld" = { version = "23.1.7", os = ["linux", "windows"] }  # and with this. A Mac has its own
+cmake = "4.5.1"        # Steinberg's validator
+ninja = "1.13.2"       # Steinberg's validator
+
+[env]
+_.path = ["{{config_root}}/bloodcurdling/.cache/bin"]
+
+[vars]
+framework = "bloodcurdling"
+
+[task_config]
+includes = ["bloodcurdling/tasks.toml"]

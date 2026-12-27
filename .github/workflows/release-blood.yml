@@ -1,0 +1,76 @@
+# Puts the Blood version on the releases page: one VST3 for Linux, macOS and Windows, all built here on Linux.
+# A tag like `blood-v1.0.0` gets a release of its own. A push to `blood-port` renews the one called `blood-latest`.
+name: Release Blood VST3
+
+on:
+  push:
+    branches: [blood-port]
+    tags: ["blood-v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-blood-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BLOOD: 0.0.23
+
+jobs:
+  release:
+    name: Check, export and release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: blood
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      - name: Install Blood
+        run: |
+          curl -fsSL --retry 5 --retry-all-errors -o "$RUNNER_TEMP/install.sh" "https://raw.githubusercontent.com/anomalyco/blood/v$BLOOD/tools/install/install.sh"
+          sh "$RUNNER_TEMP/install.sh" --version "$BLOOD"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Install mise
+        uses: jdx/mise-action@v3
+        with:
+          working_directory: blood
+
+      # The check draws the window, and there is no graphics card here.
+      - name: Install a graphics driver that runs on the processor
+        run: sudo apt-get update -q && sudo apt-get install -qy libxcb1 mesa-vulkan-drivers
+
+      - name: Check
+        run: mise run check spectral_orgasm
+
+      - name: Export for Linux, macOS and Windows
+        run: mise run export spectral_orgasm
+
+      - name: Zip
+        run: cd build/export && zip -qry "$RUNNER_TEMP/Spectral-Orgasm-VST3.zip" SpectralOrgasm.vst3
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag=$GITHUB_REF_NAME
+            how=()
+          else
+            tag=blood-latest
+            how=(--prerelease)
+          fi
+          if gh release view "$tag" > /dev/null 2>&1; then
+            [ "$GITHUB_REF_TYPE" = tag ] || gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$tag" -f sha="$GITHUB_SHA" -F force=true
+          else
+            gh release create "$tag" "${how[@]}" --target "$GITHUB_SHA" --title "Spectral Orgasm VST3 ($tag)" \
+              --notes "Unzip it and put \`SpectralOrgasm.vst3\` where your host looks for VST3 plugins. The same bundle works on Linux, macOS and Windows. It isn't signed, so a Mac asks before it opens it."
+          fi
+          gh release upload "$tag" "$RUNNER_TEMP/Spectral-Orgasm-VST3.zip" --clobber

@@ -1,0 +1,16 @@
+/// The factory presets of the Rust version, out of `resources/presets/factory`.
+namespace spectral_orgasm
+
+fn factory() -> Vec<vst.Preset> {
+    [
+        vst.Preset { name: "Drum Punch", set: ["Clip Ceiling=-0.5 dB", "Clip Knee=6 dB", "Soft Clip=On", "Clip Threshold=-3 dB", "High Attack=3 dB", "High Pump=50 %", "Low Attack=7 dB", "Low Pump=75 %", "Low Sustain=2 dB", "Mid Attack=6 dB", "Mid Pump=70 %", "Mid Sustain=1 dB", "Safety Clip=On"] }
+        vst.Preset { name: "Tight and Dry", set: ["Env Slow Scale=1.5", "High Pump=40 %", "High Sustain=-15 dB", "Low Attack=3 dB", "Low Pump=35 %", "Low Sustain=-9 dB", "Mid Attack=3 dB", "Mid Pump=45 %", "Mid Sustain=-13 dB", "Output Gain=4 dB", "Release Time=120 ms"] }
+        vst.Preset { name: "Room Bloom", set: ["Clip Ceiling=-0.5 dB", "Clip Knee=6 dB", "Soft Clip=On", "Clip Threshold=-3 dB", "Env Time Scale=1.8", "High Attack=-3 dB", "High Pump=70 %", "High Sustain=12 dB", "Low Attack=-3 dB", "Low Pump=60 %", "Low Sustain=9 dB", "Mid Attack=-4 dB", "Mid Pump=80 %", "Mid Sustain=13 dB", "Output Gain=-3 dB", "Safety Clip=On"] }
+        vst.Preset { name: "Soft Touch", set: ["Env Curve=50 %", "High Attack=-14 dB", "High Pump=20 %", "High Sustain=2 dB", "Low Attack=-6 dB", "Low Sustain=3 dB", "Mid Attack=-11 dB", "Mid Pump=15 %", "Mid Sustain=4 dB"] }
+        vst.Preset { name: "Kick Weight", set: ["Clip Ceiling=-0.5 dB", "Clip Knee=6 dB", "Soft Clip=On", "Clip Threshold=-3 dB", "Low Attack=6 dB", "Low Fast Attack=2", "Low Crossover=140 Hz", "Low Pump=90 %", "Low Slow Release=6", "Low Sustain=10 dB", "Output Gain=-4 dB", "Safety Clip=On"] }
+        vst.Preset { name: "Snare Crack", set: ["Clip Ceiling=-0.5 dB", "Clip Knee=6 dB", "Soft Clip=On", "Clip Threshold=-3 dB", "High Attack=4 dB", "High Crossover=3500 Hz", "High Pump=55 %", "High Sustain=5 dB", "Low Crossover=180 Hz", "Mid Attack=8 dB", "Mid Pump=80 %", "Mid Sustain=8 dB", "Output Gain=-2 dB", "Safety Clip=On", "Stereo Link=100 %", "Stereo Mode=Linked"] }
+        vst.Preset { name: "Slow Glue", set: ["Clip Ceiling=-0.5 dB", "Clip Knee=6 dB", "Soft Clip=On", "Clip Threshold=-3 dB", "Env Slow Scale=2", "Env Time Scale=2.5", "High Attack=-3 dB", "High Pump=45 %", "High Sustain=6 dB", "Low Attack=-4 dB", "Low Pump=50 %", "Low Sustain=8 dB", "Mid Attack=-4 dB", "Mid Pump=55 %", "Mid Sustain=8 dB", "Mix=70 %", "Output Gain=-2 dB", "Safety Clip=On", "Stereo Link=100 %", "Stereo Mode=Linked"] }
+        vst.Preset { name: "Spider Web", set: ["High Pump=60 %", "Low Pump=45 %", "Low Sustain=3 dB", "Mid Attack=4 dB", "Mid Pump=75 %", "Mid Sustain=5 dB", "Output Gain=-2 dB", "High Web Delay=1.2 ms", "High Web Feedback=-0.65", "High Web Mix=35 %", "Low Web Delay=12 ms", "Low Web Feedback=0.6", "Low Web Mix=25 %", "Mid Web Delay=4.5 ms", "Mid Web Feedback=0.75", "Mid Web Mix=40 %", "Web=On"] }
+        vst.Preset { name: "Clipped Smash", set: ["Clip Ceiling=-0.5 dB", "Clip Knee=9 dB", "Soft Clip=On", "Clip Threshold=-6 dB", "High Attack=6 dB", "High Pump=80 %", "High Sustain=8 dB", "Input Gain=4 dB", "Low Attack=8 dB", "Low Pump=90 %", "Low Sustain=8 dB", "Mid Attack=10 dB", "Mid Pump=90 %", "Mid Sustain=9 dB", "Output Gain=-4 dB", "Oversample=2x", "Safety Clip=On"] }
+    ]
+}
