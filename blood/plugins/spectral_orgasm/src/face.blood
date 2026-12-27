@@ -11,7 +11,9 @@ priv const DIM: u32 = 0xA9A8D4
 priv const INK: u32 = 0x0B0922
 
 /// How much of a band's past there is to see, in pieces.
-priv const PAST: u64 = 128
+const PAST: u64 = 128
+/// How many points of a band's curve are worked out.
+priv const CURVE: u64 = 512
 /// The spectrum goes from -78 dB to 0, and what the bands add from -30 dB to 30.
 priv const DEEP: f32 = 78.0
 priv const REACH: f32 = 30.0
@@ -30,6 +32,9 @@ pub struct Face {
     /// For each band how loud it came in and how loud it went out, in turns, the oldest first.
     past: [[f32; 128]; 6]
     shelf: Shelf
+    /// What each band lets through, in decibels, for the splits it was worked out with.
+    passed: [[f32; 512]; 3]
+    splits: [f32; 2]
     /// Whether the folder was read once.
     looked: bool
     /// Whether the list of presets was open.
@@ -92,7 +97,7 @@ priv fn knob(mut ui: panel.Ui, r: panel.Rect, index: u64, color: panel.Color, na
 
 impl panel.Panel for Face {
     fn size() -> panel.Size { panel.Size { width: 1080, height: 740 } }
-    fn new() -> Self { Face { page: .Shape, turn: 0.0, level: 0.0, back: false, past: [[0.0; 128]; 6], shelf: Shelf { names: [], values: [] }, looked: false, listed: false } }
+    fn new() -> Self { Face { page: .Shape, turn: 0.0, level: 0.0, back: false, past: [[0.0; 128]; 6], shelf: Shelf { names: [], values: [] }, passed: [[0.0; 512]; 3], splits: [0.0; 2], looked: false, listed: false } }
 
     fn draw(mut face: Self, mut ui: panel.Ui) {
         ui.theme = panel.Theme { back: panel.hex(0x0A0820), card: panel.hex(0x1A1738), track: panel.hex(0x2C2956), text: panel.hex(TEXT), dim: panel.hex(DIM), accent: panel.hex(LAVENDER) }
@@ -130,7 +135,9 @@ priv fn Face.listen(mut face: Face, mut ui: panel.Ui) {
             }
         }
         face.level += (loud.min(1.0) - face.level) * (if loud > face.level { 0.5 } else { 0.08 })
-        face.turn += 0.0006 + 0.006 * face.level
+        if face.level < 0.004 { face.level = 0.0 }
+        // In silence everything stands still, which costs nothing.
+        if face.level > 0.0 { face.turn += 0.0006 + 0.006 * face.level }
     }
 }
 
@@ -176,6 +183,19 @@ priv fn folder_icon(mut ui: panel.Ui, at: panel.Point) {
 /// Where a band goes in decibels, from 0 to 1 on the graph.
 priv fn as_height(db: f32) -> f32 { (0.5 + db / (2.0 * REACH)).clamp(0.02, 0.98) }
 
+/// The bands' curves, if the splits moved.
+priv fn Face.work_out(mut face: Face, low_hz: f32, high_hz: f32) {
+    if face.splits == [low_hz, high_hz] { return }
+    face.splits = [low_hz, high_hz]
+    for i in 0..CURVE {
+        let hz = dsp.hz_at((i.to_f32() + 0.5) / CURVE.to_f32())
+        let (u, v) = ((hz / low_hz) * (hz / low_hz), (hz / high_hz) * (hz / high_hz))
+        let (under, over) = (1.0 / (1.0 + u * u), 1.0 / (1.0 + v * v))
+        face.passed[0][i] = dsp.decibels(under)
+        face.passed[1][i] = dsp.decibels((1.0 - under) * over)
+        face.passed[2][i] = dsp.decibels(1.0 - over)
+    }
+}
 priv fn Face.spectrum(mut face: Face, mut ui: panel.Ui, r: panel.Rect) {
     pane(mut ui, r, panel.hex(ICE), 0.35)
     let g = r.inset(10.0)
@@ -204,14 +224,11 @@ priv fn Face.spectrum(mut face: Face, mut ui: panel.Ui, r: panel.Rect) {
 
     // What each band lets through, as high as its gain puts it.
     let gains: [f32; 3] = [p.bands[0].gain * 1.0, p.bands[1].gain * 1.0, p.bands[2].gain * 1.0]
+    face.work_out(low_hz, high_hz)
     ui.clip(g)
     for b in 0..3 {
         ui.canvas.curve(g, 1.6, tint(b).fade(if heard(p, b) { 0.75 } else { 0.2 })) { x =>
-            let hz = dsp.hz_at(x)
-            let (u, v) = ((hz / low_hz) * (hz / low_hz), (hz / high_hz) * (hz / high_hz))
-            let (under, over) = (1.0 / (1.0 + u * u), 1.0 / (1.0 + v * v))
-            let part = if b == 0 { under } else if b == 1 { (1.0 - under) * over } else { 1.0 - over }
-            0.5 + (dsp.decibels(part) + gains[b]) / (2.0 * REACH)
+            0.5 + (panel.along(face.passed[b], x) + gains[b]) / (2.0 * REACH)
         }
     }
     ui.unclip()

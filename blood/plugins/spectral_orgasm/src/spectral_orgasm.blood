@@ -129,14 +129,19 @@ pub struct SpectralOrgasm {
     spectrum: dsp.Analyzer
     /// When the window gets the next piece of the bands' history.
     piece: dsp.Every
+    /// For how many pieces there was nothing to hear.
+    quiet: u64
 }
+
+/// The history in the window begins here, at -48 dB.
+priv const SHOWN_FROM: f32 = 0.003_98
 
 impl vst.Plugin<Params> for SpectralOrgasm {
     fn info() -> vst.Info { vst.Info { name: "Spectral Orgasm", vendor: "Wyz3Music", id: "e0dc27de-b923-4e9a-8163-9d67784cd012", url: "https://www.youtube.com/@wyzemusic_official", category: "Dynamics" } }
     fn presets() -> Vec<vst.Preset> { factory() }
 
     fn new(setup: vst.Setup, params: Params) -> Self {
-        SpectralOrgasm { params, chain: Chain.new(setup.rate, params), spectrum: dsp.Analyzer.new(setup.rate, PLACES, 90.0, 0), piece: dsp.Every.after(0) }
+        SpectralOrgasm { params, chain: Chain.new(setup.rate, params), spectrum: dsp.Analyzer.new(setup.rate, PLACES, 90.0, 0), piece: dsp.Every.after(0), quiet: 0 }
     }
 
     fn process(mut plugin: Self, mut io: vst.Block) {
@@ -148,7 +153,12 @@ impl vst.Plugin<Params> for SpectralOrgasm {
             let (l, r) = plugin.chain.next(io.get(0, i), io.get(right, i))
             io.set(right, i, r)
             io.set(0, i, l)
-            if watched && plugin.piece.due(every) { io.mark(plugin.chain.peaks()) }
+            if watched && plugin.piece.due(every) {
+                let peaks = plugin.chain.peaks()
+                // Once the history has run empty there is nothing new to tell, and the window can rest.
+                plugin.quiet = if peaks.any({ x => x > SHOWN_FROM }) { 0 } else { std.num.min(plugin.quiet + 1, 2 * PAST) }
+                if plugin.quiet < PAST + 32 { io.mark(peaks) }
+            }
             if watched && plugin.spectrum.push((l + r) * 0.5) {
                 for k in 0..PLACES { io.meter_at(k, plugin.spectrum.levels[k]) }
             }

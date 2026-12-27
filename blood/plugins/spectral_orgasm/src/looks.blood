@@ -17,8 +17,10 @@ fn shade(uv: vec2f, px: vec2f) -> vec4f {
     c += params.lavender.rgb * pow(smoothstep(0.28, 0.0, abs(fold + 0.05)), 3.0) * 0.16;
     c *= 0.62 + 0.55 * params.level;
     c *= 1.0 - 0.45 * smoothstep(0.35, 0.95, length((uv - 0.5) * vec2f(1.0, 1.1)));
-    return vec4f(c + grain(px, 0.018), 1.0);
-}")
+    return vec4f(c, 1.0);
+}
+// It's all soft but for the grain, and by far the largest thing in the window.
+fn finish(c: vec4f, px: vec2f) -> vec4f { return vec4f(c.rgb + grain(px, 0.018), 1.0); }")
 pub struct Silk { turn: f32, level: f32, pink: panel.Color, lavender: panel.Color, cyan: panel.Color }
 
 /// A pane of glass, with its shadow around it: paint it `PANE_ROOM` larger than the pane.
